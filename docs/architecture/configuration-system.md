@@ -73,9 +73,7 @@ Two things live outside this system on purpose.
 
 __Provider catalog entries__ are rows in the database — N providers, each with an endpoint, scopes, branding, `client_id` and `client_secret`. They are created and removed at runtime by an admin, and they are covered by database backups. Credentials in the config file would not survive a restore.
 
-Sandbox and production Blue Button credentials are *provisioned* from `YOURPHR_SANDBOX_*` / `YOURPHR_PROD_BLUEBUTTON_*` at first start. The upsert is provision-only: once an entry has a `client_id`, the seed leaves it alone, so the database owns it thereafter. One-way flow, not a competing source.
-
-__Those variables are deliberately NOT configuration keys__, and must not be added to the catalogue. They are provisioning inputs, consumed once and then ignored — the value in effect afterwards is the one in the catalog row, which an admin may have edited. Cataloguing them would put them on the Admin Configuration screen showing the environment's value while the row held a different one, so the screen would state something untrue. The unknown-key check allowlists them instead, and their provisioning status belongs on Admin → Provider Catalog, beside the row they created ([#471](https://github.com/jwilleke/yourphr/issues/471)).
+Enter production Blue Button credentials in __Admin → Provider Catalog__. See the [production Medicare catalog entry](./provider-catalog.md#production-medicare-432).
 
 Last-run backup health is a derived file, `<data>/.backup_health.json`, rewritten by the next outcome; it is not a setting and is not inside a backup. The schedule, destination and retention *are* configuration (`yourphr.backup.schedule.*`, `yourphr.backup.destination`, `yourphr.backup.max-backups`) and travel in the backup's settings payload. There is no `.backup_settings.json`. See [`recovery/backup-model.md`](../recovery/backup-model.md).
 

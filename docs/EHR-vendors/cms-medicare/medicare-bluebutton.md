@@ -27,7 +27,7 @@ A national __FHIR R4__ API for Medicare beneficiaries. Claims/insurance data: __
 
 ## Scopes (sandbox and production)
 
-Use __exactly__ (also `models.BlueButtonSMARTScopes`):
+Use these exact scopes.
 
 ```
 openid profile launch/patient patient/Patient.read patient/Coverage.read patient/ExplanationOfBenefit.read
@@ -107,42 +107,28 @@ __Goal:__ After CMS issues production credentials, enable patient __Medicare__ o
 
 ### B. Relay callback URI
 
-1. As admin, open __Admin Dashboard → SMART OAuth Relay__ (or `GET /api/secure/source/relay-config`).
-2. Copy __`callback_url`__ (public origin + `/callback`).
-3. Register that __exact__ string with CMS (sandbox app and/or production app).
-4. Ensure `YOURPHR_RELAY_PUBLIC_URL` (and `YOURPHR_RELAY_URL` / `YOURPHR_RELAY_SECRET` as needed) match how you deploy the relay. See [`deployment/README.md`](../../deployment/README.md) and [`SMART-flow-map.md`](../../architecture/SMART-flow-map.md).
+1. Configure the app using the settings table in [OAuth relay (self-hosting)](../../deployment/README.md#oauth-relay-self-hosting).
+2. As admin, open __Admin Dashboard → SMART OAuth Relay__ (or `GET /api/secure/source/relay-config`).
+3. Copy __`callback_url`__ (public origin + `/callback`).
+4. Register that __exact__ string with CMS (sandbox app and/or production app).
 
 ### C. Production catalog entry (no code change)
 
-YourPHR ships a __credential-free production template__ (migration):
+1. Open __Admin → Provider Catalog__. Select __Add provider__ if the production __Medicare__ entry is missing. Edit the existing production entry if one is already configured.
+2. Enter the production settings.
 
-| Field | Value |
-|---|---|
-| Display (admin) | `Medicare` |
-| Environment | `production` |
-| FHIR base | `https://api.bluebutton.cms.gov/v2/fhir` |
-| Scopes | Blue Button SMART scopes above |
-| Enabled | `false` until you add creds |
-| Patient button label | __Medicare__ (enforced) |
+   | Field | Value |
+   |---|---|
+   | Display name | `Medicare` |
+   | Environment | __Production__ |
+   | FHIR base URL | `https://api.bluebutton.cms.gov/v2/fhir` |
+   | Scopes | [Blue Button SMART scopes](#scopes-sandbox-and-production) |
+   | Client authentication | __Client secret (or none, for a public client)__ |
+   | Client ID and Client Secret | Production pair issued by CMS |
 
-#### Option 1 — Admin UI (any host)
+3. Select __Enabled__ and save. The entry appears as __Medicare__ on the patient Sources page.
 
-1. Admin → __Provider Catalog__
-2. Open entry __Medicare__ (or create with the values above if missing)
-3. Set __Client ID__ / __Client Secret__ (production pair)
-4. Set __Enabled__ = true
-5. Save
-
-#### Option 2 — Env seed (GitOps / k8s Secret)
-
-```bash
-YOURPHR_PROD_BLUEBUTTON_CLIENT_ID=…
-YOURPHR_PROD_BLUEBUTTON_CLIENT_SECRET=…
-```
-
-On startup, YourPHR upserts the production __Medicare__ entry with those credentials and __enables__ it. Restart the app after setting env.
-
-Never commit these values. Prefer a sealed Secret / external secret store.
+The Client Secret field opens blank when you edit an entry. Leave it blank to keep the stored secret. Keep a copy of the credentials in the operator's secret store outside git.
 
 ### D. Enrollee path (verify)
 
@@ -171,7 +157,5 @@ Admin → __Instance__ card: operator name / contact email / help URL for this d
 
 | Item | Location |
 |---|---|
-| Sandbox seeds | `models.SandboxProviderSeeds()` + `YOURPHR_SANDBOX_BLUEBUTTON_*` |
-| Production template | `models.ProductionMedicareCatalogTemplate()` |
-| Production env seed | `database.SeedProductionMedicareProvider` + `YOURPHR_PROD_BLUEBUTTON_*` |
-| Scopes constant | `models.BlueButtonSMARTScopes` |
+| Sandbox seeds (legacy Go stack) | `models.SandboxProviderSeeds()` + `YOURPHR_SANDBOX_BLUEBUTTON_*` |
+| Catalog entry creation and updates | [`CatalogManager.ts`](../../../src/app/managers/CatalogManager.ts) |
