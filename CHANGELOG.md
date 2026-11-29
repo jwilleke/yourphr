@@ -1,5 +1,30 @@
 # Changelog
 
+## [3.23.0](https://github.com/jwilleke/yourphr/compare/v3.22.1...v3.23.0) (2026-11-29)
+
+__Wearable uploads stay under the server key, Health charts can show more detail, and sign-out now ends the session on the server.__
+
+### Features
+
+- __Wearable readings stay under the server key__ ([#991](https://github.com/jwilleke/yourphr/issues/991), [#1031](https://github.com/jwilleke/yourphr/pull/1031)–[#1034](https://github.com/jwilleke/yourphr/pull/1034)): a connected device can still send readings while you're signed out. Those readings are locked with the same database key as the rest of your record, not with the device's key. If the server starts without that key, Health stays off rather than storing readings unlocked. If an upload fails part-way, none of it is kept, and the device is told to try again later.
+- __Health charts can show more detail__ ([#1016](https://github.com/jwilleke/yourphr/pull/1016)): short windows can show hourly steps, and high-frequency readings such as heart rate can be drawn from the raw samples, so a day isn't only one summary. When a watch and a phone both send steps for the same hour, one source is kept instead of adding them together.
+
+### Bug Fixes
+
+- __Sign-out ends the session on the server__ ([#1042](https://github.com/jwilleke/yourphr/pull/1042), [#814](https://github.com/jwilleke/yourphr/issues/814)): signing out used to clear only the browser cookie, so the old token could still work until it expired. The server now ends the session immediately. After this release is live, everyone needs to sign in once.
+- __athenahealth medication imports no longer come back empty__ ([#1045](https://github.com/jwilleke/yourphr/pull/1045)): some athenahealth servers refused a medication search that didn't name an intent, so no medications were imported. The import now asks again the way those servers require.
+- __The medications page shows the fields it already expected__ ([#1026](https://github.com/jwilleke/yourphr/pull/1026), [#1027](https://github.com/jwilleke/yourphr/pull/1027)): names, last activity, and per-source details were blank or didn't expand correctly. Frequency, directions, purpose, prescriber and strength now come from the record, with the original codes kept.
+- __Lab reports open the report you asked for__ ([#1026](https://github.com/jwilleke/yourphr/pull/1026)): asking for one lab report by id could return every report of that type and show the first. The page now gets the one it asked for, and paging works.
+- __An assistant or device without Health access can't read wearable samples__ ([#1023](https://github.com/jwilleke/yourphr/pull/1023)): raw sample reads now check the Health permission themselves, not only at the HTTP gate.
+- __The sandbox safety notice follows the provider, not the instance name__ ([#1041](https://github.com/jwilleke/yourphr/pull/1041)): the Sources page no longer claims the app "cannot access real patient information" just because the instance is named "sandbox". The notice now follows each provider connection's own environment.
+
+### Internal
+
+- Documentation: backup and recovery rewritten for the TypeScript server ([#1043](https://github.com/jwilleke/yourphr/pull/1043)), the CMS Blue Button production runbook ([#1044](https://github.com/jwilleke/yourphr/pull/1044)), developer guides ([#1028](https://github.com/jwilleke/yourphr/pull/1028)), and the decision for unattended wearable uploads ([#1031](https://github.com/jwilleke/yourphr/pull/1031)).
+- The dev proxy now reads the API port from the server's own settings ([#1024](https://github.com/jwilleke/yourphr/pull/1024)). The search-index rebuild scale check is allowed up to 5 seconds ([#1022](https://github.com/jwilleke/yourphr/pull/1022)).
+- phr add-on Medplum packages aligned to 5.2.18 ([#1030](https://github.com/jwilleke/yourphr/pull/1030)). Project kit synced to v1.15.0 ([#1006](https://github.com/jwilleke/yourphr/pull/1006)).
+- Frontend dependency updates, including Angular's build package 22.3.0 (webpack pinned at 5.112.2; Storybook source maps off), Angular CLI, angular-eslint, the language service, bootstrap, eslint, chromatic and idb.
+
 ## [3.22.1](https://github.com/jwilleke/yourphr/compare/v3.22.0...v3.22.1) (2026-11-15)
 
 __The demo account is a test account, and the demo no longer warns about backups.__
