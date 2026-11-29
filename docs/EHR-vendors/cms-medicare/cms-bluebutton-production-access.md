@@ -9,10 +9,10 @@ __Contact:__ [BlueButtonAPI@cms.hhs.gov](mailto:BlueButtonAPI@cms.hhs.gov)
 | Related | Doc / issue |
 |---|---|
 | Sandbox credentials + live login status | [`EHR-vendors/medicare.md`](./medicare.md) |
-| Connect walkthrough (scopes, catalog, env) | [`medicare-bluebutton.md`](./medicare-bluebutton.md) |
+| Blue Button SMART scopes | [`medicare-bluebutton.md`](./medicare-bluebutton.md#scopes-sandbox-and-production) |
 | Connection policy (PP/ToS, pre-connect) | [`connection-policy.md`](../../architecture/connection-policy.md) |
-| Privacy Policy (source) | [`backend/pkg/legal/privacy-policy.md`](../../../src/legal/shipped.ts) → public [yourphr.org/privacy.html](https://yourphr.org/privacy.html) |
-| Terms of Service (source) | [`backend/pkg/legal/terms-of-service.md`](../../../src/legal/shipped.ts) → public [yourphr.org/terms.html](https://yourphr.org/terms.html) |
+| Privacy Policy (source) | [`SHIPPED_PRIVACY_POLICY`](../../../src/legal/shipped.ts) → public [yourphr.org/privacy.html](https://yourphr.org/privacy.html) |
+| Terms of Service (source) | [`SHIPPED_TERMS_OF_SERVICE`](../../../src/legal/shipped.ts) → public [yourphr.org/terms.html](https://yourphr.org/terms.html) |
 | CMS attribution | [`Attributions.md`](../../Attributions.md) |
 | Production E2E proof after credentials | [#408](https://github.com/jwilleke/yourphr/issues/408) |
 | This runbook | [#433](https://github.com/jwilleke/yourphr/issues/433) |
@@ -29,7 +29,7 @@ __Contact:__ [BlueButtonAPI@cms.hhs.gov](mailto:BlueButtonAPI@cms.hhs.gov)
 | Credentials | Self-serve developer portal | Issued only after CMS form + Zoom demo + post-approval form |
 | YourPHR UI | Admin __`/sandbox`__ | Patient __`/sources`__ → __Medicare__ |
 
-YourPHR already has a production catalog template and operator wiring; you do __not__ need a code change after CMS issues credentials — see [`medicare-bluebutton.md`](./medicare-bluebutton.md) § Production.
+After CMS issues production credentials, set up the Medicare entry in YourPHR's Provider Catalog following [Post-approval](#post-approval).
 
 ---
 
@@ -43,7 +43,7 @@ YourPHR already has a production catalog template and operator wiring; you do __
 6. Schedule and deliver a __~1 hour Zoom demo__.
 7. Address any CMS follow-ups.
 8. Complete the __post-approval form__ (directory listing preferences).
-9. Receive __production__ `client_id` / `client_secret` → enable YourPHR production Medicare entry (env or Admin catalog).
+9. Receive __production__ `client_id` / `client_secret`, then configure the Medicare entry under __Admin → Provider Catalog__.
 
 CMS typically acknowledges the initial email within ~24 business hours. PP/ToS change reviews after approval: ~5 business days (do __not__ ship PP/ToS changes until CMS approves).
 
@@ -85,7 +85,7 @@ __Demo host checklist (day-of):__
 | Privacy Policy | `https://yourphr.org/privacy.html` |
 | Terms of Service | `https://yourphr.org/terms.html` |
 
-Source of truth in-repo: `backend/pkg/legal/privacy-policy.md`, `backend/pkg/legal/terms-of-service.md` (moved there in [#463](https://github.com/jwilleke/yourphr/issues/463) so they can be embedded and served by the instance at `/privacy` and `/terms`). After editing source, republish `gh-pages` (`privacy.html` / `terms.html`) before attaching PDFs.
+The shipped documents live in [`src/legal/shipped.ts`](../../../src/legal/shipped.ts). After editing the source, republish `gh-pages` (`privacy.html` / `terms.html`) before attaching PDFs.
 
 __Which URL to submit.__ CMS asks for a public URL, so submit the `yourphr.org` pages — an instance URL may sit behind auth or be unreachable from outside. The instance serves the same text unless its operator has published their own; see the operator override in [`deployment/README.md`](../../deployment/README.md).
 
@@ -123,7 +123,7 @@ YourPHR PP is written for __self-hosted__ software: the __instance operator__ ho
 
 ### PP/ToS __changes after__ CMS approval
 
-1. Draft new PP/ToS in `backend/pkg/legal/`.  
+1. Draft changes in `SHIPPED_PRIVACY_POLICY` or `SHIPPED_TERMS_OF_SERVICE` in [`src/legal/shipped.ts`](../../../src/legal/shipped.ts).
 2. Draft enrollee notification text (what changed + how to opt out / delete).  
 3. Email both to [BlueButtonAPI@cms.hhs.gov](mailto:BlueButtonAPI@cms.hhs.gov) __before__ shipping.  
 4. Wait for CMS approval (they target five business days).  
@@ -251,16 +251,11 @@ __Labeling:__
 
 1. Complete CMS __post-approval form__ (Medicare connected apps directory preferences).  
 2. Receive production `client_id` / `client_secret`.  
-3. Store __only__ in operator secret store / k8s Secret — never git.  
-4. Enable YourPHR production Medicare:
-
-```bash
-YOURPHR_PROD_BLUEBUTTON_CLIENT_ID=…
-YOURPHR_PROD_BLUEBUTTON_CLIENT_SECRET=…
-```
-
-   Or Admin → Provider Catalog → __Medicare__ → set secrets → Enabled.  
-5. Register production callback URI __exactly__ as Admin reports `callback_url`.  
+3. Keep a copy of the credentials in the operator's secret store outside git.
+4. Confirm CMS has the exact production `callback_url` shown under __Admin → SMART OAuth Relay__.
+5. In __Admin → Provider Catalog__, edit __Medicare__ or select __Add provider__.
+   Use __Medicare__ as the display name, set __Environment__ to __Production__, and enter the [production FHIR base](#what-production-access-means) and the [Blue Button SMART scopes](./medicare-bluebutton.md#scopes-sandbox-and-production).
+   Enter the CMS credentials in __Client ID__ and __Client Secret__, select __Enabled__, and save. The secret field is blank when you reopen an entry. Leaving it blank keeps the stored secret.
 6. Smoke-test with a real enrollee identity only if you are authorized (operator’s own Medicare, etc.).  
 7. Track remaining proof work on [#408](https://github.com/jwilleke/yourphr/issues/408).
 
