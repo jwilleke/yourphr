@@ -47,8 +47,11 @@ class ScriptedClient extends BaseSourceClientProvider {
   }
   /** The secret each refresh was handed (yourphr#872). */
   refreshSecrets: (string | undefined)[] = [];
-  async refresh(source: ConnectedSource, now: number, clientSecret?: string): Promise<RefreshedTokens> {
+  /** The token auth method each refresh was handed (yourphr#1050). */
+  refreshMethods: (string | undefined)[] = [];
+  async refresh(source: ConnectedSource, now: number, clientSecret?: string, tokenAuthMethod?: string): Promise<RefreshedTokens> {
     this.refreshSecrets.push(clientSecret);
+    this.refreshMethods.push(tokenAuthMethod);
     return { accessToken: 'fresh', refreshToken: 'rotated', expiresAt: now + 3600, tokenUrl: source.tokenUrl || 'https://idp.example.org/token', scope: '' };
   }
   capability?: SourceCapability;
@@ -326,6 +329,49 @@ describe('a confidential source refreshes with its catalog entry\'s secret (your
     await engine.managers.sources.add(alice, { userId: 'alice', display: 'Big Hospital', fhirBaseUrl: 'https://fhir.example.org/r4', tokenUrl: 'https://idp.example.org/token', clientId: 'cid', patient: 'p1', resourceTypes: ['Condition'], accessToken: 'old', refreshToken: 'r1', expiresAt: 0 });
     await engine.managers.sources.pass(1_000_000);
     expect(client.refreshSecrets).toEqual(['the-secret']);
+    expect(client.refreshMethods).toEqual(['']);
+  });
+});
+
+describe('an entry can authenticate with the instance key instead of a secret (yourphr#1050)', () => {
+  const JWKS_BODY = { display: 'Epic Org', environment: 'production', api_endpoint_base_url: 'https://fhir.example.org/r4', scopes: 'patient/Condition.read', client_id: 'cid', token_endpoint_auth_method: 'private_key_jwt', enabled: true, consent_policy: 'skip' };
+
+  it('stores private_key_jwt, reports what each entry will do, and never needs a secret for it', async () => {
+    expect(await catalog.create(admin, JWKS_BODY)).toMatchObject({ token_endpoint_auth_method: 'private_key_jwt', has_client_secret: false });
+    expect(await catalog.create(admin, { ...JWKS_BODY, display: 'Secret Org', token_endpoint_auth_method: undefined, client_secret: 's' })).toMatchObject({ token_endpoint_auth_method: 'client_secret_basic' });
+    expect(await catalog.create(admin, { ...JWKS_BODY, display: 'Public Org', token_endpoint_auth_method: 'none' })).toMatchObject({ token_endpoint_auth_method: 'none' });
+  });
+
+  it('an update that omits the method keeps it; client_secret_basic or none switches back to the secret rule', async () => {
+    await catalog.create(admin, { ...JWKS_BODY, client_secret: 'kept' });
+    expect(await catalog.update(admin, '1', { scopes: 'x' })).toMatchObject({ token_endpoint_auth_method: 'private_key_jwt' });
+    expect(await catalog.update(admin, '1', { token_endpoint_auth_method: 'client_secret_basic' })).toMatchObject({ token_endpoint_auth_method: 'client_secret_basic', has_client_secret: true });
+    expect(await catalog.clientSecretFor(admin, 1)).toBe('kept');
+  });
+
+  it('refuses a method it does not know, rather than guess', async () => {
+    await expect(catalog.create(admin, { ...JWKS_BODY, token_endpoint_auth_method: 'client_secret_jwt' })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('client_secret_jwt') });
+  });
+
+  it('hands the method to the authorize and the refresh, so both sign with the key', async () => {
+    await catalog.create(admin, JWKS_BODY);
+    await catalog.authorize(alice, '1', { redirect_uri: 'https://app/cb' });
+    expect(client.apps[0]).toMatchObject({ tokenAuthMethod: 'private_key_jwt', clientSecret: '' });
+    expect(await catalog.refreshAuthFor(alice, { fhirBaseUrl: 'https://fhir.example.org/r4', clientId: 'cid' })).toEqual({ clientSecret: '', tokenAuthMethod: 'private_key_jwt' });
+    await engine.managers.sources.add(alice, { userId: 'alice', display: 'Epic Org', fhirBaseUrl: 'https://fhir.example.org/r4', tokenUrl: 'https://idp.example.org/token', clientId: 'cid', patient: 'p1', resourceTypes: ['Condition'], accessToken: 'old', refreshToken: 'r1', expiresAt: 0 });
+    await engine.managers.sources.pass(1_000_000);
+    expect(client.refreshMethods).toEqual(['private_key_jwt']);
+  });
+
+  it('publicJwks is undefined with no key configured, and the public half only with one', async () => {
+    expect(catalog.publicJwks()).toBeUndefined();
+    const { generateKeyPairSync } = await import('node:crypto');
+    const { loadClientKey } = await import('../../../sources/client-key.js');
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const withKey = new CatalogManager(engine, provider, client, { clientKey: loadClientKey(privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()) });
+    const jwks = withKey.publicJwks()!;
+    expect(jwks.keys).toHaveLength(1);
+    expect(Object.keys(jwks.keys[0]!).sort()).toEqual(['alg', 'e', 'kid', 'kty', 'n', 'use']);
   });
 });
 

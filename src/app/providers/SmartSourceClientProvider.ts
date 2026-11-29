@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   FhirHttpError, SmartClient, generateVerifier, plainSearch, readCapability, refusalReason, refusalWantsMoreParameters, searchesAfterRefusal, syncFrom, syncResource,
-  type Endpoints, type SourceCapability,
+  type ClientKey, type Endpoints, type SmartConfig, type SourceCapability,
 } from '../../sources/index.js';
 import { BaseSourceClientProvider, SourceClientError, type AuthorizationResult, type AuthorizationStart, type FetchReport, type RefreshedTokens, type SmartApp } from './BaseSourceClientProvider.js';
 import type { ConnectedSource } from './BaseSourcesProvider.js';
@@ -10,10 +10,18 @@ import type { RecordsWriter } from './BaseRecordsProvider.js';
 
 export class SmartSourceClientProvider extends BaseSourceClientProvider {
   readonly name = 'smart';
-  constructor(private readonly options: { allowInternal?: boolean } = {}) { super(); }
+  /** `clientKey` is the instance's SMART client key (yourphr#1050), when one is configured. */
+  constructor(private readonly options: { allowInternal?: boolean; clientKey?: ClientKey } = {}) { super(); }
+
+  /** How the token request authenticates: the instance key for a private_key_jwt entry, else the secret rule. */
+  private auth(clientSecret: string | undefined, tokenAuthMethod: string | undefined): Pick<SmartConfig, 'clientSecret' | 'tokenAuthMethod' | 'clientKey'> {
+    return tokenAuthMethod === 'private_key_jwt'
+      ? { tokenAuthMethod: 'private_key_jwt', clientKey: this.options.clientKey }
+      : { clientSecret: clientSecret || undefined };
+  }
 
   private clientFor(app: SmartApp, redirectUri: string): SmartClient {
-    return new SmartClient({ fhirBaseUrl: app.fhirBaseUrl, clientId: app.clientId, clientSecret: app.clientSecret || undefined, redirectUri, scopes: app.scopes, allowInternal: this.options.allowInternal });
+    return new SmartClient({ fhirBaseUrl: app.fhirBaseUrl, clientId: app.clientId, ...this.auth(app.clientSecret, app.tokenAuthMethod), redirectUri, scopes: app.scopes, allowInternal: this.options.allowInternal });
   }
 
   private async discover(client: SmartClient, app: SmartApp): Promise<Endpoints> {
@@ -27,6 +35,10 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
   }
 
   async beginAuthorization(app: SmartApp, redirectUri: string): Promise<AuthorizationStart> {
+    // Said before the patient is sent to the provider, not after they sign in there for nothing.
+    if (app.tokenAuthMethod === 'private_key_jwt' && !this.options.clientKey) {
+      throw new SourceClientError('unavailable', 'this provider uses private_key_jwt, but no SMART client key is configured on this instance (YOURPHR_SMART_PRIVATE_KEY or YOURPHR_SMART_PRIVATE_KEY_FILE)');
+    }
     const client = this.clientFor(app, redirectUri);
     const endpoints = await this.discover(client, app);
     const state = randomUUID();
@@ -52,8 +64,8 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
     }
   }
 
-  async refresh(source: ConnectedSource, nowSeconds: number, clientSecret?: string): Promise<RefreshedTokens> {
-    const client = new SmartClient({ fhirBaseUrl: source.fhirBaseUrl, clientId: source.clientId, clientSecret: clientSecret || undefined, redirectUri: 'unused-for-refresh', scopes: [], allowInternal: this.options.allowInternal });
+  async refresh(source: ConnectedSource, nowSeconds: number, clientSecret?: string, tokenAuthMethod?: string): Promise<RefreshedTokens> {
+    const client = new SmartClient({ fhirBaseUrl: source.fhirBaseUrl, clientId: source.clientId, ...this.auth(clientSecret, tokenAuthMethod), redirectUri: 'unused-for-refresh', scopes: [], allowInternal: this.options.allowInternal });
     // A migrated source arrives without a token endpoint (Go re-discovered every time, yourphr#584): discover once.
     const tokenUrl = source.tokenUrl === '' ? (await client.discover()).token : source.tokenUrl;
     const endpoints: Endpoints = { authorization: 'unused-for-refresh', token: tokenUrl };

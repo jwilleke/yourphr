@@ -817,8 +817,9 @@ export class SourcesManager extends BaseManager {
         } else {
           try {
             // A confidential client authenticates its refresh exactly as its code exchange (yourphr#872).
-            const secret = this.engine.has('catalog') ? await this.engine.managers.catalog.refreshSecretFor(ctx, source) : '';
-            const fresh = await this.client.refresh(source, now, secret);
+            // The same goes for a private_key_jwt entry (yourphr#1050): it signs its refresh with the instance key.
+            const auth = this.engine.has('catalog') ? await this.engine.managers.catalog.refreshAuthFor(ctx, source) : { clientSecret: '', tokenAuthMethod: '' };
+            const fresh = await this.client.refresh(source, now, auth.clientSecret, auth.tokenAuthMethod);
             if (fresh.tokenUrl !== source.tokenUrl) await this.provider.updateTokenUrl(source.id, fresh.tokenUrl); // discovered once, persisted (yourphr#584)
             await this.provider.updateTokens(source.id, fresh.accessToken, fresh.refreshToken, fresh.expiresAt);
             // A re-consent can widen or narrow the grant, and the refresh restates it (yourphr#757).

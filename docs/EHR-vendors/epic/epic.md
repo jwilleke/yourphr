@@ -14,6 +14,8 @@ and rides on the now-complete SMART on FHIR stack ([EPIC #20](https://github.com
 __Register at:__ <https://fhir.epic.com> — self-register a patient-facing app to get a non-production `client_id`; no approval gate. Save it to `private/secrets.md`.
 
 > __Confidential client since 2026-08-19.__ Epic never issues refresh tokens to public standalone clients — their offline-access path for public apps is dynamic client registration, which YourPHR does not implement. The YourPHR app registration therefore has __"Is Confidential Client"__ and __"Requires Persistent Access"__ checked, with a website-generated __Sandbox Client Secret__ (plaintext in `private/secrets.md`, hash stored at Epic). The instance supplies it via `YOURPHR_SANDBOX_EPIC_CLIENT_SECRET`; the Go client then authenticates `client_secret_basic` and Epic returns a `refresh_token`. This ended the 2026-07-31 "access token expired and no refresh token is available" cycle.
+>
+> __Key instead of secret ([#1050](https://github.com/jwilleke/yourphr/issues/1050)).__ When an organization activates the app, Epic offers JWK Set URL (recommended), Client Secret, or JSON Web Key Set. yourPHR can now use the first and last: set the instance key, mark the catalog entry `private_key_jwt`, and give Epic `https://<public-host>/.well-known/jwks.json`. See [`smart-client-key.md`](../../deployment/smart-client-key.md).
 
 ## Production: automatic client distribution ([#863](https://github.com/jwilleke/yourphr/issues/863))
 
