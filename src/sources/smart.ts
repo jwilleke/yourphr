@@ -11,6 +11,13 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { OutboundHttp, validateUrl, type GuardedResponse } from '../http/index.js';
+import { CLIENT_ASSERTION_TYPE, clientAssertion, type ClientKey } from './client-key.js';
+
+/**
+ * How a confidential client proves who it is at the token endpoint (yourphr#1050). Unset keeps the
+ * original rule: `client_secret_basic` when a secret is set, a public client otherwise.
+ */
+export type TokenAuthMethod = 'private_key_jwt';
 
 export interface SmartConfig {
   /** The FHIR service root, e.g. https://fhir.example.org/r4 */
@@ -18,6 +25,10 @@ export interface SmartConfig {
   clientId: string;
   /** Set only for a confidential client. Empty means public/PKCE-only. */
   clientSecret?: string;
+  /** 'private_key_jwt' signs a client assertion with `clientKey` instead of sending a secret. */
+  tokenAuthMethod?: TokenAuthMethod;
+  /** The instance's SMART client key (yourphr#1050), from instance configuration. */
+  clientKey?: ClientKey;
   redirectUri: string;
   scopes: string[];
   /** Tests only — drives loopback servers. Disables the SSRF guard. */
@@ -179,7 +190,15 @@ export class SmartClient {
     const headers: Record<string, string> = {};
     const body: Record<string, string> = { ...form, client_id: this.config.clientId };
 
-    if (this.config.clientSecret) {
+    if (this.config.tokenAuthMethod === 'private_key_jwt') {
+      // Confidential client by key (RFC 7523, SMART asymmetric): a fresh one-time assertion per
+      // request, audience the token endpoint itself. No secret travels; the private key never leaves.
+      if (!this.config.clientKey) {
+        throw new Error('this provider uses private_key_jwt, but no SMART client key is configured on this instance (YOURPHR_SMART_PRIVATE_KEY or YOURPHR_SMART_PRIVATE_KEY_FILE)');
+      }
+      body['client_assertion_type'] = CLIENT_ASSERTION_TYPE;
+      body['client_assertion'] = clientAssertion(this.config.clientKey, this.config.clientId, endpoints.token);
+    } else if (this.config.clientSecret) {
       // Confidential client: client_secret_basic, which keeps the secret out of the form body and
       // therefore out of anything that logs request bodies.
       const credentials = Buffer.from(`${this.config.clientId}:${this.config.clientSecret}`).toString('base64');

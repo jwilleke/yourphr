@@ -30,6 +30,12 @@ export interface ProviderCatalogEntry {
   scopes: string;
   client_id: string;
   has_client_secret?: boolean;
+  /**
+   * How the token request authenticates (#1050): private_key_jwt (the instance's SMART client key,
+   * published at /.well-known/jwks.json), client_secret_basic (the stored secret), or none (public
+   * client). The private key is instance configuration and is never part of the catalog.
+   */
+  token_endpoint_auth_method?: string;
   platform_type?: string;
   brand_logo_url?: string;
   enabled: boolean;
@@ -51,6 +57,8 @@ export interface ProviderCatalogEntryRequest {
   scopes: string;
   client_id: string;
   client_secret?: string;
+  /** private_key_jwt | client_secret_basic | none (#1050). Omit on update to keep the stored method. */
+  token_endpoint_auth_method?: string;
   platform_type?: string;
   brand_logo_url?: string;
   enabled: boolean;

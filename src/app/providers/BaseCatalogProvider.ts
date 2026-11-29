@@ -24,6 +24,12 @@ export interface CatalogFields {
   brandLogoUrl: string;
   consentPolicy: string;
   preConnectProfile: string;
+  /**
+   * How the token request authenticates (yourphr#1050): 'private_key_jwt' signs with the
+   * instance's SMART client key; '' (or absent) is the original rule — the client secret when one
+   * is stored, a public client otherwise. Not a secret: the key itself is never in the catalog.
+   */
+  tokenAuthMethod?: string;
 }
 
 /** A row as it is read: the secret is never on it (yourphr#286) — only whether there is one. */

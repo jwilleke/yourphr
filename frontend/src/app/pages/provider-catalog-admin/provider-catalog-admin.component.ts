@@ -30,6 +30,14 @@ export class ProviderCatalogAdminComponent implements OnInit {
   editingId: string | null = null;
   form: ProviderCatalogEntryRequest = this.blankForm();
 
+  // The JWK Set URL to give an EHR for a private_key_jwt entry (#1050) — served by this app itself.
+  // Shown as this page's origin; behind a login proxy that path must be reachable without sign-in.
+  readonly jwksUrl = `${window.location.origin}/.well-known/jwks.json`;
+
+  get usesJwks(): boolean {
+    return this.form.token_endpoint_auth_method === 'private_key_jwt';
+  }
+
   constructor(private fastenApi: FastenApiService) {}
 
   ngOnInit(): void {
@@ -54,7 +62,7 @@ export class ProviderCatalogAdminComponent implements OnInit {
   }
 
   private blankForm(): ProviderCatalogEntryRequest {
-    return {display: '', environment: 'production', api_endpoint_base_url: '', scopes: '', client_id: '', client_secret: '', platform_type: 'ehr', brand_logo_url: '', enabled: false, authorize_url_override: ''};
+    return {display: '', environment: 'production', api_endpoint_base_url: '', scopes: '', client_id: '', client_secret: '', token_endpoint_auth_method: 'client_secret_basic', platform_type: 'ehr', brand_logo_url: '', enabled: false, authorize_url_override: ''};
   }
 
   load(): void {
@@ -84,6 +92,8 @@ export class ProviderCatalogAdminComponent implements OnInit {
       scopes: entry.scopes,
       client_id: entry.client_id,
       client_secret: '',
+      // 'none' and 'client_secret_basic' are the same rule on the server (secret if stored), shown as one choice.
+      token_endpoint_auth_method: entry.token_endpoint_auth_method === 'private_key_jwt' ? 'private_key_jwt' : 'client_secret_basic',
       platform_type: entry.platform_type || 'ehr',
       brand_logo_url: entry.brand_logo_url || '',
       enabled: entry.enabled,

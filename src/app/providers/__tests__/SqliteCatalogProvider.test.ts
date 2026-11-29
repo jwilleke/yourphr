@@ -41,4 +41,10 @@ describe('SqliteCatalogProvider — the provider_catalog table', () => {
     expect(await provider.remove(1)).toBe(true);
     expect(await provider.remove(1)).toBe(false);
   });
+
+  it('keeps the token auth method (yourphr#1050); an entry written without one reads back as the secret rule', async () => {
+    expect(await provider.create(fields())).toMatchObject({ tokenAuthMethod: '' });
+    expect(await provider.create(fields({ display: 'Epic', clientSecret: '', tokenAuthMethod: 'private_key_jwt' }))).toMatchObject({ tokenAuthMethod: 'private_key_jwt', hasClientSecret: false });
+    expect(await provider.update(1, fields({ tokenAuthMethod: 'private_key_jwt' }))).toMatchObject({ tokenAuthMethod: 'private_key_jwt' });
+  });
 });
