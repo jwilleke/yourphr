@@ -21,7 +21,7 @@ describe('referenceLabelFromResource', () => {
   });
   it('labels a visit as title · date · place', () => {
     expect(referenceLabelFromResource(JSON.parse(JSON.stringify(encounterFmhFixture))))
-      .toBe('Visit · Mar 5, 2026 · Department of Primary Care - Family Medicine, Example');
+      .toBe('Visit · 2026-03-05 · Department of Primary Care - Family Medicine, Example');
   });
   it('never invents a label', () => {
     expect(referenceLabelFromResource({resourceType: 'Patient'})).toBe('');
@@ -84,7 +84,7 @@ describe('ReferenceDisplayService', () => {
       ['source-1', 'Encounter/5789a229_07568f91'],
       ['source-1', 'Encounter/07568f91'],
     ]);
-    expect(found).toEqual({label: 'Visit · Mar 5, 2026 · Department of Primary Care - Family Medicine, Example', reference: 'Encounter/07568f91'});
+    expect(found).toEqual({label: 'Visit · 2026-03-05 · Department of Primary Care - Family Medicine, Example', reference: 'Encounter/07568f91'});
   });
 
   it('does not try the bare id when the literal reference resolves', () => {

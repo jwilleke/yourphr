@@ -9,7 +9,6 @@ import {ReferenceListItem, TableRowItem, TableRowItemDataType} from '../../commo
 import {FhirCardEditableComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {EncounterModel} from '../../../../../lib/models/resources/encounter-model';
 import { FastenDisplayModel } from 'src/lib/models/fasten/fasten-display-model';
-import {displayFhirDate} from '../../../../../lib/utils/implant-date';
 
 /** The calendar day a FHIR date/dateTime states, as written (no timezone shift), or undefined. */
 function statedDay(value: string | undefined): string | undefined {
@@ -39,8 +38,8 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
   tableData: TableRowItem[] = []
 
   // Header date. One "Visit date" when the visit starts and ends on the same day (FollowMyHealth's
-  // start == end), else "Started" in the header and an "Ended" row. Every date on the card goes
-  // through displayFhirDate, so a date-only value is never shown raw or shifted a day.
+  // start == end), else "Started" in the header and an "Ended" row. Dates are shown exactly as the
+  // source sent them (ISO 8601, at the precision sent) — the FHIR value is the source of truth.
   headerDateLabel = ''
   headerDate = ''
 
@@ -73,7 +72,7 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
     const end = this.displayModel?.period_end
     const sameDay = !!start && !!end && statedDay(start) === statedDay(end)
     this.headerDateLabel = start ? (sameDay || !end ? 'Visit date' : 'Started') : ''
-    this.headerDate = start ? displayFhirDate(start) : ''
+    this.headerDate = start || ''
     const showEnded = !!end && !sameDay
 
     this.tableData = [
@@ -132,10 +131,10 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
       {
         // Only when the visit ended on a different day than it started (or has no start).
         label: 'Ended',
-        data: displayFhirDate(end),
+        data: end,
         enabled: showEnded,
       },
-      // Record from (identifier assigner), First recorded, Last updated and Notes are appended by the
+      // Record from (identifier assigner), Last updated and Notes are appended by the
       // shared table from displayModel.record_facts — the same rows on every card.
     ];
 

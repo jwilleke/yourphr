@@ -72,7 +72,7 @@ export class ProcedureComponent implements OnInit, FhirCardEditableComponentInte
       },
       {
         // Procedure.encounter — the visit this was part of; the shared table labels it from that
-        // Encounter record ("Visit · Mar 5, 2026 · <place>"), else "Visit record".
+        // Encounter record ("Visit · 2026-03-05 · <place>"), else "Visit record".
         label: 'Visit',
         data: this.displayModel?.encounter,
         data_type: TableRowItemDataType.Reference,
@@ -84,8 +84,8 @@ export class ProcedureComponent implements OnInit, FhirCardEditableComponentInte
         data: this.displayModel?.status_label,
         enabled: !!this.displayModel?.status_label,
       },
-      // The source's own status ("FollowMyHealth lists it as: Resolved"), Notes, Record from, First
-      // recorded and Last updated are appended by the shared table from displayModel.record_facts.
+      // The source's own status ("FollowMyHealth lists it as: Resolved"), Notes, Record from and
+      // Last updated are appended by the shared table from displayModel.record_facts.
       {
         label: 'Performed by',
         data: performers,
@@ -108,7 +108,7 @@ export class ProcedureComponent implements OnInit, FhirCardEditableComponentInte
       },
       {
         label: 'Ended',
-        data: displayFhirDate(this.displayModel?.performed_period_end),
+        data: this.displayModel?.performed_period_end,
         enabled: !!this.displayModel?.performed_period_end &&
           this.displayModel?.performed_period_end?.slice(0, 10) !== this.displayModel?.performed_period_start?.slice(0, 10),
       },

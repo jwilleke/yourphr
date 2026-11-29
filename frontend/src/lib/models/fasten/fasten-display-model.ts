@@ -20,7 +20,7 @@ export class FastenDisplayModel {
   // Rendered once by the fhir-card host; never re-derived in TS.
   classified: Classified | undefined
 
-  // Record from / First recorded / Last updated / Notes / a vendor's own status — read from the raw
+  // Record from / Last updated / Notes / a vendor's own status — read from the raw
   // resource by fhirModelFactory (or a model's constructor) and shown by the shared table on every card.
   record_facts: RecordFacts | undefined
 

@@ -6,7 +6,7 @@ import {CodingModel} from '../datatypes/coding-model';
 import {FastenDisplayModel} from '../fasten/fasten-display-model';
 import {FastenOptions} from '../fasten/fasten-options';
 import {identifierAssigners} from '../../utils/identifier-assigners';
-import {firstRecorded, recordFacts} from '../../utils/record-facts';
+import {recordFacts} from '../../utils/record-facts';
 
 // The standard code systems for Encounter.class (HL7 v3 ActCode / ActEncounterCode). A class coding in
 // any OTHER system is a vendor-LOCAL code (e.g. Epic's "HOV" under its 1.2.840.114350.* OID) — cryptic
@@ -54,7 +54,6 @@ export class EncounterModel extends FastenDisplayModel {
   identifier_assigners: string[] | undefined    // distinct identifier[].assigner.display, e.g. ["FollowMyHealth"]
   status_label: string | undefined              // resource_status in plain words
   meta_last_updated: string | undefined         // US Core MS: meta.lastUpdated (#281)
-  first_recorded: string | undefined            // FollowMyHealth FirstCreatedExtension valueInstant
   participant: {
     display?: string,
     role?: string,
@@ -108,10 +107,7 @@ export class EncounterModel extends FastenDisplayModel {
 
     // US Core MS: meta.lastUpdated — "Last updated", as the Condition/Observation cards show it (#281).
     this.meta_last_updated = _.get(fhirResource, 'meta.lastUpdated');
-    // FollowMyHealth's FirstCreatedExtension (meta.extension) — a stated time of day the date-only
-    // visit period lacks. Never inferred.
-    this.first_recorded = firstRecorded(fhirResource);
-    // Shared facts the common table shows on every card (Record from, First recorded, Last updated, Notes).
+    // Shared facts the common table shows on every card (Record from, Last updated, Notes).
     this.record_facts = recordFacts(fhirResource);
   };
 

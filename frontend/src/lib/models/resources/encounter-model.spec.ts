@@ -102,12 +102,12 @@ describe('EncounterModel', () => {
       expect(model.status_label).toEqual('Unknown');
       expect(model.period_start).toEqual('2026-03-05');
       expect(model.meta_last_updated).toEqual('2026-03-05T20:21:12.744+00:00');
-      expect(model.first_recorded).toEqual('2026-03-05T20:21:12.744+00:00');
+      expect(model.record_facts?.last_updated).toEqual('2026-03-05T20:21:12.744+00:00');
     });
 
-    it('should only read first_recorded from a FirstCreatedExtension', () => {
-      const model = new EncounterModel({resourceType: 'Encounter', meta: {extension: [{url: 'https://example.org/SomethingElse', valueInstant: '2020-01-01T00:00:00Z'}]}});
-      expect(model.first_recorded).toBeUndefined();
+    it('should not surface the FollowMyHealth FirstCreatedExtension, and title a bare visit "Visit"', () => {
+      const model = new EncounterModel(exampleFmhFixture);
+      expect(model.record_facts as any).not.toEqual(jasmine.objectContaining({first_recorded: jasmine.anything()}));
       expect(new EncounterModel({resourceType: 'Encounter'}).display).toEqual('Visit');
     });
 

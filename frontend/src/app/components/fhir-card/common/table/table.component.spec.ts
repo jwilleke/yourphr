@@ -65,7 +65,7 @@ describe('TableComponent', () => {
 
     it('shows the resolved name, not the FHIR id, and links to where the record really opens', () => {
       const el = build(
-        {resolve: (_s: string, ref: string) => of(ref === 'Encounter/p_e1' ? {label: 'Visit · Mar 5, 2026', reference: 'Encounter/e1'} : {label: 'Peter Chalmers', reference: ref})},
+        {resolve: (_s: string, ref: string) => of(ref === 'Encounter/p_e1' ? {label: 'Visit · 2026-03-05', reference: 'Encounter/e1'} : {label: 'Peter Chalmers', reference: ref})},
         [
           {enabled: true, label: 'Patient', data_type: TableRowItemDataType.Reference, data: {reference: 'Patient/5789a229'}},
           {enabled: true, label: 'Visit', data_type: TableRowItemDataType.Reference, data: {reference: 'Encounter/p_e1'}},
@@ -73,7 +73,7 @@ describe('TableComponent', () => {
       const links = el.querySelectorAll('a');
       expect(links[0].textContent!.trim()).toBe('Peter Chalmers');
       expect(links[0].getAttribute('href')).toBe('/explore/source-1/resource/Patient%2F5789a229');
-      expect(links[1].textContent!.trim()).toBe('Visit · Mar 5, 2026');
+      expect(links[1].textContent!.trim()).toBe('Visit · 2026-03-05');
       expect(links[1].getAttribute('href')).toBe('/explore/source-1/resource/Encounter%2Fe1');
     });
 

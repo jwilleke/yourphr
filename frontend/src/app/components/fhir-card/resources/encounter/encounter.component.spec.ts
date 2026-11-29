@@ -57,20 +57,19 @@ describe('EncounterComponent', () => {
   });
 
   describe('a FollowMyHealth visit (bare Patient reference, system-only class, start == end)', () => {
-    it('titles it "Visit", shows one formatted visit date and every stated fact in plain words', () => {
+    it('titles it "Visit", shows one visit date as sent and every stated fact in plain words', () => {
       const el = render(exampleFmhFixture);
       expect(el.querySelector('.card-title')!.textContent!.trim()).toBe('Visit');
-      expect(el.querySelector('.card-header .card-text')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Visit date Mar 5, 2026');
+      expect(el.querySelector('.card-header .card-text')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Visit date 2026-03-05');
       const r = rows(el);
       expect(r['Status']).toBe('Unknown');
       expect(r['Location']).toBe('Department of Primary Care - Family Medicine, Example');
       expect(r['Record from']).toBe('FollowMyHealth');
-      expect(r['First recorded']).toMatch(/^Mar 5, 2026, \d{1,2}:\d{2} [AP]M$/);
-      expect(r['Last updated']).toMatch(/^Mar 5, 2026, \d{1,2}:\d{2} [AP]M$/);
-      // Same-day visit: no separate end row, and no raw "2026-03-05" anywhere.
+      expect(r['First recorded']).toBeUndefined(); // FollowMyHealth FirstCreatedExtension: not shown
+      expect(r['Last updated']).toBe('2026-03-05T20:21:12.744+00:00'); // as sent
+      // Same-day visit: one date (ISO, as sent) and no separate end row.
       expect(r['Ended']).toBeUndefined();
       expect(r['End date']).toBeUndefined();
-      expect(el.textContent).not.toContain('2026-03-05');
       // #371: class has a system but no code/display — never shown, never guessed.
       expect(r['Class']).toBeUndefined();
       // Absent facts stay hidden.
@@ -132,14 +131,14 @@ describe('EncounterComponent', () => {
     expect(el.textContent).not.toContain('Practitioner/p');
   });
 
-  it('shows "Started" in the header and a formatted "Ended" row when the visit spans days', () => {
+  it('shows "Started" in the header and an "Ended" row (dates as sent) when the visit spans days', () => {
     const el = render({
       resourceType: 'Encounter', id: 'x', status: 'finished',
       period: {start: '2026-03-18', end: '2026-03-20'},
     });
-    expect(el.querySelector('.card-header .card-text')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Started Mar 18, 2026');
+    expect(el.querySelector('.card-header .card-text')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Started 2026-03-18');
     const r = rows(el);
-    expect(r['Ended']).toBe('Mar 20, 2026');
+    expect(r['Ended']).toBe('2026-03-20');
     expect(r['Status']).toBe('Finished');
     expect(r['Patient']).toBeUndefined();
   });

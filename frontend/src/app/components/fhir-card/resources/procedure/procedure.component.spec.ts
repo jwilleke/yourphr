@@ -59,11 +59,11 @@ describe('ProcedureComponent', () => {
     it('shows every stated fact in plain words and nothing the record does not say', () => {
       resolver.resolve.and.callFake((_s: string, ref: string) => of(
         ref === 'Patient/example' ? {label: 'Peter Chalmers', reference: ref} :
-        ref === 'Encounter/example-followmyhealth' ? {label: 'Visit · Mar 5, 2026 · Department of Primary Care', reference: ref} : null));
+        ref === 'Encounter/example-followmyhealth' ? {label: 'Visit · 2026-03-05 · Department of Primary Care', reference: ref} : null));
       const el = render(exampleFmhFixture);
       const r = rows(el);
       expect(r['Patient']).toBe('Peter Chalmers');
-      expect(r['Visit']).toBe('Visit · Mar 5, 2026 · Department of Primary Care');
+      expect(r['Visit']).toBe('Visit · 2026-03-05 · Department of Primary Care');
       // Both statuses, each as what it is — the source's "Resolved" never replaces FHIR "unknown".
       expect(r['Status']).toBe('Unknown');
       expect(r['FollowMyHealth lists it as']).toBe('Resolved');
@@ -75,9 +75,10 @@ describe('ProcedureComponent', () => {
       expect(r['Also coded as']).toBeUndefined();
       // The FHIR definition of "Procedure" is always kept (no CPT code → no MedlinePlus lookup).
       expect(el.textContent).toContain('An action that is or was performed');
-      // Shared facts from the table: First recorded / Last updated, formatted with time of day.
-      expect(r['First recorded']).toMatch(/^Mar 5, 2026, \d{1,2}:\d{2} [AP]M$/);
-      expect(r['Last updated']).toMatch(/^Mar 5, 2026, \d{1,2}:\d{2} [AP]M$/);
+      // Shared facts from the table: Last updated (meta.lastUpdated) exactly as sent; the
+      // FollowMyHealth FirstCreatedExtension is not shown.
+      expect(r['First recorded']).toBeUndefined();
+      expect(r['Last updated']).toBe('2026-03-05T20:21:12.744+00:00'); // as sent
       // Identifier values are not dumped.
       expect(el.textContent).not.toContain('Procedure,1');
     });

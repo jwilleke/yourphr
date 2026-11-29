@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { RouterTestingModule } from '@angular/router/testing';
 import { of } from 'rxjs';
 
-import { TableComponent, displayTableValue } from './table.component';
+import { TableComponent } from './table.component';
 import { toReferenceList } from './table-row-item';
 import { ReferenceDisplayService } from '../../../../services/reference-display.service';
 import { recordFacts, sourceStatus } from '../../../../../lib/utils/record-facts';
@@ -53,19 +53,18 @@ describe('shared record facts on every card (fhir-ui-table)', () => {
     const model = fhirModelFactory(ResourceType.Condition, {resource_raw: fmhCondition, source_id: 's1', source_resource_id: 'c1'});
     expect(model.record_facts).toEqual({
       assigners: ['FollowMyHealth'],
-      first_recorded: '2026-03-18T18:28:34.774+00:00',
       last_updated: '2026-08-25T14:25:44.235Z',
       notes: undefined,
       source_status: undefined,
     });
   });
 
-  it('appends Record from / First recorded / Last updated, de-duplicated, names only', () => {
+  it('appends Record from / Last updated (not First recorded), de-duplicated, names only', () => {
     const model = fhirModelFactory(ResourceType.Condition, {resource_raw: fmhCondition, source_id: 's1', source_resource_id: 'c1'});
     const r = rows(render(model));
     expect(r['Record from']).toBe('FollowMyHealth');
-    expect(r['First recorded']).toMatch(/^Mar 18, 2026, \d{1,2}:\d{2} [AP]M$/);
-    expect(r['Last updated']).toMatch(/^Aug 25, 2026, \d{1,2}:\d{2} [AP]M$/);
+    expect(r['First recorded']).toBeUndefined();
+    expect(r['Last updated']).toBe('2026-08-25T14:25:44.235Z'); // as sent
     expect(JSON.stringify(r)).not.toContain('Condition,2');
   });
 
@@ -93,17 +92,19 @@ describe('shared record facts on every card (fhir-ui-table)', () => {
   });
 });
 
-describe('displayTableValue — one date format on every card', () => {
-  it('formats whole FHIR dates at their stated precision and dateTimes with time', () => {
-    expect(displayTableValue('2026-03-18')).toBe('Mar 18, 2026');
-    expect(displayTableValue('2026-03')).toBe('Mar 2026');
-    expect(displayTableValue('2026-03-18T13:28:34-05:00')).toMatch(/^Mar 18, 2026, \d{1,2}:\d{2} [AP]M$/);
-  });
-  it('leaves everything else exactly as given', () => {
-    expect(displayTableValue('2026')).toBe('2026');
-    expect(displayTableValue('Seen 2026-03-18 in clinic')).toBe('Seen 2026-03-18 in clinic');
-    expect(displayTableValue('unknown')).toBe('unknown');
-    expect(displayTableValue(5 as any)).toBe(5);
+describe('dates are shown exactly as the source sent them', () => {
+  it('leaves FHIR date/dateTime strings in table rows untouched (ISO, precision kept)', () => {
+    TestBed.configureTestingModule({
+      imports: [TableComponent, RouterTestingModule],
+      providers: [{provide: ReferenceDisplayService, useValue: {resolve: () => of(null)}}],
+    });
+    const f = TestBed.createComponent(TableComponent);
+    f.componentInstance.displayModel = {source_id: 's1'} as any;
+    f.componentInstance.tableData = ['2024', '2024-06', '2020-04-20', '2026-03-18T13:28:34-05:00']
+      .map((d) => ({label: d, data: d, enabled: true}));
+    f.detectChanges();
+    const values = Array.from((f.nativeElement as HTMLElement).querySelectorAll('tr td:last-child')).map((td) => td.textContent!.trim());
+    expect(values).toEqual(['2024', '2024-06', '2020-04-20', '2026-03-18T13:28:34-05:00']);
   });
 });
 

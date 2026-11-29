@@ -2,31 +2,6 @@ import {ChangeDetectorRef, Component, DestroyRef, Input, OnInit, ChangeDetection
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {ReferenceListItem, TableRowItem, TableRowItemDataType} from './table-row-item';
 import {ReferenceDisplayService, referenceFallbackLabel} from '../../../../services/reference-display.service';
-import {displayFhirDate} from '../../../../../lib/utils/implant-date';
-import {DatePipe} from '@angular/common';
-
-// A FHIR date or dateTime as a whole value ("2026-03-18", "2026-03", "2026-03-18T13:28:34Z"). A bare
-// year is NOT matched — "2026" in a string row may be anything.
-const FHIR_DATE = /^\d{4}-\d{2}(-\d{2})?$/;
-const FHIR_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
-
-/** A record-keeping instant with its time of day, in the reader's timezone. */
-export function displayInstant(value: string | undefined): string {
-  if (!value) { return ''; }
-  return new DatePipe('en-US').transform(value, 'MMM d, y, h:mm a') || value;
-}
-
-/**
- * One date format on every card. A string row whose whole value is a FHIR date is shown at the
- * precision it states (Mar 18, 2026 / Mar 2026 — never shifted a day); a dateTime with its time.
- * Anything else is shown exactly as given.
- */
-export function displayTableValue(value: any): any {
-  if (typeof value !== 'string') { return value; }
-  if (FHIR_DATE.test(value)) { return displayFhirDate(value); }
-  if (FHIR_DATETIME.test(value)) { return displayInstant(value); }
-  return value;
-}
 import {FastenDisplayModel} from '../../../../../lib/models/fasten/fasten-display-model';
 import {CommonModule} from "@angular/common";
 import {CodingComponent} from "../../datatypes/coding/coding.component";
@@ -85,13 +60,11 @@ export class TableComponent implements OnInit {
       referenceFallbackLabel(ref.reference) || ref.reference || ''
   }
 
-  displayValue = displayTableValue
-  displayInstant = displayInstant
 
   /**
    * Facts every record can carry (RecordFacts, read from the raw resource), appended to EVERY card
    * the same way: a vendor's own status beside the card's FHIR status, notes, "Record from" (the
-   * identifier assigner, e.g. FollowMyHealth), "First recorded" and "Last updated". A card that
+   * identifier assigner, e.g. FollowMyHealth) and "Last updated" (meta.lastUpdated). A card that
    * already shows one of these (same label; for notes, any "Note…" row) keeps its own row.
    */
   private recordFactRows(): TableRowItem[] {
@@ -106,8 +79,7 @@ export class TableComponent implements OnInit {
       {label: sourceStatusLabel, data: facts.source_status, enabled: !!facts.source_status && !has(sourceStatusLabel)},
       {label: 'Notes', data: facts.notes, data_type: TableRowItemDataType.Notes, enabled: !!facts.notes?.length && !hasNotes},
       {label: 'Record from', data: assigners.join(', '), enabled: assigners.length > 0 && !has('Record from')},
-      {label: 'First recorded', data: facts.first_recorded, data_type: TableRowItemDataType.Instant, enabled: !!facts.first_recorded && !has('First recorded')},
-      {label: 'Last updated', data: facts.last_updated, data_type: TableRowItemDataType.Instant, enabled: !!facts.last_updated && !has('Last updated')},
+      {label: 'Last updated', data: facts.last_updated, enabled: !!facts.last_updated && !has('Last updated')},
     ]
     return rows
   }

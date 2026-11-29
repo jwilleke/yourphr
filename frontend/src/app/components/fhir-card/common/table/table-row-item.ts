@@ -36,5 +36,4 @@ export enum TableRowItemDataType {
   CodableConcept = "codableConcept",
   ReferenceList = "referenceList",
   Notes = "notes",           // string[]: each note on its own, the record's line breaks kept
-  Instant = "instant",       // a record-keeping timestamp, shown with its time of day
 }

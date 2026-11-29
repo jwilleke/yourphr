@@ -6,7 +6,6 @@ import {AuthService} from './auth.service';
 import {formatHumanName} from '../../lib/models/datatypes/human-name-model';
 import {EncounterModel} from '../../lib/models/resources/encounter-model';
 import {fhirVersions} from '../../lib/models/constants';
-import {displayFhirDate} from '../../lib/utils/implant-date';
 import {resourceTypeLabel} from '../pipes/resource-type-label.pipe';
 
 // A relative FHIR reference "Type/id" (no URL, no #contained, no version suffix).
@@ -45,7 +44,7 @@ function humanNameFrom(names: any): string {
 /**
  * What a person would call the record a reference points at, read only from that record's own
  * fields — a Patient's or clinician's name, an organization's or place's name, a visit's
- * "Visit · Mar 5, 2026 · Department of Primary Care". "" when the record states none. Never invents.
+ * "Visit · 2026-03-05 · Department of Primary Care". "" when the record states none. Never invents.
  */
 export function referenceLabelFromResource(raw: any): string {
   if (typeof raw === 'string') { try { raw = JSON.parse(raw) } catch { return '' } }
@@ -59,7 +58,7 @@ export function referenceLabelFromResource(raw: any): string {
       return (raw.name || '').toString().trim();
     case 'Encounter': {
       const model = new EncounterModel(raw, fhirVersions.R4);
-      return [model.display, displayFhirDate(model.period_start), model.location_display]
+      return [model.display, model.period_start, model.location_display]
         .filter(Boolean).join(' · ');
     }
     default:
