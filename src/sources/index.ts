@@ -23,6 +23,6 @@
  */
 export { SmartClient, generateVerifier, s256Challenge, statesMatch, validateDiscoveredEndpoint, type Endpoints, type SmartConfig, type TokenResponse } from './smart.js';
 export { FhirHttpError, nextPageUrl, syncFrom, syncResource } from './fetch.js';
-export { categorySearches, plainSearch, refusalReason, refusalWantsMoreParameters, type PlannedSearch } from './query-plan.js';
+export { categorySearches, intentSearches, searchesAfterRefusal, plainSearch, refusalReason, refusalWantsMoreParameters, type PlannedSearch } from './query-plan.js';
 export { decodeCapability, encodeCapability, narrowTypes, readCapability, searchableByPatient, type SourceCapability } from './capability.js';
 export { CATEGORY_CODES, REQUIRED_COMBINATIONS, US_CORE_SOURCE, categoryIsCombinable } from './us-core-search.js';

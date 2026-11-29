@@ -22,12 +22,12 @@
  * type's categories are comes from US Core (`us-core-search.ts`), never from a vendor table.
  */
 import { FhirHttpError } from './fetch.js';
-import { CATEGORY_CODES, categoryIsCombinable } from './us-core-search.js';
+import { CATEGORY_CODES, INTENT_CODES, categoryIsCombinable, intentIsCombinable } from './us-core-search.js';
 
 /** One search to run: the query parameters, and a label for the job and the log. */
 export interface PlannedSearch {
   params: Record<string, string>;
-  /** '' for a plain patient search; otherwise the category it covers. */
+  /** '' for a plain patient search; otherwise the category it covers, or `intent` for the intent search. */
   category: string;
 }
 
@@ -46,23 +46,54 @@ export function categorySearches(resourceType: string, patient: string): Planned
 }
 
 /**
+ * The second attempt for a type that US Core combines with `intent` (MedicationRequest): one search
+ * naming every intent, which athenahealth requires — it refuses `MedicationRequest?patient=` with
+ * "one of the required parameter combinations [[patient,intent],[_id]] was not provided". Empty for
+ * every other type.
+ */
+export function intentSearches(resourceType: string, patient: string): PlannedSearch[] {
+  const intents = INTENT_CODES[resourceType] ?? [];
+  if (!intentIsCombinable(resourceType) || intents.length === 0) return [];
+  return [{ params: { patient, intent: intents.join(',') }, category: 'intent' }];
+}
+
+/** Everything worth asking after a refusal: the category fan-out, else the intent search, else nothing. */
+export function searchesAfterRefusal(resourceType: string, patient: string): PlannedSearch[] {
+  const byCategory = categorySearches(resourceType, patient);
+  return byCategory.length > 0 ? byCategory : intentSearches(resourceType, patient);
+}
+
+/**
  * Is this the refusal that a category fan-out answers?
  *
  * Narrow on purpose. A 400 alone is not enough — a malformed request is also a 400, and retrying it
  * nine times would be nine more malformed requests. The signal is FHIR's own: an OperationOutcome
  * whose issue code is `required`, which is what Epic returns ("this resource requires a category
  * for searching"). Anything else — 403 for a scope never granted, 404, a 5xx — is left alone.
+ *
+ * One 403 is the same refusal in other words: athenahealth answers 403 `forbidden` whose text says
+ * "one of the required parameter combinations … was not provided". That names a missing parameter,
+ * not a missing grant, so it is accepted — by that text only; any other 403 is still left alone.
  */
 export function refusalWantsMoreParameters(err: unknown): boolean {
-  if (!(err instanceof FhirHttpError) || err.status !== 400) return false;
+  if (!(err instanceof FhirHttpError)) return false;
   const issues = operationOutcomeIssues(err.body);
-  return issues.some((issue) => issue.code === 'required');
+  if (err.status === 400) return issues.some((issue) => issue.code === 'required');
+  if (err.status === 403) return issues.some((issue) => /required parameter combination/i.test(issueText(issue)));
+  return false;
+}
+
+type Issue = { code?: string; diagnostics?: string; details?: { text?: string } };
+
+/** What an issue says, from `diagnostics` or, as athenahealth writes it, `details.text`. */
+function issueText(issue: Issue): string {
+  return issue.diagnostics ?? issue.details?.text ?? '';
 }
 
 /** The `issue` array of an OperationOutcome, or [] for a body that is not one. */
-function operationOutcomeIssues(body: string): { code?: string; diagnostics?: string }[] {
+function operationOutcomeIssues(body: string): Issue[] {
   try {
-    const parsed = JSON.parse(body) as { resourceType?: string; issue?: { code?: string; diagnostics?: string }[] };
+    const parsed = JSON.parse(body) as { resourceType?: string; issue?: Issue[] };
     return parsed.resourceType === 'OperationOutcome' ? (parsed.issue ?? []) : [];
   } catch {
     return [];
@@ -72,6 +103,6 @@ function operationOutcomeIssues(body: string): { code?: string; diagnostics?: st
 /** The server's own words for why it refused, for the job line. '' when it said nothing usable. */
 export function refusalReason(err: unknown): string {
   if (!(err instanceof FhirHttpError)) return '';
-  const said = operationOutcomeIssues(err.body).map((issue) => issue.diagnostics ?? '').filter((d) => d !== '');
+  const said = operationOutcomeIssues(err.body).map(issueText).filter((d) => d !== '');
   return said.join('; ').slice(0, 200);
 }

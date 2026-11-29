@@ -67,6 +67,23 @@ export const CATEGORY_CODES: Readonly<Record<string, readonly string[]>> = {
   Condition: ['problem-list-item', 'encounter-diagnosis', 'health-concern'],
 };
 
+/**
+ * The `intent` values to ask for, per type, when a server refuses a plain patient search and US Core
+ * gives patient + intent as the combination (MedicationRequest). Hand-maintained like
+ * CATEGORY_CODES: these are the codes of FHIR R4's required `medicationrequest-intent` value set, so
+ * a search that names all of them is the same as a plain patient search — no record is lost by
+ * asking this way. They go in ONE search as a comma-separated list (FHIR's OR for a token), which
+ * athenahealth answers; asking once per value would be eight requests for the same.
+ */
+export const INTENT_CODES: Readonly<Record<string, readonly string[]>> = {
+  MedicationRequest: ['proposal', 'plan', 'order', 'original-order', 'reflex-order', 'filler-order', 'instance-order', 'option'],
+};
+
+/** Does US Core declare `patient` + `intent` as a supported combination for this type? */
+export function intentIsCombinable(resourceType: string): boolean {
+  return (REQUIRED_COMBINATIONS[resourceType] ?? []).some((combo) => combo.length === 2 && combo.includes('patient') && combo.includes('intent'));
+}
+
 /** Does US Core declare `patient` + `category` as a supported combination for this type? */
 export function categoryIsCombinable(resourceType: string): boolean {
   return (REQUIRED_COMBINATIONS[resourceType] ?? []).some((combo) => combo.length === 2 && combo.includes('patient') && combo.includes('category'));
