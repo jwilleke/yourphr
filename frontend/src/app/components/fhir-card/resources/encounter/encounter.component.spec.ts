@@ -1,9 +1,11 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { EncounterComponent, PATIENT_REFERENCE_FALLBACK_LABEL } from './encounter.component';
+import { EncounterComponent } from './encounter.component';
 import {RouterTestingModule} from '@angular/router/testing';
 import {Observable, of, Subject} from 'rxjs';
-import {PatientNameService} from '../../../../services/patient-name.service';
+import {ReferenceDisplayService} from '../../../../services/reference-display.service';
+
+const PATIENT_REFERENCE_FALLBACK_LABEL = 'Patient record';
 import {EncounterModel} from '../../../../../lib/models/resources/encounter-model';
 import {fhirVersions} from '../../../../../lib/models/constants';
 import * as exampleFmhFixture from '../../../../../lib/fixtures/r4/resources/encounter/example-followmyhealth.json';
@@ -12,14 +14,14 @@ import * as example3Fixture from '../../../../../lib/fixtures/r4/resources/encou
 describe('EncounterComponent', () => {
   let component: EncounterComponent;
   let fixture: ComponentFixture<EncounterComponent>;
-  let patientNames: jasmine.SpyObj<PatientNameService>;
+  let patientNames: jasmine.SpyObj<ReferenceDisplayService>;
 
   beforeEach(async () => {
-    patientNames = jasmine.createSpyObj('PatientNameService', ['nameFor']);
-    patientNames.nameFor.and.returnValue(of(''));
+    patientNames = jasmine.createSpyObj('ReferenceDisplayService', ['resolve']);
+    patientNames.resolve.and.returnValue(of(null));
     await TestBed.configureTestingModule({
       imports: [ EncounterComponent, RouterTestingModule ],
-      providers: [ {provide: PatientNameService, useValue: patientNames} ],
+      providers: [ {provide: ReferenceDisplayService, useValue: patientNames} ],
     })
     .compileComponents();
 
@@ -78,9 +80,9 @@ describe('EncounterComponent', () => {
     });
 
     it('shows the resolved patient name instead of the raw Patient/<id>, linking to the same record', () => {
-      patientNames.nameFor.and.returnValue(of('Peter Chalmers'));
+      patientNames.resolve.and.returnValue(of({label: 'Peter Chalmers', reference: 'Patient/example'}));
       const el = render(exampleFmhFixture);
-      expect(patientNames.nameFor).toHaveBeenCalledWith('source-1', 'Patient/example');
+      expect(patientNames.resolve).toHaveBeenCalledWith('source-1', 'Patient/example');
       const link = el.querySelector('fhir-ui-table a') as HTMLAnchorElement;
       expect(link.textContent!.trim()).toBe('Peter Chalmers');
       expect(link.getAttribute('href')).toBe('/explore/source-1/resource/Patient%2Fexample');
@@ -88,14 +90,14 @@ describe('EncounterComponent', () => {
     });
 
     it('shows a plain label (never the FHIR id, never a guessed name) until/unless the name resolves', () => {
-      const pending = new Subject<string>();
-      patientNames.nameFor.and.returnValue(pending as Observable<string>);
+      const pending = new Subject<any>();
+      patientNames.resolve.and.returnValue(pending as Observable<any>);
       const el = render(exampleFmhFixture);
       expect(rows(el)['Patient']).toBe(PATIENT_REFERENCE_FALLBACK_LABEL);
-      pending.next(''); // Patient record unreadable / nameless
+      pending.next(null); // Patient record unreadable / nameless
       fixture.detectChanges();
       expect(rows(el)['Patient']).toBe(PATIENT_REFERENCE_FALLBACK_LABEL);
-      pending.next('Peter Chalmers');
+      pending.next({label: 'Peter Chalmers', reference: 'Patient/example'});
       fixture.detectChanges();
       expect(rows(el)['Patient']).toBe('Peter Chalmers');
     });
@@ -103,10 +105,31 @@ describe('EncounterComponent', () => {
 
   it('keeps a reference display the source already sent, without a lookup', () => {
     const el = render(example3Fixture);
-    expect(patientNames.nameFor).not.toHaveBeenCalled();
+    expect(patientNames.resolve).not.toHaveBeenCalledWith('source-1', 'Patient/f201');
     expect(rows(el)['Patient']).toBe('Roel');
     // A real type titles the card.
     expect(el.querySelector('.card-title')!.textContent!.trim()).toBe('Consultation');
+  });
+
+  it('lists participants as "Role: Name", resolving a bare Practitioner reference, never inventing one', () => {
+    patientNames.resolve.and.callFake((_s: string, ref: string) => of(ref === 'Practitioner/p1' ? {label: 'Ann Lee MD', reference: ref} : null));
+    const el = render({
+      resourceType: 'Encounter', id: 'p', status: 'finished',
+      participant: [
+        {type: [{text: 'Attender'}], individual: {reference: 'Practitioner/p1'}},
+        {type: [{text: 'Consultant'}], individual: {reference: 'Practitioner/p2', display: 'Dr Bo Chen'}},
+        {type: [{text: 'Referrer'}], individual: {reference: 'Practitioner/p3'}},
+        {type: [{text: 'Escort'}]},
+      ],
+    });
+    const items = Array.from(el.querySelectorAll('.fhir-ui-reference-list-item')).map((d) => d.textContent!.replace(/\s+/g, ' ').trim());
+    expect(items).toEqual([
+      'Attender: Ann Lee MD',
+      'Consultant: Dr Bo Chen',
+      'Referrer: Practitioner record',
+      'Escort: name not recorded',
+    ]);
+    expect(el.textContent).not.toContain('Practitioner/p');
   });
 
   it('shows "Started" in the header and a formatted "Ended" row when the visit spans days', () => {

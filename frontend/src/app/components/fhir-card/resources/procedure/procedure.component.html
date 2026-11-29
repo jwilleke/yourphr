@@ -14,12 +14,22 @@
   <!--    </div>-->
 </div>
 <div #collapse="ngbCollapse" [(ngbCollapse)]="isCollapsed" class="card-body">
-  @if (!(resourceCode && resourceCodeSystem)) {
-    <p class="az-content-text mg-b-20">An action that is or was performed on or for a patient, practitioner, device, organization, or location. For example, this can be a physical intervention on a patient like an operation, or less invasive like long term services, counseling, or hypnotherapy.</p>
-  } @else {
+  <!-- The FHIR specification's definition of "Procedure" used to sit here when there was no CPT code.
+       It describes the data standard, not this record, so it is gone. A CPT code still gets the
+       MedlinePlus explanation of what THIS procedure is. -->
+  @if (resourceCode && resourceCodeSystem) {
     <app-glossary-lookup class="az-content-text mg-b-20" [code]="resourceCode" [codeSystem]="resourceCodeSystem"></app-glossary-lookup>
   }
   <fhir-ui-table [displayModel]="displayModel" [tableData]="tableData"></fhir-ui-table>
+  @if (notes.length) {
+    <!-- note[].text — e.g. a PHQ-9's questions and answers. The record's wording and line breaks, as sent. -->
+    <div class="procedure-notes mg-b-15">
+      <strong>Notes</strong>
+      @for (note of notes; track $index) {
+        <p class="procedure-note mg-b-10">{{note}}</p>
+      }
+    </div>
+  }
   @if (isEditable) {
     <div class="action-buttons">
       <button type="button" (click)="onEditClicked()" class="btn btn-az-primary">Edit</button>

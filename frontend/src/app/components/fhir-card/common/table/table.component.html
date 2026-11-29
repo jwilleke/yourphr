@@ -17,6 +17,7 @@
          rowItem.data_type == 'coding'? dataTypeCoding :
          rowItem.data_type == 'codingList'? dataTypeCodingList :
          rowItem.data_type == 'codableConcept'? dataTypeCodableConcept :
+         rowItem.data_type == 'referenceList'? dataTypeReferenceList :
          dataTypeString"></ng-container>
             <ng-template #dataTypeCodableConcept>
               <fhir-codable-concept [codableConcept]="rowItem.data"></fhir-codable-concept>
@@ -32,7 +33,24 @@
             <ng-template #dataTypeReference>
               <!-- Guarded: an absent reference must render nothing, not throw and take the whole card with it. -->
               @if (rowItem.data?.reference) {
-                <a [routerLink]="['/explore', $safeNavigationMigration(displayModel?.source_id), 'resource', rowItem.data.reference]">{{rowItem.data.display || rowItem.data.reference}}</a>
+                <a [routerLink]="['/explore', $safeNavigationMigration(displayModel?.source_id), 'resource', linkTarget(rowItem.data.reference)]">{{referenceText(rowItem.data)}}</a>
+              } @else if (rowItem.data?.display) {
+                <!-- A name with no reference (e.g. performer.actor.display only) is still a stated fact. -->
+                <span>{{rowItem.data.display}}</span>
+              }
+            </ng-template>
+            <ng-template #dataTypeReferenceList>
+              <!-- One line per person: "Role: Name". A name the record didn't state is resolved from the
+                   referenced record, else a plain "Practitioner record" label — never invented. -->
+              @for (item of rowItem.data; track $index) {
+                <div class="fhir-ui-reference-list-item">
+                  @if (item.role) {<span>{{item.role}}: </span>}
+                  @if (isLinkable(item)) {
+                    <a [routerLink]="['/explore', $safeNavigationMigration(displayModel?.source_id), 'resource', linkTarget(item.reference)]">{{referenceText(item)}}</a>
+                  } @else {
+                    <span>{{item.display || item.reference || 'name not recorded'}}</span>
+                  }
+                </div>
               }
             </ng-template>
             <ng-template #dataTypeString>{{rowItem.data}}</ng-template>

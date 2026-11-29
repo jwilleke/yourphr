@@ -1,22 +1,15 @@
-import {ChangeDetectorRef, Component, DestroyRef, EventEmitter, Input, OnInit, Output, ChangeDetectionStrategy, inject} from '@angular/core';
-import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
+import {ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output, ChangeDetectionStrategy} from '@angular/core';
 import {NgbCollapseModule} from '@ng-bootstrap/ng-bootstrap';
 import {CommonModule, DatePipe} from '@angular/common';
 import {BadgeComponent} from '../../common/badge/badge.component';
 import {TableComponent} from '../../common/table/table.component';
 import {GlossaryLookupComponent} from '../../../glossary-lookup/glossary-lookup.component';
 import {Router, RouterModule} from '@angular/router';
-import {TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
+import {ReferenceListItem, TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
 import {FhirCardEditableComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {EncounterModel} from '../../../../../lib/models/resources/encounter-model';
 import { FastenDisplayModel } from 'src/lib/models/fasten/fasten-display-model';
-import {ReferenceModel} from '../../../../../lib/models/datatypes/reference-model';
-import {PatientNameService} from '../../../../services/patient-name.service';
 import {displayFhirDate} from '../../../../../lib/utils/implant-date';
-
-// Shown in place of a bare `Patient/<uuid>` while the name is looked up, and kept if the Patient
-// record can't be read or carries no name. A label, never a guessed name.
-export const PATIENT_REFERENCE_FALLBACK_LABEL = 'Patient record';
 
 /** The calendar day a FHIR date/dateTime states, as written (no timezone shift), or undefined. */
 function statedDay(value: string | undefined): string | undefined {
@@ -57,9 +50,6 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
   headerDateLabel = ''
   headerDate = ''
 
-  private readonly destroyRef = inject(DestroyRef)
-  private readonly patientNames = inject(PatientNameService)
-
   constructor(public changeRef: ChangeDetectorRef, public router: Router) { }
 
   ngOnInit(): void {
@@ -67,26 +57,23 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
     // hospitalization.dischargeDisposition, location. Each row is gated on presence (detect-don't-
     // require), so a conformant Encounter shows the full set and a sparse non-US-Core one shows only
     // what it has — the title fallback (model.display) keeps it from rendering blank.
-    const participants = (this.displayModel?.participant || [])
+    // Who took part (participant.individual), one per line as "Role: Name". The name is the one the
+    // record states; a bare Practitioner reference is resolved by the shared table from that record in
+    // the same source. A participant with only a role shows "Role: name not recorded" — never a guessed name.
+    const participants: ReferenceListItem[] = (this.displayModel?.participant || [])
       .map((p) => {
-        const name = p.display || p.text || p.reference?.reference;
-        if (!name) { return null; }
-        return p.role ? `${p.role}: ${name}` : name;
+        const name = p.reference?.display;
+        const reference = p.reference?.reference;
+        // R4 carries the role in `role`/`text`; the DSTU2/STU3 mapping put the type display in `display`.
+        const role = p.role || p.text || (p.display && p.display !== name ? p.display : undefined);
+        return {role, display: name, reference};
       })
-      .filter(Boolean) as string[];
+      .filter((p) => !!(p.display || p.reference || p.role));
 
-    // US Core MS: subject (Patient). FollowMyHealth sends only `Patient/<uuid>` with no display, which
-    // used to be the link text. Show the person's name from the Patient record in the same source;
-    // until (or unless) that resolves, show a plain label rather than the FHIR id. The link target is
-    // unchanged — the detail route resolves a `Patient/<id>` reference itself.
+    // US Core MS: subject (Patient). FollowMyHealth sends only `Patient/<uuid>` with no display; the
+    // shared table shows the person's name from the Patient record in the same source (or "Patient
+    // record"), never the FHIR id. The link target is unchanged — the detail route resolves it.
     const subject = this.displayModel?.subject
-    const lookUpPatientName = !!subject?.reference && !subject.display && /^Patient\/[^/#]+$/.test(subject.reference)
-    const patientRow: TableRowItem = {
-      label: 'Patient',
-      data: lookUpPatientName ? {...subject, display: PATIENT_REFERENCE_FALLBACK_LABEL} as ReferenceModel : subject,
-      data_type: TableRowItemDataType.Reference,
-      enabled: !!subject,
-    }
     const assigners = this.displayModel?.identifier_assigners || []
 
     const start = this.displayModel?.period_start
@@ -97,7 +84,12 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
     const showEnded = !!end && !sameDay
 
     this.tableData = [
-      patientRow,
+      {
+        label: 'Patient',
+        data: subject,
+        data_type: TableRowItemDataType.Reference,
+        enabled: !!subject,
+      },
       {
         label: 'Type',
         data: this.displayModel?.encounter_type?.[0],
@@ -129,7 +121,8 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
       },
       {
         label: 'Participants',
-        data: participants.join(', '),
+        data: participants,
+        data_type: TableRowItemDataType.ReferenceList,
         enabled: participants.length > 0,
       },
       {
@@ -168,15 +161,6 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
       },
     ];
 
-    if (lookUpPatientName) {
-      this.patientNames.nameFor(this.displayModel?.source_id, subject.reference)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe((name) => {
-          if (!name) { return }
-          patientRow.data = {...subject, display: name} as ReferenceModel
-          this.changeRef.markForCheck()
-        })
-    }
   }
   markForCheck(){
     this.changeRef.markForCheck()

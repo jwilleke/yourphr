@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/angular';
 import {applicationConfig} from '@storybook/angular';
 import {of} from 'rxjs';
-import {PatientNameService, patientNameFromResource} from "../../../../services/patient-name.service";
+import {ReferenceDisplayService, referenceLabelFromResource} from "../../../../services/reference-display.service";
 import R4PatientExample1Json from "../../../../../lib/fixtures/r4/resources/patient/example1.json";
 import R4ExampleFollowMyHealthJson from "../../../../../lib/fixtures/r4/resources/encounter/example-followmyhealth.json";
 import {EncounterComponent} from "./encounter.component";
@@ -19,13 +19,13 @@ const meta: Meta<EncounterComponent> = {
   component: EncounterComponent,
   decorators: [
     // No API in Storybook: resolve `Patient/example` from the Patient fixture (Peter James Chalmers),
-    // anything else to "" so the card shows its plain fallback label.
+    // anything else to "" so the card shows its plain fallback label ("Practitioner record", …).
     applicationConfig({
       providers: [{
-        provide: PatientNameService,
+        provide: ReferenceDisplayService,
         useValue: {
-          nameFor: (_sourceId: string, reference: string) =>
-            of(reference === 'Patient/example' ? patientNameFromResource(R4PatientExample1Json) : ''),
+          resolve: (_sourceId: string, reference: string) =>
+            of(reference === 'Patient/example' ? {label: referenceLabelFromResource(R4PatientExample1Json), reference} : null),
         },
       }],
     }),

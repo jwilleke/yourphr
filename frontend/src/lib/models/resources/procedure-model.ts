@@ -5,6 +5,30 @@ import {ReferenceModel} from '../datatypes/reference-model';
 import {CodingModel} from '../datatypes/coding-model';
 import {FastenDisplayModel} from '../fasten/fasten-display-model';
 import {FastenOptions} from '../fasten/fasten-options';
+import {identifierAssigners} from '../../utils/identifier-assigners';
+
+// Procedure.status in plain words (R4 + STU3/DSTU2 codes). Wording only; never a different meaning.
+const PROCEDURE_STATUS_LABELS: Record<string, string> = {
+  'preparation': 'Preparing',
+  'in-progress': 'In progress',
+  'not-done': 'Not done',
+  'on-hold': 'On hold',
+  'stopped': 'Stopped',
+  'completed': 'Completed',
+  'entered-in-error': 'Entered in error',
+  'unknown': 'Unknown',
+  'aborted': 'Stopped',          // DSTU2/STU3
+  'suspended': 'On hold',        // STU3
+};
+
+// Veradigm/FollowMyHealth states its OWN status for a procedure ("Resolved", …) in an extension whose
+// valueCoding is from its ProcedureStatusType code system, alongside a FHIR status it sends as
+// "unknown". It is a separate fact from the FHIR status, so it is kept separate — never substituted.
+function isSourceProcedureStatus(ext: any): boolean {
+  const system = (ext?.valueCoding?.system || '').toString();
+  const url = (ext?.url || '').toString();
+  return /\/ProcedureStatusType\//.test(system) || /\/ProcedureExtension(\?|$)/.test(url);
+}
 
 export class ProcedureModel extends FastenDisplayModel {
   code: CodableConceptModel| undefined
@@ -28,6 +52,14 @@ export class ProcedureModel extends FastenDisplayModel {
   note: string|any[]|undefined;
   outcome: string|undefined;
   focal_device: ReferenceModel|undefined;
+  status_label: string|undefined;              // status in plain words ("unknown" → "Unknown")
+  source_status: string|undefined;             // the source's own status, e.g. FollowMyHealth "Resolved"
+  identifier_assigners: string[]|undefined;    // identifier[].assigner.display, e.g. ["FollowMyHealth"]
+  encounter: ReferenceModel|undefined;         // the visit this was part of (Procedure.encounter / context)
+  note_texts: string[]|undefined;
+  recorder: ReferenceModel|undefined;          // who entered it into the record (R4 recorder)
+  asserter: ReferenceModel|undefined;          // who reported it (R4 asserter)              // note[].text, wording preserved
+  performers: {role?: string, reference?: string, display?: string}[]|undefined; // performer[] → who + function
 
   constructor(fhirResource: any, fhirVersion?: fhirVersions, fastenOptions?: FastenOptions) {
     super(fastenOptions)
@@ -56,6 +88,35 @@ export class ProcedureModel extends FastenDisplayModel {
     this.note = _.get(fhirResource, 'note', []);
     this.outcome = _.get(fhirResource, 'outcome');
     this.focal_device = _.get(fhirResource, 'focalDevice.0.manipulated');
+
+    this.status_label = this.status ? (PROCEDURE_STATUS_LABELS[this.status] || this.status) : undefined;
+    const sourceStatus = (_.get(fhirResource, 'extension') || []).find(isSourceProcedureStatus);
+    this.source_status = (sourceStatus?.valueCoding?.display || sourceStatus?.valueCoding?.code || '').toString().trim() || undefined;
+    this.identifier_assigners = identifierAssigners(fhirResource);
+    // R4 `encounter`; STU3 `context` (an Encounter or EpisodeOfCare); DSTU2 `encounter`.
+    this.encounter = _.get(fhirResource, 'encounter') || _.get(fhirResource, 'context');
+    // FollowMyHealth's provenance chain runs through recorder/asserter → a named Practitioner (or the
+    // Patient, i.e. self-reported) — docs/EHR-vendors/veradigm/followmyhealth-ehi-mapping.md.
+    this.recorder = _.get(fhirResource, 'recorder');
+    this.asserter = _.get(fhirResource, 'asserter');
+    const notes = (_.get(fhirResource, 'note') || [])
+      .map((n: any) => (typeof n?.text === 'string' ? n.text.trim() : ''))
+      .filter(Boolean) as string[];
+    this.note_texts = notes.length ? notes : undefined;
+    // performer[].actor (R4/STU3) is who; performer[].function (R4) / role (STU3/DSTU2) is in what
+    // capacity. DSTU2 calls the actor `actor` too. A performer with no actor at all is skipped.
+    const performers = (_.get(fhirResource, 'performer') || [])
+      .map((p: any) => {
+        const actor = p?.actor || {};
+        const fn = p?.function || p?.role;
+        return {
+          role: _.get(fn, 'text') || _.get(fn, 'coding.0.display') || undefined,
+          reference: actor.reference || undefined,
+          display: actor.display || undefined,
+        };
+      })
+      .filter((p: any) => p.reference || p.display);
+    this.performers = performers.length ? performers : undefined;
 
   }
 

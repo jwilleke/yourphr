@@ -5,6 +5,7 @@ import {ReferenceModel} from '../datatypes/reference-model';
 import {CodingModel} from '../datatypes/coding-model';
 import {FastenDisplayModel} from '../fasten/fasten-display-model';
 import {FastenOptions} from '../fasten/fasten-options';
+import {identifierAssigners} from '../../utils/identifier-assigners';
 
 // The standard code systems for Encounter.class (HL7 v3 ActCode / ActEncounterCode). A class coding in
 // any OTHER system is a vendor-LOCAL code (e.g. Epic's "HOV" under its 1.2.840.114350.* OID) — cryptic
@@ -49,10 +50,10 @@ export class EncounterModel extends FastenDisplayModel {
   discharge_disposition: CodableConceptModel | undefined
   subject: ReferenceModel | undefined          // US Core MS: subject (Patient)
   service_type: CodableConceptModel | undefined // US Core MS: serviceType
-  identifier_assigners: string[] | undefined
+  identifier_assigners: string[] | undefined    // distinct identifier[].assigner.display, e.g. ["FollowMyHealth"]
   status_label: string | undefined              // resource_status in plain words
   meta_last_updated: string | undefined         // US Core MS: meta.lastUpdated (#281)
-  first_recorded: string | undefined            // FollowMyHealth FirstCreatedExtension valueInstant    // distinct identifier[].assigner.display, e.g. ["FollowMyHealth"]
+  first_recorded: string | undefined            // FollowMyHealth FirstCreatedExtension valueInstant
   participant: {
     display?: string,
     role?: string,
@@ -80,16 +81,8 @@ export class EncounterModel extends FastenDisplayModel {
     this.subject = _.get(fhirResource, 'subject');             // US Core MS: subject (Patient)
     this.service_type = _.get(fhirResource, 'serviceType');    // US Core MS: serviceType
 
-    // Who issued this visit's identifiers, by name — Veradigm/FollowMyHealth ships
-    // identifier[].assigner.display = "FollowMyHealth". Only the stated display names, de-duplicated so
-    // several identifiers from the same assigner show it once; the raw identifier VALUES stay in Show
-    // Raw. Undefined when no identifier names an assigner (never guessed from the system URL).
-    const assigners = _.uniq(
-      (_.get(fhirResource, 'identifier') || [])
-        .map((id: any) => (_.get(id, 'assigner.display') || '').toString().trim())
-        .filter(Boolean)
-    ) as string[];
-    this.identifier_assigners = assigners.length ? assigners : undefined;
+    // identifier[].assigner.display names, e.g. ["FollowMyHealth"] — names only, never the values.
+    this.identifier_assigners = identifierAssigners(fhirResource);
 
     // Card title. US Core titles off type/serviceType (then class). Veradigm/FollowMyHealth often omits
     // all of them and ships only a location + a class with a system but no code. The title used to fall
