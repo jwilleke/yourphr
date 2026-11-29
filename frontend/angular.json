@@ -309,6 +309,7 @@
           "options": {
             "configDir": ".storybook",
             "browserTarget": "fastenhealth:build",
+            "sourceMap": false,
             "compodoc": true,
             "compodocArgs": [
               "-e",
@@ -335,6 +336,7 @@
           "options": {
             "configDir": ".storybook",
             "browserTarget": "fastenhealth:build",
+            "sourceMap": false,
             "compodoc": true,
             "compodocArgs": [
               "-e",
