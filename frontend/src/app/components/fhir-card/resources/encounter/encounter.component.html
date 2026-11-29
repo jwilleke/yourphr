@@ -2,8 +2,8 @@
   <div class="card-header" (click)="isCollapsed = ! isCollapsed">
     <div>
       <h6 class="card-title">{{displayModel?.display}}</h6>
-      @if (displayModel?.period_start) {
-        <p class="card-text tx-gray-400"><strong>Start date</strong> {{$safeNavigationMigration(displayModel?.period_start) | date}}</p>
+      @if (headerDate) {
+        <p class="card-text tx-gray-400"><strong>{{headerDateLabel}}</strong> {{headerDate}}</p>
       }
     </div>
     <!--    <div class="btn-group">-->

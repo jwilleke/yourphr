@@ -22,6 +22,7 @@ describe('EncounterModel', () => {
       // encounterType: string | undefined
       expected.resource_class = 'inpatient encounter'
       expected.resource_status = 'in-progress'
+      expected.status_label = 'In progress'
       expected.subject = { reference: 'Patient/example' } // US Core MS
       // no type/serviceType → title falls back to class.display
       expected.display = 'inpatient encounter'
@@ -41,6 +42,7 @@ describe('EncounterModel', () => {
       // back through class.display below.
       expected.resource_class =  'home health'
       expected.resource_status = 'finished'
+      expected.status_label = 'Finished'
       expected.subject = { reference: 'Patient/example' } // US Core MS
       expected.display = 'home health'
       expected.participant = [
@@ -65,6 +67,7 @@ describe('EncounterModel', () => {
       expected.encounter_type = [ { coding: [ Object({ system: 'http://snomed.info/sct', code: '11429006', display: 'Consultation' }) ] } ]
       expected.resource_class = 'ambulatory'
       expected.resource_status = 'finished'
+      expected.status_label = 'Finished'
       expected.subject = { reference: 'Patient/f201', display: 'Roel' } // US Core MS
       expected.display = 'Consultation' // title from type.coding.display
       expected.reasonCode = [
@@ -86,15 +89,43 @@ describe('EncounterModel', () => {
     });
 
     // Non-US-Core (FollowMyHealth): no type/serviceType, a class with a system but no code/display,
-    // only a location. The title must fall back to the location (not render blank), and the location
-    // is not duplicated into a synthesised type.
-    it('should title a FollowMyHealth encounter from its location', () => {
+    // only a location. The title says what the record IS ("Visit") rather than borrowing the location
+    // (which read as a department name, not a visit); the location stays on its own row and is not
+    // synthesised into a type. No visit type is invented.
+    it('should title a FollowMyHealth encounter "Visit", keeping the location as its own fact', () => {
       const model = new EncounterModel(exampleFmhFixture);
-      expect(model.display).toEqual('Department of Primary Care - Family Medicine, Example');
+      expect(model.display).toEqual('Visit');
       expect(model.location_display).toEqual('Department of Primary Care - Family Medicine, Example');
       expect(model.encounter_type).toBeUndefined();
+      expect(model.resource_class).toBeUndefined(); // #371
       expect(model.resource_status).toEqual('unknown');
+      expect(model.status_label).toEqual('Unknown');
       expect(model.period_start).toEqual('2026-03-05');
+      expect(model.meta_last_updated).toEqual('2026-03-05T20:21:12.744+00:00');
+      expect(model.first_recorded).toEqual('2026-03-05T20:21:12.744+00:00');
+    });
+
+    it('should only read first_recorded from a FirstCreatedExtension', () => {
+      const model = new EncounterModel({resourceType: 'Encounter', meta: {extension: [{url: 'https://example.org/SomethingElse', valueInstant: '2020-01-01T00:00:00Z'}]}});
+      expect(model.first_recorded).toBeUndefined();
+      expect(new EncounterModel({resourceType: 'Encounter'}).display).toEqual('Visit');
+    });
+
+    // FollowMyHealth names itself as the identifier assigner. Surface that name (once), never the raw
+    // identifier values, and leave it undefined when no identifier names an assigner.
+    it('should collect distinct identifier assigner display names', () => {
+      expect(new EncounterModel(exampleFmhFixture).identifier_assigners).toEqual(['FollowMyHealth']);
+      const twoFromSameAssigner = new EncounterModel({
+        resourceType: 'Encounter',
+        identifier: [
+          {system: 'https://fhir.followmyhealth.com/id/global', value: 'a', assigner: {display: 'FollowMyHealth'}},
+          {system: 'https://fhir.followmyhealth.com/id/interface', value: 'b', assigner: {display: ' FollowMyHealth '}},
+          {system: 'https://fhir.followmyhealth.com/id/other', value: 'c'},
+        ],
+      });
+      expect(twoFromSameAssigner.identifier_assigners).toEqual(['FollowMyHealth']);
+      expect(new EncounterModel({resourceType: 'Encounter', identifier: [{value: 'x'}]}).identifier_assigners).toBeUndefined();
+      expect(new EncounterModel(example1Fixture).identifier_assigners).toBeUndefined();
     });
 
     // Non-US-Core (Epic): class is a LOCAL patient-class code {code:"4", display:"HOV"} (NOT v3-ActCode

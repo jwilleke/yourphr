@@ -1,4 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/angular';
+import {applicationConfig} from '@storybook/angular';
+import {of} from 'rxjs';
+import {PatientNameService, patientNameFromResource} from "../../../../services/patient-name.service";
+import R4PatientExample1Json from "../../../../../lib/fixtures/r4/resources/patient/example1.json";
+import R4ExampleFollowMyHealthJson from "../../../../../lib/fixtures/r4/resources/encounter/example-followmyhealth.json";
 import {EncounterComponent} from "./encounter.component";
 import {EncounterModel} from "../../../../../lib/models/resources/encounter-model";
 import {fhirVersions} from "../../../../../lib/models/constants";
@@ -13,6 +18,17 @@ const meta: Meta<EncounterComponent> = {
   title: 'Fhir Card/Encounter',
   component: EncounterComponent,
   decorators: [
+    // No API in Storybook: resolve `Patient/example` from the Patient fixture (Peter James Chalmers),
+    // anything else to "" so the card shows its plain fallback label.
+    applicationConfig({
+      providers: [{
+        provide: PatientNameService,
+        useValue: {
+          nameFor: (_sourceId: string, reference: string) =>
+            of(reference === 'Patient/example' ? patientNameFromResource(R4PatientExample1Json) : ''),
+        },
+      }],
+    }),
     // moduleMetadata({
     //   imports: [AppModule]
     // })
@@ -68,3 +84,14 @@ export const R4Example3: Story = {
   }
 };
 
+
+// Veradigm/FollowMyHealth: bare Patient reference (resolved to a name), system-only class (hidden,
+// #371), same-day period (one "Visit date"), identifier assigner "FollowMyHealth".
+const encounterDisplayModelFmh =  new EncounterModel(R4ExampleFollowMyHealthJson, fhirVersions.R4)
+encounterDisplayModelFmh.source_id = '123-456-789'
+encounterDisplayModelFmh.source_resource_id = 'example-followmyhealth'
+export const R4FollowMyHealth: Story = {
+  args: {
+    displayModel: encounterDisplayModelFmh
+  }
+};
