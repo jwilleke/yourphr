@@ -73,15 +73,18 @@ describe('ProcedureComponent', () => {
       // The heading's own coding is not repeated as "Identification"/"Also coded as".
       expect(r['Identification']).toBeUndefined();
       expect(r['Also coded as']).toBeUndefined();
-      // The FHIR spec's definition of "Procedure" is not shown.
-      expect(el.textContent).not.toContain('An action that is or was performed');
+      // The FHIR definition of "Procedure" is always kept (no CPT code → no MedlinePlus lookup).
+      expect(el.textContent).toContain('An action that is or was performed');
+      // Shared facts from the table: First recorded / Last updated, formatted with time of day.
+      expect(r['First recorded']).toMatch(/^Mar 5, 2026, \d{1,2}:\d{2} [AP]M$/);
+      expect(r['Last updated']).toMatch(/^Mar 5, 2026, \d{1,2}:\d{2} [AP]M$/);
       // Identifier values are not dumped.
       expect(el.textContent).not.toContain('Procedure,1');
     });
 
     it('shows the note with its own line breaks', () => {
       const el = render(exampleFmhFixture);
-      const note = el.querySelector('.procedure-note') as HTMLElement;
+      const note = el.querySelector('.fhir-ui-note') as HTMLElement;
       expect(note.textContent).toContain('Little interest or pleasure in doing things: Not at all\nFeeling down');
       expect(getComputedStyle(note).whiteSpace).toBe('pre-line');
     });

@@ -1,6 +1,6 @@
 import {ChangeDetectorRef, Component, Input, OnInit, ChangeDetectionStrategy} from '@angular/core';
 import {DiagnosticReportModel} from '../../../../../lib/models/resources/diagnostic-report-model';
-import {TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
+import {TableRowItem, TableRowItemDataType, toReferenceList} from '../../common/table/table-row-item';
 import {Router, RouterModule} from '@angular/router';
 import {DocumentReferenceModel} from '../../../../../lib/models/resources/document-reference-model';
 import {FhirCardComponentInterface} from '../../fhir-card/fhir-card-component-interface';
@@ -66,10 +66,12 @@ export class DocumentReferenceComponent implements OnInit, FhirCardComponentInte
         enabled: !!this.displayModel?.context?.encounter,
       },
       {
-        // author is a list of References; render the display/reference joined (no ReferenceList row type)
+        // author is a list of References: names, resolved from the referenced record when only a
+        // reference was sent — never a raw `Practitioner/<id>`.
         label: 'Author',
-        data: (this.displayModel?.authors || []).map(a => a?.display || a?.reference).filter(Boolean).join(', '),
-        enabled: !!this.displayModel?.authors?.length,
+        data: toReferenceList(this.displayModel?.authors),
+        data_type: TableRowItemDataType.ReferenceList,
+        enabled: toReferenceList(this.displayModel?.authors).length > 0,
       },
       {
         label: 'Date',

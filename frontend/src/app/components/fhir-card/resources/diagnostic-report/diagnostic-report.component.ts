@@ -1,6 +1,6 @@
 import {ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output, ChangeDetectionStrategy} from '@angular/core';
 import {FhirCardEditableComponentInterface} from '../../fhir-card/fhir-card-component-interface';
-import {TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
+import {TableRowItem, TableRowItemDataType, toReferenceList} from '../../common/table/table-row-item';
 import {Router, RouterModule} from '@angular/router';
 import {DiagnosticReportModel} from '../../../../../lib/models/resources/diagnostic-report-model';
 import {NgbCollapseModule, NgbNavModule} from '@ng-bootstrap/ng-bootstrap';
@@ -44,10 +44,7 @@ export class DiagnosticReportComponent implements OnInit, FhirCardEditableCompon
 
     // US Core MS (Lab): result references → the linked Observations carry the actual values
     // (resolved via the related-resources graph); here we surface their labels/links.
-    const results = (this.displayModel?.result || [])
-      .map((r) => r?.display || r?.reference)
-      .filter(Boolean)
-      .join(', ')
+    const results = toReferenceList(this.displayModel?.result)
 
     this.tableData = [
       {
@@ -65,6 +62,7 @@ export class DiagnosticReportComponent implements OnInit, FhirCardEditableCompon
       {
         label: 'Results',
         data: results,
+        data_type: TableRowItemDataType.ReferenceList,
         enabled: (this.displayModel?.result?.length || 0) > 0,
       },
       // {

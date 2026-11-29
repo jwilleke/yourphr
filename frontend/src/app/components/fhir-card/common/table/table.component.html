@@ -18,6 +18,8 @@
          rowItem.data_type == 'codingList'? dataTypeCodingList :
          rowItem.data_type == 'codableConcept'? dataTypeCodableConcept :
          rowItem.data_type == 'referenceList'? dataTypeReferenceList :
+         rowItem.data_type == 'notes'? dataTypeNotes :
+         rowItem.data_type == 'instant'? dataTypeInstant :
          dataTypeString"></ng-container>
             <ng-template #dataTypeCodableConcept>
               <fhir-codable-concept [codableConcept]="rowItem.data"></fhir-codable-concept>
@@ -53,7 +55,14 @@
                 </div>
               }
             </ng-template>
-            <ng-template #dataTypeString>{{rowItem.data}}</ng-template>
+            <ng-template #dataTypeNotes>
+              <!-- note[].text — e.g. a screening's questions and answers: the record's wording and line breaks. -->
+              @for (note of rowItem.data; track $index) {
+                <p class="fhir-ui-note mg-b-5">{{note}}</p>
+              }
+            </ng-template>
+            <ng-template #dataTypeInstant>{{displayInstant(rowItem.data)}}</ng-template>
+            <ng-template #dataTypeString>{{displayValue(rowItem.data)}}</ng-template>
           </td>
         </tr>
       }

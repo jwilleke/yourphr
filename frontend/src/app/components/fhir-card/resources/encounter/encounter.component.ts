@@ -1,6 +1,6 @@
 import {ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output, ChangeDetectionStrategy} from '@angular/core';
 import {NgbCollapseModule} from '@ng-bootstrap/ng-bootstrap';
-import {CommonModule, DatePipe} from '@angular/common';
+import {CommonModule} from '@angular/common';
 import {BadgeComponent} from '../../common/badge/badge.component';
 import {TableComponent} from '../../common/table/table.component';
 import {GlossaryLookupComponent} from '../../../glossary-lookup/glossary-lookup.component';
@@ -14,12 +14,6 @@ import {displayFhirDate} from '../../../../../lib/utils/implant-date';
 /** The calendar day a FHIR date/dateTime states, as written (no timezone shift), or undefined. */
 function statedDay(value: string | undefined): string | undefined {
   return /^\d{4}-\d{2}-\d{2}/.exec(value || '')?.[0];
-}
-
-/** A record-keeping instant (meta.lastUpdated etc.) with its time of day, in the reader's timezone. */
-function displayInstant(value: string | undefined): string {
-  if (!value) { return ''; }
-  return new DatePipe('en-US').transform(value, 'MMM d, y, h:mm a') || value;
 }
 
 @Component({
@@ -74,7 +68,6 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
     // shared table shows the person's name from the Patient record in the same source (or "Patient
     // record"), never the FHIR id. The link target is unchanged — the detail route resolves it.
     const subject = this.displayModel?.subject
-    const assigners = this.displayModel?.identifier_assigners || []
 
     const start = this.displayModel?.period_start
     const end = this.displayModel?.period_end
@@ -142,23 +135,8 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
         data: displayFhirDate(end),
         enabled: showEnded,
       },
-      {
-        // identifier[].assigner.display — e.g. "FollowMyHealth". Names only; identifier values stay in Show Raw.
-        label: 'Record from',
-        data: assigners.join(', '),
-        enabled: assigners.length > 0,
-      },
-      {
-        label: 'First recorded',
-        data: displayInstant(this.displayModel?.first_recorded),
-        enabled: !!this.displayModel?.first_recorded,
-      },
-      {
-        // US Core MS: meta.lastUpdated (#281)
-        label: 'Last updated',
-        data: displayInstant(this.displayModel?.meta_last_updated),
-        enabled: !!this.displayModel?.meta_last_updated,
-      },
+      // Record from (identifier assigner), First recorded, Last updated and Notes are appended by the
+      // shared table from displayModel.record_facts — the same rows on every card.
     ];
 
   }

@@ -4,7 +4,8 @@ import {CommonModule} from '@angular/common';
 import {Router, RouterModule} from '@angular/router';
 import {BadgeComponent} from '../../common/badge/badge.component';
 import {TableComponent} from '../../common/table/table.component';
-import {TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
+import {TableRowItem, TableRowItemDataType, toReferenceList} from '../../common/table/table-row-item';
+import {sameDay} from '../../../../../lib/utils/implant-date';
 import {FhirCardComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {CoverageModel} from '../../../../../lib/models/resources/coverage-model';
 
@@ -26,10 +27,7 @@ export class CoverageComponent implements OnInit, FhirCardComponentInterface {
 
   ngOnInit(): void {
     // US Core MS: payor (Organization)
-    const payors = (this.displayModel?.payors || [])
-      .map((p) => p?.display || p?.reference)
-      .filter(Boolean)
-      .join(', ')
+    const payors = toReferenceList(this.displayModel?.payors)
 
     this.tableData = [
       {
@@ -62,6 +60,7 @@ export class CoverageComponent implements OnInit, FhirCardComponentInterface {
       {
         label: 'Payor',
         data: payors,
+        data_type: TableRowItemDataType.ReferenceList,
         enabled: payors.length > 0,
       },
       {
@@ -70,9 +69,10 @@ export class CoverageComponent implements OnInit, FhirCardComponentInterface {
         enabled: !!this.displayModel?.dependent,
       },
       {
+        // Not repeated when it is the same day as the start date in the header.
         label: 'Period end',
         data: this.displayModel?.period_end,
-        enabled: !!this.displayModel?.period_end,
+        enabled: !!this.displayModel?.period_end && !sameDay(this.displayModel?.period_start, this.displayModel?.period_end),
       },
     ]
 

@@ -6,6 +6,7 @@ import {CodingModel} from '../datatypes/coding-model';
 import {FastenDisplayModel} from '../fasten/fasten-display-model';
 import {FastenOptions} from '../fasten/fasten-options';
 import {identifierAssigners} from '../../utils/identifier-assigners';
+import {firstRecorded, recordFacts} from '../../utils/record-facts';
 
 // The standard code systems for Encounter.class (HL7 v3 ActCode / ActEncounterCode). A class coding in
 // any OTHER system is a vendor-LOCAL code (e.g. Epic's "HOV" under its 1.2.840.114350.* OID) — cryptic
@@ -107,12 +108,11 @@ export class EncounterModel extends FastenDisplayModel {
 
     // US Core MS: meta.lastUpdated — "Last updated", as the Condition/Observation cards show it (#281).
     this.meta_last_updated = _.get(fhirResource, 'meta.lastUpdated');
-    // Veradigm/FollowMyHealth stamps when it first created the record in its own FirstCreatedExtension
-    // (meta.extension). A stated fact with a time of day the date-only visit period lacks; read only
-    // from that named extension, never inferred.
-    const firstCreated = (_.get(fhirResource, 'meta.extension') || [])
-      .find((ext: any) => /\/FirstCreatedExtension(\?|$)/.test(ext?.url || '') && ext?.valueInstant);
-    this.first_recorded = firstCreated?.valueInstant;
+    // FollowMyHealth's FirstCreatedExtension (meta.extension) — a stated time of day the date-only
+    // visit period lacks. Never inferred.
+    this.first_recorded = firstRecorded(fhirResource);
+    // Shared facts the common table shows on every card (Record from, First recorded, Last updated, Notes).
+    this.record_facts = recordFacts(fhirResource);
   };
 
   dstu2DTO(fhirResource:any){

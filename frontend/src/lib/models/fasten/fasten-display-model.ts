@@ -2,6 +2,7 @@ import {FastenOptions} from './fasten-options';
 import {Provenance} from './provenance';
 import {Classified} from './classified';
 import {ResourceType} from '../constants';
+import {RecordFacts} from '../../utils/record-facts';
 
 export class FastenDisplayModel {
   source_resource_type: ResourceType | undefined
@@ -18,6 +19,10 @@ export class FastenDisplayModel {
   // classifier-backed types (#308/#309). Undefined for unclassified types / storybook fixtures.
   // Rendered once by the fhir-card host; never re-derived in TS.
   classified: Classified | undefined
+
+  // Record from / First recorded / Last updated / Notes / a vendor's own status — read from the raw
+  // resource by fhirModelFactory (or a model's constructor) and shown by the shared table on every card.
+  record_facts: RecordFacts | undefined
 
   related_resources: Record<string, FastenDisplayModel[]> = {}
 

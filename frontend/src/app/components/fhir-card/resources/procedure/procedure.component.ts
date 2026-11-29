@@ -39,7 +39,6 @@ export class ProcedureComponent implements OnInit, FhirCardEditableComponentInte
   resourceCodeSystem?: string;
 
   tableData: TableRowItem[] = []
-  notes: string[] = []   // note[].text, shown under the table with the record's own line breaks
 
   constructor(public changeRef: ChangeDetectorRef, public router: Router) {}
 
@@ -61,10 +60,6 @@ export class ProcedureComponent implements OnInit, FhirCardEditableComponentInte
       .filter((c) => !!c?.display && normalizeTitle(c.display) !== titleKey)
 
     const performers: ReferenceListItem[] = this.displayModel?.performers || []
-    const assigners = this.displayModel?.identifier_assigners || []
-    // Name whoever states the source status ("FollowMyHealth lists it as"), else a neutral "Source".
-    const sourceStatusLabel = `${assigners[0] || 'Source'} lists it as`
-    this.notes = this.displayModel?.note_texts || []
 
     this.tableData = [
       {
@@ -89,13 +84,8 @@ export class ProcedureComponent implements OnInit, FhirCardEditableComponentInte
         data: this.displayModel?.status_label,
         enabled: !!this.displayModel?.status_label,
       },
-      {
-        // The source's own status (FollowMyHealth "Resolved") — a separate fact, never substituted
-        // for the FHIR status above.
-        label: sourceStatusLabel,
-        data: this.displayModel?.source_status,
-        enabled: !!this.displayModel?.source_status,
-      },
+      // The source's own status ("FollowMyHealth lists it as: Resolved"), Notes, Record from, First
+      // recorded and Last updated are appended by the shared table from displayModel.record_facts.
       {
         label: 'Performed by',
         data: performers,
@@ -159,12 +149,6 @@ export class ProcedureComponent implements OnInit, FhirCardEditableComponentInte
         data: extraCodings,
         data_type: TableRowItemDataType.CodingList,
         enabled: extraCodings.length > 0,
-      },
-      {
-        // identifier[].assigner.display — names only; identifier values stay in Show Raw.
-        label: 'Record from',
-        data: assigners.join(', '),
-        enabled: assigners.length > 0,
       },
     ];
 

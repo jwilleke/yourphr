@@ -6,6 +6,7 @@ import {CodingModel} from '../datatypes/coding-model';
 import {FastenDisplayModel} from '../fasten/fasten-display-model';
 import {FastenOptions} from '../fasten/fasten-options';
 import {identifierAssigners} from '../../utils/identifier-assigners';
+import {noteTexts, recordFacts, sourceStatus} from '../../utils/record-facts';
 
 // Procedure.status in plain words (R4 + STU3/DSTU2 codes). Wording only; never a different meaning.
 const PROCEDURE_STATUS_LABELS: Record<string, string> = {
@@ -21,14 +22,6 @@ const PROCEDURE_STATUS_LABELS: Record<string, string> = {
   'suspended': 'On hold',        // STU3
 };
 
-// Veradigm/FollowMyHealth states its OWN status for a procedure ("Resolved", …) in an extension whose
-// valueCoding is from its ProcedureStatusType code system, alongside a FHIR status it sends as
-// "unknown". It is a separate fact from the FHIR status, so it is kept separate — never substituted.
-function isSourceProcedureStatus(ext: any): boolean {
-  const system = (ext?.valueCoding?.system || '').toString();
-  const url = (ext?.url || '').toString();
-  return /\/ProcedureStatusType\//.test(system) || /\/ProcedureExtension(\?|$)/.test(url);
-}
 
 export class ProcedureModel extends FastenDisplayModel {
   code: CodableConceptModel| undefined
@@ -90,8 +83,8 @@ export class ProcedureModel extends FastenDisplayModel {
     this.focal_device = _.get(fhirResource, 'focalDevice.0.manipulated');
 
     this.status_label = this.status ? (PROCEDURE_STATUS_LABELS[this.status] || this.status) : undefined;
-    const sourceStatus = (_.get(fhirResource, 'extension') || []).find(isSourceProcedureStatus);
-    this.source_status = (sourceStatus?.valueCoding?.display || sourceStatus?.valueCoding?.code || '').toString().trim() || undefined;
+    // FollowMyHealth's own status ("Resolved") — kept beside the FHIR status, never substituted.
+    this.source_status = sourceStatus(fhirResource);
     this.identifier_assigners = identifierAssigners(fhirResource);
     // R4 `encounter`; STU3 `context` (an Encounter or EpisodeOfCare); DSTU2 `encounter`.
     this.encounter = _.get(fhirResource, 'encounter') || _.get(fhirResource, 'context');
@@ -99,10 +92,9 @@ export class ProcedureModel extends FastenDisplayModel {
     // Patient, i.e. self-reported) — docs/EHR-vendors/veradigm/followmyhealth-ehi-mapping.md.
     this.recorder = _.get(fhirResource, 'recorder');
     this.asserter = _.get(fhirResource, 'asserter');
-    const notes = (_.get(fhirResource, 'note') || [])
-      .map((n: any) => (typeof n?.text === 'string' ? n.text.trim() : ''))
-      .filter(Boolean) as string[];
-    this.note_texts = notes.length ? notes : undefined;
+    this.note_texts = noteTexts(fhirResource);
+    // Shared facts the common table shows on every card (Record from, source status, Notes, dates).
+    this.record_facts = recordFacts(fhirResource);
     // performer[].actor (R4/STU3) is who; performer[].function (R4) / role (STU3/DSTU2) is in what
     // capacity. DSTU2 calls the actor `actor` too. A performer with no actor at all is skipped.
     const performers = (_.get(fhirResource, 'performer') || [])
