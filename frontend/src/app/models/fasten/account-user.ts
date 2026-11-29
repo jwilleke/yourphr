@@ -28,4 +28,6 @@ export interface AccountUser {
    */
   last_login?: string;
   login_count?: number;
+  /** Display preferences kept on the account. date_format '' (or absent) = never chosen = ISO yyyy-MM-dd. */
+  preferences?: {date_format?: string};
 }

@@ -967,6 +967,18 @@ export function createYourPhrServer(options: ServerOptions) {
         // The person's own email address (yourphr#792): optional, only ever used to reach them
         // through the mail manager. The shared demo account may not keep one — every visitor signs
         // in as it, so an address there would belong to whoever typed it last.
+        // Display preferences: the Date Format (ngdpbase /profile's preferences.dateFormat), kept on
+        // the account so it follows the person to every device. '' clears it (ISO, the default).
+        if (url.pathname === '/api/secure/account/preferences' && req.method === 'PUT') {
+          if (engine.has('demo')) engine.managers.demo.refuseWrite(ctx, 'changing display preferences');
+          const body = await readJsonBody(req);
+          if (!body || typeof body['date_format'] !== 'string') {
+            send(res, 400, {success: false, error: 'date_format is required (an empty string clears it)'});
+            return;
+          }
+          send(res, 200, {success: true, data: {date_format: await users.setDateFormat(ctx, body['date_format'] as string)}});
+          return;
+        }
         if (url.pathname === '/api/secure/account/email' && req.method === 'PUT') {
           if (engine.has('demo')) engine.managers.demo.refuseWrite(ctx, 'setting an email address');
           const body = await readJsonBody(req);
@@ -1053,6 +1065,8 @@ export function createYourPhrServer(options: ServerOptions) {
           // ngdpbase's OIDC claim name (ngdpbase#1805), always a boolean: the UI shows the test
           // banner from it; the catalog enforces what it means server-side (yourphr#919).
           test_account: ctx.isTest,
+          // Display preferences; date_format '' = never chosen, which the app shows as ISO yyyy-MM-dd.
+          preferences: await engine.managers.users.preferences(ctx),
           last_login: null, login_count: 0,
         }});
         return;

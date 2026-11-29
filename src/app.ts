@@ -319,6 +319,14 @@ const APP_MIGRATIONS: Migration[] = [
       db.exec('CREATE INDEX IF NOT EXISTS idx_auth_sessions_username ON auth_sessions(username)');
     },
   },
+  {
+    id: '20261129120000',
+    description: "auth_users.date_format — the person's Date Format display preference; '' (never chosen, shown as ISO) for every existing account",
+    up: (db) => {
+      const columns = (db.pragma('table_info(auth_users)') as { name: string }[]).map((c) => c.name);
+      if (!columns.includes('date_format')) addColumnWithDefault(db, 'auth_users', 'date_format', 'TEXT', '');
+    },
+  },
 ];
 
 /**

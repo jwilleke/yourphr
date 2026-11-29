@@ -2,6 +2,7 @@ import {ChangeDetectorRef, Component, DestroyRef, Input, OnInit, ChangeDetection
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {ReferenceListItem, TableRowItem, TableRowItemDataType} from './table-row-item';
 import {ReferenceDisplayService, referenceFallbackLabel} from '../../../../services/reference-display.service';
+import {DateFormatPreferenceService} from '../../../../services/date-format-preference.service';
 import {FastenDisplayModel} from '../../../../../lib/models/fasten/fasten-display-model';
 import {CommonModule} from "@angular/common";
 import {CodingComponent} from "../../datatypes/coding/coding.component";
@@ -28,12 +29,15 @@ export class TableComponent implements OnInit {
   resolvedTarget: Record<string, string> = {}
 
   private readonly referenceDisplay = inject(ReferenceDisplayService)
+  private readonly dateFormat = inject(DateFormatPreferenceService)
   private readonly destroyRef = inject(DestroyRef)
   private readonly changeRef = inject(ChangeDetectorRef)
 
   constructor() { }
 
   ngOnInit(): void {
+    this.dateFormat.ensureLoaded()
+    this.dateFormat.format$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.changeRef.markForCheck())
     this.tableData = [...this.tableData, ...this.recordFactRows()].filter((item) => {return item.enabled})
     for (const reference of this.referencesToResolve()) {
       this.referenceDisplay.resolve(this.displayModel?.source_id, reference)
@@ -47,6 +51,14 @@ export class TableComponent implements OnInit {
           this.changeRef.markForCheck()
         })
     }
+  }
+
+  /**
+   * A plain row's text. A FHIR date/dateTime/instant shows in the person's Date Format (ISO, exactly
+   * as sent, unless they chose otherwise) at the precision the source sent; anything else as sent.
+   */
+  displayValue(data: any): any {
+    return this.dateFormat.format(data)
   }
 
   /**

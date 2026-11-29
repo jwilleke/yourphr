@@ -3,7 +3,7 @@
     <div>
       <h6 class="card-title">{{displayModel?.display}}</h6>
       @if (headerDate) {
-        <p class="card-text tx-gray-400"><strong>{{headerDateLabel}}</strong> {{headerDate}}</p>
+        <p class="card-text tx-gray-400"><strong>{{headerDateLabel}}</strong> {{dateFormat.format(headerDate)}}</p>
       }
     </div>
     <!--    <div class="btn-group">-->

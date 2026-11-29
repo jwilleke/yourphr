@@ -39,6 +39,12 @@ export const BOOTSTRAP_ADMIN_USERNAME = 'admin';
  */
 export const ADMIN_ROLE = 'admin';
 
+/**
+ * The Date Format choices, as ngdpbase offers them on /profile (LocaleUtils.getDateFormatOptions).
+ * Stored as chosen; '' means never chosen, which the app shows as ISO yyyy-MM-dd — FHIR's own form.
+ */
+export const DATE_FORMATS = ['auto', 'MM/dd/yyyy', 'dd/MM/yyyy', 'dd.MM.yyyy', 'yyyy/MM/dd', 'yyyy-MM-dd', 'yyyy-MM-dd HH:mm'] as const;
+
 export interface LegacyUser {
   username: string;
   /** The bcrypt hash exactly as Go stored it. */
@@ -204,6 +210,25 @@ export class UsersManager extends BaseManager {
     if (address !== '' && !isEmailAddress(address)) throw new ApiError(400, `'${address}' is not an email address`);
     if (!(await this.provider.setEmail(ctx.username, address))) throw new ApiError(404, 'no such account');
     return address;
+  }
+
+  /** The caller's own display preferences. date_format '' = never chosen (the app shows ISO). */
+  async preferences(ctx: ApiContext): Promise<{ date_format: string }> {
+    return { date_format: (await this.provider.get(ctx.username))?.dateFormat ?? '' };
+  }
+
+  /**
+   * The caller sets or clears ('') their own Date Format preference. Only a DATE_FORMATS value is
+   * kept — anything else is a 400, never stored. A display setting: no record is rewritten.
+   */
+  async setDateFormat(ctx: ApiContext, dateFormat: string): Promise<string> {
+    ctx.requireAuthenticated();
+    const value = String(dateFormat ?? '').trim();
+    if (value !== '' && !(DATE_FORMATS as readonly string[]).includes(value)) {
+      throw new ApiError(400, `'${value}' is not a date format (one of ${DATE_FORMATS.join(', ')}, or '' for the default)`);
+    }
+    if (!(await this.provider.setDateFormat(ctx.username, value))) throw new ApiError(404, 'no such account');
+    return value;
   }
 
   /** The usernames holding a role, resolved — who a notification for that role is addressed to. The system or an admin. */

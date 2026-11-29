@@ -5,6 +5,7 @@ import { of } from 'rxjs';
 import { TableComponent } from './table.component';
 import { toReferenceList } from './table-row-item';
 import { ReferenceDisplayService } from '../../../../services/reference-display.service';
+import { DateFormatPreferenceService } from '../../../../services/date-format-preference.service';
 import { recordFacts, sourceStatus } from '../../../../../lib/utils/record-facts';
 import { fhirModelFactory } from '../../../../../lib/models/factory';
 import { ResourceType } from '../../../../../lib/models/constants';
@@ -105,6 +106,21 @@ describe('dates are shown exactly as the source sent them', () => {
     f.detectChanges();
     const values = Array.from((f.nativeElement as HTMLElement).querySelectorAll('tr td:last-child')).map((td) => td.textContent!.trim());
     expect(values).toEqual(['2024', '2024-06', '2020-04-20', '2026-03-18T13:28:34-05:00']);
+  });
+
+  it("applies the person's Date Format to rows and Last updated, at the precision sent", () => {
+    TestBed.configureTestingModule({
+      imports: [TableComponent, RouterTestingModule],
+      providers: [{provide: ReferenceDisplayService, useValue: {resolve: () => of(null)}}],
+    });
+    TestBed.inject(DateFormatPreferenceService).set('MM/dd/yyyy');
+    const f = TestBed.createComponent(TableComponent);
+    f.componentInstance.displayModel = {source_id: 's1', record_facts: {last_updated: '2026-08-25T14:25:44.235Z'}} as any;
+    f.componentInstance.tableData = ['2024', '2024-06', '2020-04-20', 'active']
+      .map((d) => ({label: d, data: d, enabled: true}));
+    f.detectChanges();
+    const values = Array.from((f.nativeElement as HTMLElement).querySelectorAll('tr td:last-child')).map((td) => td.textContent!.trim());
+    expect(values).toEqual(['2024', '2024-06', '04/20/2020', 'active', '08/25/2026 14:25:44.235Z']);
   });
 });
 

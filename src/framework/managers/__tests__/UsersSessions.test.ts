@@ -7,7 +7,7 @@ import { ApiContext, ApiError } from '../../ApiContext.js';
 import { ConfigurationManager } from '../../ConfigurationManager.js';
 import { PolicyManager } from '../PolicyManager.js';
 import { FakeConfigProvider } from '../../providers/__tests__/FakeConfigProvider.js';
-import { UsersManager } from '../UsersManager.js';
+import { DATE_FORMATS, UsersManager } from '../UsersManager.js';
 import { SessionsManager, GENERIC_SIGNIN_ERROR } from '../SessionsManager.js';
 import { PasswordAuthProvider } from '../../providers/PasswordAuthProvider.js';
 import { BaseAuthProvider, type AuthResult } from '../../providers/BaseAuthProvider.js';
@@ -168,6 +168,35 @@ describe('UsersManager — accounts, roles, policy, consent, bootstrap and recov
     expect(await users.roleOf('jim')).toBe('admin');
     await expect(users.importLegacy(tool, [{ username: 'z', passwordHash: 'scrypt$x', tokenGeneration: 0, role: 'user' }])).rejects.toThrow('not a Go bcrypt hash');
     await expect(users.importLegacy(ApiContext.from({ username: 'mary', role: 'user' }, engine), [])).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe('UsersManager — the Date Format display preference', () => {
+  it("starts unset (''), which the app shows as ISO; the person sets and clears their own; anything else is a 400", async () => {
+    await users.createUser(sys, 'alice', PW);
+    const alice = ApiContext.from({ username: 'alice', role: 'user' }, engine);
+    expect(await users.preferences(alice)).toEqual({ date_format: '' });
+    for (const fmt of DATE_FORMATS) {
+      expect(await users.setDateFormat(alice, fmt)).toBe(fmt);
+      expect(await users.preferences(alice)).toEqual({ date_format: fmt });
+    }
+    expect(await users.setDateFormat(alice, ' MM/dd/yyyy ')).toBe('MM/dd/yyyy');
+    await expect(users.setDateFormat(alice, 'dd-MMM-yy')).rejects.toMatchObject({ status: 400 });
+    await expect(users.setDateFormat(alice, '<script>')).rejects.toMatchObject({ status: 400 });
+    expect(await users.preferences(alice)).toEqual({ date_format: 'MM/dd/yyyy' }); // a refusal changed nothing
+    expect(await users.setDateFormat(alice, '')).toBe('');
+    expect(await users.preferences(alice)).toEqual({ date_format: '' });
+  });
+
+  it("is the caller's own: setting it never touches another account", async () => {
+    await users.createUser(sys, 'alice', PW);
+    await users.createUser(sys, 'bob', PW);
+    await users.setDateFormat(ApiContext.from({ username: 'alice', role: 'user' }, engine), 'dd.MM.yyyy');
+    expect(await users.preferences(ApiContext.from({ username: 'bob', role: 'user' }, engine))).toEqual({ date_format: '' });
+  });
+
+  it('offers exactly the ngdpbase choices', () => {
+    expect([...DATE_FORMATS]).toEqual(['auto', 'MM/dd/yyyy', 'dd/MM/yyyy', 'dd.MM.yyyy', 'yyyy/MM/dd', 'yyyy-MM-dd', 'yyyy-MM-dd HH:mm']);
   });
 });
 

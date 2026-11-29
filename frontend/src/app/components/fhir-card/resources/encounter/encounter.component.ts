@@ -1,4 +1,5 @@
-import {ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output, ChangeDetectionStrategy} from '@angular/core';
+import {ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output, ChangeDetectionStrategy, inject} from '@angular/core';
+import {DateFormatPreferenceService} from '../../../../services/date-format-preference.service';
 import {NgbCollapseModule} from '@ng-bootstrap/ng-bootstrap';
 import {CommonModule} from '@angular/common';
 import {BadgeComponent} from '../../common/badge/badge.component';
@@ -42,6 +43,8 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
   // source sent them (ISO 8601, at the precision sent) — the FHIR value is the source of truth.
   headerDateLabel = ''
   headerDate = ''
+  /** The header date in the person's Date Format (ISO as sent by default), at the precision sent. */
+  readonly dateFormat = inject(DateFormatPreferenceService)
 
   constructor(public changeRef: ChangeDetectorRef, public router: Router) { }
 

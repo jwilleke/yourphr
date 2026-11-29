@@ -7,6 +7,7 @@ import {RouterTestingModule} from '@angular/router/testing';
 import {AccountProfileComponent} from './account-profile.component';
 import {FastenApiService} from '../../services/fasten-api.service';
 import {AuthService} from '../../services/auth.service';
+import {DateFormatPreferenceService} from '../../services/date-format-preference.service';
 import {ReportHeaderComponent} from 'src/app/components/report-header/report-header.component';
 
 describe('AccountProfileComponent', () => {
@@ -19,7 +20,7 @@ describe('AccountProfileComponent', () => {
     api = jasmine.createSpyObj('FastenApiService', [
       'getCurrentUser', 'deleteAccount', 'getSummary', 'getResources', 'changePassword',
       'getLegalConsent', 'grantLegalConsent', 'revokeLegalConsent', 'signOutEverywhere',
-      'getAccessLog', 'trimAccessLog',
+      'getAccessLog', 'trimAccessLog', 'setDateFormatPreference',
     ]);
     api.signOutEverywhere.and.returnValue(of(true));
     api.getAccessLog.and.returnValue(of([]));
@@ -71,6 +72,52 @@ describe('AccountProfileComponent', () => {
     expect(api.getCurrentUser).toHaveBeenCalled();
     expect(component.user.username).toBe('jim');
     expect(component.loading.page).toBeFalse();
+  });
+
+  describe('Date Format preference', () => {
+    const previews = () => Array.from(fixture.nativeElement.querySelectorAll('#dateFormatPreview .date-preview') as NodeListOf<HTMLElement>).map((e) => e.textContent!.trim());
+
+    it('defaults to ISO yyyy-MM-dd when the account has never chosen, and previews dates exactly as sent', () => {
+      expect(component.dateFormat).toBe('yyyy-MM-dd');
+      expect(fixture.nativeElement.querySelector('#dateFormat')).toBeTruthy();
+      expect(previews()).toEqual(['2026-11-29', '2026-11-29T09:56:00-05:00', '2026-11', '2026']);
+    });
+
+    it('offers the ngdpbase choices', () => {
+      expect(component.dateFormatOptions.map((o) => o.value)).toEqual(['auto', 'MM/dd/yyyy', 'dd/MM/yyyy', 'dd.MM.yyyy', 'yyyy/MM/dd', 'yyyy-MM-dd', 'yyyy-MM-dd HH:mm']);
+    });
+
+    it('live-previews a choice without inventing precision: year and month stay as sent, the time keeps its offset', () => {
+      component.dateFormat = 'MM/dd/yyyy';
+      fixture.detectChanges();
+      expect(previews()).toEqual(['11/29/2026', '11/29/2026 09:56:00-05:00', '2026-11', '2026']);
+    });
+
+    it('saves to the account and applies it to cards', () => {
+      api.setDateFormatPreference.and.returnValue(of('dd.MM.yyyy'));
+      const prefs = TestBed.inject(DateFormatPreferenceService);
+      component.dateFormat = 'dd.MM.yyyy';
+      component.saveDateFormat();
+      expect(api.setDateFormatPreference).toHaveBeenCalledWith('dd.MM.yyyy');
+      expect(prefs.current).toBe('dd.MM.yyyy');
+      expect(component.dateFormatMsg).toContain('saved');
+    });
+
+    it('shows the server refusal and keeps the stored value', () => {
+      api.setDateFormatPreference.and.returnValue(throwError(() => ({error: {error: 'not a date format'}})));
+      const prefs = TestBed.inject(DateFormatPreferenceService);
+      component.dateFormat = 'MM/dd/yyyy';
+      component.saveDateFormat();
+      expect(component.dateFormatError).toBe('not a date format');
+      expect(prefs.current).toBe('');
+    });
+
+    it("reads the account's stored choice", async () => {
+      api.getCurrentUser.and.returnValue(of({username: 'jim', preferences: {date_format: 'dd/MM/yyyy'}}));
+      component.ngOnInit();
+      expect(component.dateFormat).toBe('dd/MM/yyyy');
+      expect(TestBed.inject(DateFormatPreferenceService).current).toBe('dd/MM/yyyy');
+    });
   });
 
   it('computes initials from the full name', () => {

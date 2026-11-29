@@ -16,10 +16,11 @@ export const AUTH_USERS_SCHEMA = `CREATE TABLE IF NOT EXISTS auth_users (
   created_at TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'user',
   email TEXT NOT NULL DEFAULT '',
-  is_test INTEGER NOT NULL DEFAULT 0
+  is_test INTEGER NOT NULL DEFAULT 0,
+  date_format TEXT NOT NULL DEFAULT ''
 )`;
 
-interface Row { username: string; password_hash: string; token_generation: number; created_at: string; role: string; email?: string; is_test?: number }
+interface Row { username: string; password_hash: string; token_generation: number; created_at: string; role: string; email?: string; is_test?: number; date_format?: string }
 
 export class SqliteUsersProvider extends BaseUsersProvider {
   constructor(private readonly db: InstanceType<typeof Database>) {
@@ -37,12 +38,12 @@ export class SqliteUsersProvider extends BaseUsersProvider {
     // The STORED name, unresolved. Storage is not where a role is interpreted (yourphr#648): the
     // provider cannot see the configured roles, and resolving here without them would demote every
     // admin to `user` on read. UsersManager.roleOf does the resolving, against the policy.
-    return { username: r.username, passwordHash: r.password_hash, tokenGeneration: r.token_generation, role: String(r.role ?? ''), createdAt: r.created_at, email: String(r.email ?? ''), isTest: r.is_test === 1 };
+    return { username: r.username, passwordHash: r.password_hash, tokenGeneration: r.token_generation, role: String(r.role ?? ''), createdAt: r.created_at, email: String(r.email ?? ''), isTest: r.is_test === 1, dateFormat: String(r.date_format ?? '') };
   }
 
-  async create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest'> & { createdAt?: string; email?: string; isTest?: boolean }): Promise<void> {
-    this.db.prepare('INSERT INTO auth_users (username, password_hash, token_generation, created_at, role, email, is_test) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(record.username, record.passwordHash, record.tokenGeneration, record.createdAt ?? new Date().toISOString(), record.role, record.email ?? '', record.isTest === true ? 1 : 0);
+  async create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest' | 'dateFormat'> & { createdAt?: string; email?: string; isTest?: boolean; dateFormat?: string }): Promise<void> {
+    this.db.prepare('INSERT INTO auth_users (username, password_hash, token_generation, created_at, role, email, is_test, date_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.username, record.passwordHash, record.tokenGeneration, record.createdAt ?? new Date().toISOString(), record.role, record.email ?? '', record.isTest === true ? 1 : 0, record.dateFormat ?? '');
   }
 
   async get(username: string): Promise<UserRecord | undefined> {
@@ -79,6 +80,10 @@ export class SqliteUsersProvider extends BaseUsersProvider {
 
   async setTest(username: string, isTest: boolean): Promise<boolean> {
     return this.db.prepare('UPDATE auth_users SET is_test = ? WHERE username = ?').run(isTest ? 1 : 0, username).changes === 1;
+  }
+
+  async setDateFormat(username: string, dateFormat: string): Promise<boolean> {
+    return this.db.prepare('UPDATE auth_users SET date_format = ? WHERE username = ?').run(dateFormat, username).changes === 1;
   }
 
   async consentAcceptedAt(username: string): Promise<string> {

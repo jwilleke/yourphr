@@ -6,6 +6,8 @@ import {FastenApiService} from '../../services/fasten-api.service';
 import {AccountUser} from '../../models/fasten/account-user';
 import {AccessEvent} from '../../models/fasten/access-event';
 import {LegalConsentStatus} from '../../models/fasten/legal-consent';
+import {DateFormatPreferenceService} from '../../services/date-format-preference.service';
+import {DATE_FORMAT_OPTIONS, DEFAULT_DATE_FORMAT, formatSourceDate} from '../../../lib/utils/source-date-format';
 
 // Account Profile — the system *user account* (login/identity/lifecycle), distinct from the medical
 // "Patient Profile" (the FHIR Patient record). Includes PP/ToS consent grant/revoke (#427).
@@ -44,11 +46,26 @@ export class AccountProfileComponent implements OnInit {
   /** Active opt-in must be unchecked by default before grant. */
   legalOptInChecked = false;
 
+  // Display preferences: the Date Format, kept on the account (PUT /secure/account/preferences).
+  readonly dateFormatOptions = DATE_FORMAT_OPTIONS;
+  /** What the source can send — each previewed in the chosen format, at its own precision. */
+  readonly dateFormatSamples = [
+    {label: 'Date', value: '2026-11-29'},
+    {label: 'Date and time', value: '2026-11-29T09:56:00-05:00'},
+    {label: 'Month only', value: '2026-11'},
+    {label: 'Year only', value: '2026'},
+  ];
+  dateFormat = DEFAULT_DATE_FORMAT;
+  dateFormatSaving = false;
+  dateFormatMsg = '';
+  dateFormatError = '';
+
   constructor(
     private fastenApi: FastenApiService,
     private modalService: NgbModal,
     private authService: AuthService,
     private router: Router,
+    private dateFormatPreference: DateFormatPreferenceService,
   ) {}
 
   ngOnInit(): void {
@@ -56,6 +73,8 @@ export class AccountProfileComponent implements OnInit {
     this.fastenApi.getCurrentUser().subscribe({
       next: (u) => {
         this.user = u || {};
+        this.dateFormat = this.user.preferences?.date_format || DEFAULT_DATE_FORMAT;
+        this.dateFormatPreference.set(this.user.preferences?.date_format || '');
         this.loading.page = false;
       },
       error: () => {
@@ -64,6 +83,29 @@ export class AccountProfileComponent implements OnInit {
     });
     this.loadLegalConsent();
     this.loadAccessLog();
+  }
+
+  /** A sample source value as cards would show it with the format picked in the select (not yet saved). */
+  previewDate(value: string): string {
+    return formatSourceDate(value, this.dateFormat);
+  }
+
+  saveDateFormat(): void {
+    this.dateFormatMsg = '';
+    this.dateFormatError = '';
+    this.dateFormatSaving = true;
+    this.fastenApi.setDateFormatPreference(this.dateFormat).subscribe({
+      next: (stored) => {
+        this.dateFormatSaving = false;
+        this.dateFormatPreference.set(stored);
+        this.user = {...this.user, preferences: {...(this.user.preferences || {}), date_format: stored}};
+        this.dateFormatMsg = 'Date format saved.';
+      },
+      error: (err) => {
+        this.dateFormatSaving = false;
+        this.dateFormatError = err?.error?.error || 'Could not save the date format.';
+      },
+    });
   }
 
   loadAccessLog(): void {

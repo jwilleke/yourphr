@@ -60,7 +60,8 @@
                 <p class="fhir-ui-note mg-b-5">{{note}}</p>
               }
             </ng-template>
-            <ng-template #dataTypeString>{{rowItem.data}}</ng-template>
+            <!-- As the source sent it; a full date/dateTime in the person's Date Format (default ISO), same precision. -->
+            <ng-template #dataTypeString>{{displayValue(rowItem.data)}}</ng-template>
           </td>
         </tr>
       }
