@@ -1,7 +1,7 @@
 /** The SMART on FHIR source client (yourphr#612, #613) over src/smart (authorize, exchange, refresh) and src/sync (paging). */
 import { randomUUID } from 'node:crypto';
 import {
-  FhirHttpError, SmartClient, categorySearches, generateVerifier, plainSearch, readCapability, refusalReason, refusalWantsMoreParameters, syncFrom, syncResource,
+  FhirHttpError, SmartClient, generateVerifier, plainSearch, readCapability, refusalReason, refusalWantsMoreParameters, searchesAfterRefusal, syncFrom, syncResource,
   type Endpoints, type SourceCapability,
 } from '../../sources/index.js';
 import { BaseSourceClientProvider, SourceClientError, type AuthorizationResult, type AuthorizationStart, type FetchReport, type RefreshedTokens, type SmartApp } from './BaseSourceClientProvider.js';
@@ -101,9 +101,10 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
       return await search(plainSearch(source.patient).params);
     } catch (err) {
       // A server may insist on more than `patient` — Epic and Oracle Health both refuse an
-      // unqualified Observation search, as US Core allows (yourphr#754). Asking once per category
+      // unqualified Observation search, as US Core allows (yourphr#754), and athenahealth an
+      // unqualified MedicationRequest one. Asking once per category, or once naming every intent,
       // is the second attempt; anything else keeps the original refusal.
-      const fanOut = refusalWantsMoreParameters(err) ? categorySearches(resourceType, source.patient) : [];
+      const fanOut = refusalWantsMoreParameters(err) ? searchesAfterRefusal(resourceType, source.patient) : [];
       if (fanOut.length === 0) throw err;
 
       const total: FetchReport = { received: 0, created: 0, updated: 0, unchanged: 0, pages: 0, truncated: false };
@@ -126,7 +127,7 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
       }
       if (refused.length === fanOut.length) throw err; // nothing worked: the first refusal is the honest answer
       const said = refusalReason(err);
-      total.detail = `asked by category after ${said === '' ? 'a refusal' : `"${said}"`}: ${fanOut.length - refused.length} of ${fanOut.length} answered`
+      total.detail = `asked by ${fanOut[0]?.category === 'intent' ? 'intent' : 'category'} after ${said === '' ? 'a refusal' : `"${said}"`}: ${fanOut.length - refused.length} of ${fanOut.length} answered`
         + (refused.length ? `, refused ${refused.join(', ')}` : '');
       return total;
     }

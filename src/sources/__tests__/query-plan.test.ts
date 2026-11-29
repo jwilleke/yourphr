@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FhirHttpError } from '../fetch.js';
-import { categorySearches, plainSearch, refusalReason, refusalWantsMoreParameters } from '../query-plan.js';
-import { CATEGORY_CODES, REQUIRED_COMBINATIONS, US_CORE_SOURCE, categoryIsCombinable } from '../us-core-search.js';
+import { categorySearches, intentSearches, plainSearch, refusalReason, refusalWantsMoreParameters, searchesAfterRefusal } from '../query-plan.js';
+import { CATEGORY_CODES, INTENT_CODES, REQUIRED_COMBINATIONS, US_CORE_SOURCE, categoryIsCombinable, intentIsCombinable } from '../us-core-search.js';
 
 /** Epic's actual refusal, kept verbatim from the 2026-09-22 live sandbox run (yourphr#754). */
 const EPIC_REQUIRES_CATEGORY = JSON.stringify({
@@ -28,6 +28,15 @@ describe('the US Core tables', () => {
     expect(combos).toContain('category+patient');
     expect(combos).toContain('code+patient');
   });
+});
+
+/** athenahealth's refusal of a plain MedicationRequest search, verbatim from a live production run. */
+const ATHENA_REQUIRES_INTENT = JSON.stringify({
+  issue: [{
+    details: { text: 'The search query could not be performed because one of the required parameter combinations [[patient,intent],[_id]] was not provided.' },
+    expression: ['patient,intent', '_id'], severity: 'fatal', code: 'forbidden',
+  }],
+  resourceType: 'OperationOutcome',
 });
 
 describe('what to ask first', () => {
@@ -77,5 +86,38 @@ describe('recognising the refusal worth a second attempt', () => {
   it('says nothing when the server explained nothing', () => {
     expect(refusalReason(new FhirHttpError(400, 'HTTP 400 …', ''))).toBe('');
     expect(refusalReason(new Error('socket hang up'))).toBe('');
+  });
+});
+
+describe('MedicationRequest and intent (athenahealth)', () => {
+  it('knows patient+intent for MedicationRequest only', () => {
+    expect(intentIsCombinable('MedicationRequest')).toBe(true);
+    expect(intentIsCombinable('Observation')).toBe(false);
+    expect(intentIsCombinable('MedicationDispense')).toBe(false);
+  });
+
+  it('asks once, naming every R4 intent, so nothing a plain search would return is lost', () => {
+    expect(intentSearches('MedicationRequest', 'p-1')).toEqual([
+      { params: { patient: 'p-1', intent: 'proposal,plan,order,original-order,reflex-order,filler-order,instance-order,option' }, category: 'intent' },
+    ]);
+    expect(INTENT_CODES['MedicationRequest']).toHaveLength(8);
+    expect(intentSearches('Observation', 'p-1')).toEqual([]);
+  });
+
+  it('picks the category fan-out where there is one, the intent search otherwise', () => {
+    expect(searchesAfterRefusal('Observation', 'p-1')).toEqual(categorySearches('Observation', 'p-1'));
+    expect(searchesAfterRefusal('MedicationRequest', 'p-1')).toEqual(intentSearches('MedicationRequest', 'p-1'));
+    expect(searchesAfterRefusal('Immunization', 'p-1')).toEqual([]);
+  });
+
+  it("accepts athenahealth's 403 that names a missing parameter combination, and reads its details.text", () => {
+    const err = new FhirHttpError(403, 'HTTP 403 …', ATHENA_REQUIRES_INTENT);
+    expect(refusalWantsMoreParameters(err)).toBe(true);
+    expect(refusalReason(err)).toContain('required parameter combinations [[patient,intent],[_id]]');
+  });
+
+  it('still leaves a 403 for a scope never granted alone', () => {
+    const scope = JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'forbidden', diagnostics: 'Bearer realm="x", error="insufficient_scope"' }] });
+    expect(refusalWantsMoreParameters(new FhirHttpError(403, 'HTTP 403 …', scope))).toBe(false);
   });
 });

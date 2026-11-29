@@ -311,6 +311,40 @@ async function main(): Promise<void> {
   check('a statement that cannot be read is a reason, never a throw', notThere.capability === undefined && notThere.reason !== '', notThere.reason);
   epic.close();
 
+  // --- athenahealth: MedicationRequest needs intent ---
+  // athenahealth refuses a plain MedicationRequest search with a 403 naming the required combination
+  // [[patient,intent],[_id]]. The client asks again once, naming every R4 intent.
+  const athenaSeen: string[] = [];
+  const athena = createServer((req, res) => {
+    athenaSeen.push(req.url ?? '');
+    const json = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/fhir+json' }); res.end(JSON.stringify(body)); };
+    const url = new URL(req.url ?? '', 'http://x');
+    if (url.pathname === '/MedicationRequest') {
+      const intent = url.searchParams.get('intent');
+      if (!intent) return json(403, { issue: [{ details: { text: 'The search query could not be performed because one of the required parameter combinations [[patient,intent],[_id]] was not provided.' }, expression: ['patient,intent', '_id'], severity: 'fatal', code: 'forbidden' }], resourceType: 'OperationOutcome' });
+      const wanted = intent.split(',');
+      const all = [{ resourceType: 'MedicationRequest', id: 'mr-order', status: 'active', intent: 'order', subject: { reference: 'Patient/ath-1' } },
+        { resourceType: 'MedicationRequest', id: 'mr-plan', status: 'completed', intent: 'plan', subject: { reference: 'Patient/ath-1' } }];
+      return json(200, { resourceType: 'Bundle', type: 'searchset', entry: all.filter((r) => wanted.includes(r.intent)).map((resource) => ({ resource })) });
+    }
+    if (url.pathname === '/Immunization') return json(403, { resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'forbidden', diagnostics: 'insufficient_scope' }] });
+    json(404, { resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'not-found' }] });
+  });
+  await new Promise<void>((resolve) => athena.listen(0, '127.0.0.1', resolve));
+  const athenaBase = `http://127.0.0.1:${(athena.address() as AddressInfo).port}`;
+  const athenaSource = { ...epicSource, id: 10, display: 'athenahealth', fhirBaseUrl: athenaBase, patient: 'ath-1' } as unknown as ConnectedSource;
+  const athenaMeds = await epicClient.fetchPages(athenaSource, 'MedicationRequest', 'tok', writerFor('source-10'), 5);
+  const medAsks = athenaSeen.filter((u) => u.startsWith('/MedicationRequest?'));
+  check('athenahealth: a refused MedicationRequest search is re-asked once with every intent, and orders AND plans arrive',
+    athenaMeds.created === 2 && medAsks.length === 2 && (medAsks[1] ?? '').includes('intent=proposal%2Cplan%2Corder'),
+    `${athenaMeds.created} created from ${medAsks.join(' ')}`);
+  check('athenahealth: the fetch says it asked by intent', (athenaMeds.detail ?? '').startsWith('asked by intent'), athenaMeds.detail ?? 'no detail');
+  let scopeRefusal: unknown;
+  try { await epicClient.fetchPages(athenaSource, 'Immunization', 'tok', writerFor('source-10'), 5); } catch (err) { scopeRefusal = err; }
+  check('athenahealth: a 403 for a scope never granted is not retried',
+    scopeRefusal instanceof FhirHttpError && scopeRefusal.status === 403 && athenaSeen.filter((u) => u.startsWith('/Immunization?')).length === 1, String(scopeRefusal));
+  athena.close();
+
   // --- Patient/$everything where advertised (yourphr#758) ---
   const everythingSeen: string[] = [];
   const everythingServer = createServer((req, res) => {
