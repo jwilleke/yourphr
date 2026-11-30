@@ -1,7 +1,7 @@
 ---
 name: Connected devices developer guide
 description: The code behind connected devices and health samples — the two switches, device grants and their keys, sample intake, raw storage and the daily Observations
-dateModified: 2026-11-23
+dateModified: 2026-11-30
 category: guides
 relatedModules: [AgentTokensManager, HealthManager, SqlitePhdSamplesProvider, app/health, RecordsManager.saveDeviceRecord]
 ---
@@ -34,6 +34,7 @@ The server side of connected devices: a phone app reading Apple Health or Health
 | Raw samples | `SqlitePhdSamplesProvider` over `phd-samples.db`, its own migrations (`PHD_MIGRATIONS`) |
 | Daily and spot Observations | `src/app/health/rollup.ts` builds them; `RecordsManager.saveDeviceRecord` writes them to `records.db` |
 | Reading back | `HealthManager.list`, `series`, `metrics`, `bundle`, `observation`, `syncState`; Observations rebuilt from raw rows by `src/app/health/observation.ts` |
+| Chart series | `GET /api/secure/health/series` → `HealthManager.series`. `mode` is `points` (the default), `hour`, `day`, `daily-stats` or `stages`; anything else is `400`. `max_points` defaults to `HEALTH_SERIES_DEFAULT_POINTS` (400) and is capped at `HEALTH_SERIES_MAX_POINTS` (2000). `hour`, and `points` for a high-frequency metric, read the raw samples; every other read comes from the record's Observations. Which chart asks for which, and the time-zone rules: [connected-devices.md](../devices/connected-devices.md#charts) ([#1016](https://github.com/jwilleke/yourphr/pull/1016)) |
 | Scheduled work | `assembleApp` (`src/app.ts`) runs the end-of-term reminders and the inactivity pause hourly |
 
 Device limits: `yourphr.devices.grant-max-days`, `key-ttl-hours`, `setup-code-minutes`, `max-per-user`, `notice-days`, `inactive-after-days`.
@@ -41,7 +42,7 @@ Device limits: `yourphr.devices.grant-max-days`, `key-ttl-hours`, `setup-code-mi
 ## How to add a metric
 
 1. Add its row to `src/app/health/catalog.ts`: the LOINC code, the UCUM unit(s) it accepts, its category, and the HealthKit and Health Connect keys that map to it. Use the codes' canonical systems (`LOINC`, `SNOMED` and UCUM constants in that file).
-2. Decide whether it is a high-frequency series (kept raw, rolled up per local day) or a spot reading (its own Observation), and follow the existing rows of that kind in `rollup.ts`.
+2. Decide whether it is a high-frequency series (kept raw, rolled up per local day) or a spot reading (its own Observation), and follow the existing rows of that kind in `rollup.ts`. A high-frequency type goes in `HIGH_FREQUENCY` there (`isHighFrequency`), as `heart_rate_variability_sdnn` did in [#1016](https://github.com/jwilleke/yourphr/pull/1016); that is also what sends its `points` chart to the raw samples.
 3. Add a sample to the intake tests and update the public contract in [devices/connected-devices.md](../devices/connected-devices.md) if a device app sees the change.
 
 ## How you know you are done

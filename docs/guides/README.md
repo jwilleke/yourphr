@@ -1,7 +1,7 @@
 ---
 name: Developer guides
 description: Index of yourPHR's developer guides — the door for how to change this codebase
-dateModified: 2026-11-23
+dateModified: 2026-11-30
 category: guides
 ---
 
@@ -20,6 +20,7 @@ Out of scope for now: everything under `addons/` (the `phr` ngdpbase add-on), th
 | Security (permissions and roles, the request pipeline, agent tokens, the access log, outbound HTTP, PHI) | [security-developer-guide.md](security-developer-guide.md) |
 | Storage (the three databases, migrations, encryption, backup) | [storage-developer-guide.md](storage-developer-guide.md) |
 | FHIR records (how records arrive, are stored and are shown; FHIR coding, medications in particular) | [fhir-records-developer-guide.md](fhir-records-developer-guide.md) |
+| SMART connections (how the app authenticates to an EHR: public client, client secret, `private_key_jwt` and the JWK Set URL) | [smart-connections-developer-guide.md](smart-connections-developer-guide.md) |
 | Connected devices and health samples (the code behind the device contract) | [devices-developer-guide.md](devices-developer-guide.md) |
 | Testing (unit tests, harnesses, boundary checks, E2E, CI) | [testing-developer-guide.md](testing-developer-guide.md) |
 | Build and release (the build, the image, release-gated deploys) | [build-release-developer-guide.md](build-release-developer-guide.md) |

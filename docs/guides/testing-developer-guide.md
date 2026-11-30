@@ -1,7 +1,7 @@
 ---
 name: Testing developer guide
 description: What to run and what to write — Vitest unit tests beside the code, the integration harnesses in scripts/, the boundary checks, Playwright journeys, and the CI that runs them
-dateModified: 2026-11-23
+dateModified: 2026-11-30
 category: guides
 relatedModules: [vitest.config.ts, scripts, e2e, server-ci.yaml]
 ---
@@ -24,7 +24,7 @@ What to run before you push, and where a new test goes. Write the failing test f
 | Layer | Where | Run |
 | --- | --- | --- |
 | Unit | `src/**/__tests__/**/*.test.ts`, `scripts/__tests__/**/*.test.ts` (Vitest, `vitest.config.ts`) | `npm test`; `npm run test:coverage`; `npm run test:changed`; one file: `npx vitest run <path>` |
-| Integration harnesses | `scripts/*-tests.ts` and friends, each an `npm run <name>` (`auth`, `agent-tokens`, `health-intake`, `config`, `env`, `backup`, `mail`, `worker`, `migrations`, `ips`, `provenance`, `medication`, `records`, `dcr`, `app`, `migrate`, `web`, `migrate:tool`, `process`, `demo-reset`, `ssrf`, `smart`, `sync`, `scale`, `framework`, `mcp-tests`) | `npm run <name>` |
+| Integration harnesses | `scripts/*-tests.ts` and friends, each an `npm run <name>` (`auth`, `agent-tokens`, `health-intake`, `health-unattended`, `config`, `env`, `backup`, `mail`, `worker`, `migrations`, `ips`, `provenance`, `medication`, `records`, `dcr`, `app`, `migrate`, `web`, `migrate:tool`, `process`, `demo-reset`, `ssrf`, `smart`, `sync`, `scale`, `framework`, `mcp-tests`) | `npm run <name>` |
 | Corpus harnesses | `scripts/make-synthetic-corpus.ts` writes a synthetic NDJSON corpus; `smoke.ts`, `diff-repositories.ts`, `write-tests.ts` read it | as in `.github/workflows/server-ci.yaml` |
 | Static checks | `check:boundary`, `check:store`, `check:routes`, `check:categories`, `check:phi`, `lint:md` | `npm run <name>` |
 | E2E | `e2e/*.spec.ts` (Playwright, Chromium), booted by `e2e/server.ts` over the built Angular app with a synthetic household and a fake FHIR provider in a fresh temp directory | `make test-e2e` (builds the app, then `npm run e2e`) |
