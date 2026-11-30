@@ -1,9 +1,9 @@
 ---
 name: Security developer guide
 description: How to write a route or manager method that authorizes, logs and fails the way this codebase requires — permissions and roles as configuration, the request context, agent tokens, the access log, outbound HTTP and PHI
-dateModified: 2026-11-23
+dateModified: 2026-11-30
 category: guides
-relatedModules: [ApiContext, PolicyManager, SessionsManager, AgentTokensManager, AuditManager, DemoManager, src/http, src/log/redact]
+relatedModules: [ApiContext, PolicyManager, SessionsManager, AgentTokensManager, AuditManager, DemoManager, src/http, src/log/redact, src/sources/client-key]
 ---
 
 # Security developer guide
@@ -55,6 +55,16 @@ To add a permission: add it to the definitions with a description, grant it to `
 - A connected device's key is an agent token tied to a device grant, with its own scopes (`DEVICE_SCOPES`), which are deliberately not access categories. Its one write is `POST /api/secure/health/samples` (`writeCategoryFor`). See [devices-developer-guide.md](devices-developer-guide.md).
 - Credential and account events (`CREDENTIAL_EVENT_CATEGORIES`, `ACCOUNT_EVENT_CATEGORIES`) go to the same log but are never scopes.
 
+## The SMART client key
+
+One private key per instance, for the provider catalog entries that authenticate with `private_key_jwt` instead of a client secret ([#1050](https://github.com/jwilleke/yourphr/issues/1050)). How a connection uses it is in [smart-connections-developer-guide.md](smart-connections-developer-guide.md); the operator's setup is in [deployment/smart-client-key.md](../deployment/smart-client-key.md).
+
+- It comes only from instance configuration: the environment-owned `yourphr.smart.client-key.*` keys ([configuration-developer-guide.md](configuration-developer-guide.md#standing-rules)), read once at start. Never from the provider catalog, an Admin form, a shipped default, or git. The catalog records only which method an entry uses.
+- `src/sources/client-key.ts` holds it as a Node `KeyObject`, which does not serialise to its material. Only two things leave that module: the public JWK Set (`publicJwks`, served at `/.well-known/jwks.json`) and one-time client assertions (`clientAssertion`).
+- An assertion is a JWT signed for one token request: `iss` and `sub` the client id, `aud` the token endpoint, a fresh `jti`, and `exp` `ASSERTION_LIFETIME_SECONDS` (240) ahead, inside Epic's five minutes. Signing uses Node's own crypto, not a JOSE library.
+- A key that is set but unusable is logged with its reason, never its content, and left out. Entries that need it then refuse to connect, before the patient is sent to the provider, with a message naming the setting.
+- The inline key's value is in `yourphr.config.secret-keys`, so it is masked on Admin → Configuration and struck from log lines. Tests generate keys at run time; none is checked in.
+
 ## Health data at rest, and uploads while the patient is signed out
 
 Decided 2026-11-25 for [#991](https://github.com/jwilleke/yourphr/issues/991) ([memo](../planning/2026-11-25-991-unattended-ingestion-decision.md)), following D2 in [phr-database-plan.md](../planning/phr-database-plan.md).
@@ -98,4 +108,4 @@ Decided 2026-11-25 for [#991](https://github.com/jwilleke/yourphr/issues/991) ([
 
 - There is no write scope for ordinary agent tokens (`yourphr.auth.agent-token.read-only` is true and no write route has a category); only a device grant can write, and only health samples.
 - Operator actions (setting, resetting or revealing a configuration value, maintenance mode) are written to the server log by `SettingsManager`, not to an audit trail of their own; an operator audit log ([#840](https://github.com/jwilleke/yourphr/issues/840)) was closed as not planned.
-- [architecture/architecture.md](../architecture/architecture.md#security-posture) names the "default HS256 JWT signing key" ([#102](https://github.com/jwilleke/yourphr/issues/102)) as the dominant residual risk. The TypeScript server issues no JWTs: sessions are HMAC-signed under `yourphr.auth.session.secret`, which is generated per instance on first start.
+- [architecture/architecture.md](../architecture/architecture.md#security-posture) names the "default HS256 JWT signing key" ([#102](https://github.com/jwilleke/yourphr/issues/102)) as the dominant residual risk. The TypeScript server has no JWT signing secret: sessions are HMAC-signed under `yourphr.auth.session.secret`, which is generated per instance on first start. The only JWTs it makes are the short-lived `private_key_jwt` client assertions it sends to an EHR's token endpoint, signed with the instance's own asymmetric key ([The SMART client key](#the-smart-client-key)).
