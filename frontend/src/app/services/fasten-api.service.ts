@@ -212,6 +212,14 @@ export class FastenApiService {
       );
   }
 
+  // Set or clear ('') the current user's Date Format preference, kept on their account. Resolves to the stored value.
+  setDateFormatPreference(dateFormat: string): Observable<string> {
+    return this._httpClient.put<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/account/preferences`, {date_format: dateFormat})
+      .pipe(
+        map((response: ResponseWrapper) => (response.data?.date_format ?? '') as string)
+      );
+  }
+
   // Change the current user's password. The server verifies the current password before applying.
   changePassword(currentPassword: string, newPassword: string): Observable<boolean> {
     return this._httpClient.post<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/account/password`, {

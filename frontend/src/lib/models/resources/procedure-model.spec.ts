@@ -1,4 +1,5 @@
 import { ProcedureModel } from './procedure-model';
+import * as exampleFmhFixture from '../../fixtures/r4/resources/procedure/example-followmyhealth.json';
 
 describe('ProcedureModel', () => {
   it('should create an instance', () => {
@@ -44,5 +45,26 @@ describe('ProcedureModel', () => {
       focalDevice: [{ manipulated: { reference: 'Device/implant-1' } }],
     });
     expect(model.focal_device).toEqual({ reference: 'Device/implant-1' });
+  });
+
+  it('keeps FollowMyHealth\'s own status, assigner, visit and note as separate facts', () => {
+    const model = new ProcedureModel(JSON.parse(JSON.stringify(exampleFmhFixture)));
+    expect(model.status).toEqual('unknown');
+    expect(model.status_label).toEqual('Unknown');
+    expect(model.source_status).toEqual('Resolved');
+    expect(model.identifier_assigners).toEqual(['FollowMyHealth']);
+    expect(model.encounter).toEqual({reference: 'Encounter/example-followmyhealth'});
+    expect(model.note_texts!.length).toEqual(1);
+    expect(model.performers).toBeUndefined();
+    expect(model.recorder).toBeUndefined();
+  });
+
+  it('maps performers to role + who, skipping ones with no actor', () => {
+    const model = new ProcedureModel({resourceType: 'Procedure', performer: [
+      {function: {coding: [{display: 'Surgeon'}]}, actor: {reference: 'Practitioner/1'}},
+      {function: {text: 'Assistant'}},
+    ]});
+    expect(model.performers).toEqual([{role: 'Surgeon', reference: 'Practitioner/1', display: undefined}]);
+    expect(new ProcedureModel({resourceType: 'Procedure', status: 'completed'}).source_status).toBeUndefined();
   });
 });

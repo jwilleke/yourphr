@@ -4,7 +4,7 @@ import {NgbCollapseModule} from '@ng-bootstrap/ng-bootstrap';
 import {Router, RouterModule} from '@angular/router';
 import {BadgeComponent} from '../../common/badge/badge.component';
 import {TableComponent} from '../../common/table/table.component';
-import {TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
+import {TableRowItem, TableRowItemDataType, toReferenceList} from '../../common/table/table-row-item';
 import {FhirCardComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {PractitionerRoleModel} from '../../../../../lib/models/resources/practitioner-role-model';
 
@@ -25,9 +25,9 @@ export class PractitionerRoleComponent implements OnInit, FhirCardComponentInter
   constructor(public changeRef: ChangeDetectorRef, public router: Router) {}
 
   ngOnInit(): void {
-    const locations = (this.displayModel?.locations || []).map((l) => l?.display || l?.reference).filter(Boolean).join(', ')
+    const locations = toReferenceList(this.displayModel?.locations)
     const phones = (this.displayModel?.telecom || []).map((t) => t?.value).filter(Boolean).join(', ')
-    const endpoints = (this.displayModel?.endpoints || []).map((e) => e?.display || e?.reference).filter(Boolean).join(', ')
+    const endpoints = toReferenceList(this.displayModel?.endpoints)
 
     this.tableData = [
       {
@@ -48,6 +48,7 @@ export class PractitionerRoleComponent implements OnInit, FhirCardComponentInter
         // US Core MS: location
         label: 'Location',
         data: locations,
+        data_type: TableRowItemDataType.ReferenceList,
         enabled: locations.length > 0,
       },
       {
@@ -60,6 +61,7 @@ export class PractitionerRoleComponent implements OnInit, FhirCardComponentInter
         // US Core MS: endpoint
         label: 'Endpoint',
         data: endpoints,
+        data_type: TableRowItemDataType.ReferenceList,
         enabled: endpoints.length > 0,
       },
     ]

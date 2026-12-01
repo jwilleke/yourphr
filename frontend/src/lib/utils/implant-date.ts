@@ -31,3 +31,12 @@ export function displayFhirDate(value?: string | null): string {
   if (!name) return value;
   return day ? `${name} ${Number(day)}, ${year}` : `${name} ${year}`;
 }
+
+/**
+ * Whether two FHIR date/dateTime values state the same calendar day (compared as written, so no
+ * timezone shift). Used to skip an "end" that only repeats the start day already shown.
+ */
+export function sameDay(a?: string | null, b?: string | null): boolean {
+  const day = (v?: string | null) => /^\d{4}-\d{2}-\d{2}/.exec(v || '')?.[0];
+  return !!day(a) && day(a) === day(b);
+}

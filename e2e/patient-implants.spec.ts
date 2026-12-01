@@ -109,7 +109,8 @@ test('partial implant dates flow through entry, Procedures, search and linked de
   await expect(procedureCard).not.toContainText('Jun 1');
   await procedureCard.getByRole('link', {name: 'details', exact: true}).click();
   await expect(page.locator('fhir-procedure')).toContainText('Date performed Jun 2024');
-  await page.locator('fhir-procedure').getByRole('link', {name: /^Patient\//}).click();
+  // The Patient link shows the person's name (or "Patient record"), not "Patient/<id>" — find it by target.
+  await page.locator('fhir-procedure a[href*="/resource/Patient"]').click();
   await expect(page.locator('fhir-patient')).toBeVisible();
   await page.goBack();
   await expect(page.locator('fhir-procedure')).toContainText('Date performed Jun 2024');

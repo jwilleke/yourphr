@@ -3,6 +3,7 @@ import {fhirVersions} from "../../../../../lib/models/constants";
 import R4Example1Json from "../../../../../lib/fixtures/r4/resources/procedure/example1.json";
 import R4Example2Json from "../../../../../lib/fixtures/r4/resources/procedure/example2.json";
 import R4Example3Json from "../../../../../lib/fixtures/r4/resources/procedure/example3.json";
+import R4ExampleFollowMyHealthJson from "../../../../../lib/fixtures/r4/resources/procedure/example-followmyhealth.json";
 import {ProcedureComponent} from "./procedure.component";
 import {ProcedureModel} from "../../../../../lib/models/resources/procedure-model";
 
@@ -68,3 +69,15 @@ export const R4Example3: Story = {
   }
 };
 
+
+// Veradigm/FollowMyHealth: FHIR status "unknown" plus FollowMyHealth's own "Resolved", a bare Patient
+// and Encounter reference (no API in Storybook → "Patient record" / "Visit record"), no performer, and
+// a screening note (synthetic text) kept with its line breaks.
+const procedureDisplayModelFmh = new ProcedureModel(R4ExampleFollowMyHealthJson, fhirVersions.R4)
+procedureDisplayModelFmh.source_id = '123-456-789'
+procedureDisplayModelFmh.source_resource_id = 'example-followmyhealth'
+export const R4FollowMyHealth: Story = {
+  args: {
+    displayModel: procedureDisplayModelFmh
+  }
+};

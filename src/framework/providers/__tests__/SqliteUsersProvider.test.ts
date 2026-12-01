@@ -32,4 +32,15 @@ describe('SqliteUsersProvider — the accounts table', () => {
     // "an unknown name is never a privilege" invariant lives there now, and is tested there.
     expect((await p.get('x'))?.role).toBe('ADMIN');
   });
+
+  it("keeps the Date Format preference: '' until set, set and cleared per account", async () => {
+    const p = new SqliteUsersProvider(new Database(':memory:'));
+    await p.create({ username: 'alice', passwordHash: 'h', tokenGeneration: 0, role: 'user' });
+    expect((await p.get('alice'))?.dateFormat).toBe('');
+    expect(await p.setDateFormat('alice', 'dd/MM/yyyy')).toBe(true);
+    expect((await p.get('alice'))?.dateFormat).toBe('dd/MM/yyyy');
+    expect(await p.setDateFormat('alice', '')).toBe(true);
+    expect((await p.get('alice'))?.dateFormat).toBe('');
+    expect(await p.setDateFormat('nobody', 'auto')).toBe(false);
+  });
 });

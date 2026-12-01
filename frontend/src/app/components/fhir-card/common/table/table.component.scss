@@ -1,0 +1,5 @@
+
+// Notes keep the record's own line breaks (one answer per line), without allowing HTML.
+.fhir-ui-note {
+  white-space: pre-line;
+}

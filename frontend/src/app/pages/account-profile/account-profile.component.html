@@ -244,6 +244,50 @@
             <div class="col-lg-12">
               <app-sign-in-methods></app-sign-in-methods>
             </div>
+            <!-- Display preferences: the Date Format (like ngdpbase /profile), kept on the account.
+            Display only — the records keep the dates exactly as the source sent them. -->
+            <div class="col-lg-4 mg-b-20">
+              <div class="card h-100">
+                <div class="card-header">
+                  <h6 class="card-title mg-b-0"><i class="fas fa-calendar-alt"></i>&nbsp; Display preferences</h6>
+                </div>
+                <div class="card-body">
+                  <div class="form-group mg-b-10">
+                    <label for="dateFormat" class="form-label"><strong>Date Format</strong></label>
+                    <select class="form-control" id="dateFormat" name="dateFormat" [(ngModel)]="dateFormat" [disabled]="dateFormatSaving">
+                      @for (fmt of dateFormatOptions; track fmt.value) {
+                        <option [value]="fmt.value" [title]="fmt.description">{{ fmt.label }}</option>
+                      }
+                    </select>
+                    <small class="form-text tx-gray-500">
+                      The default, yyyy-MM-dd, shows dates exactly as your records send them (ISO). A date sent as
+                      just a year or a month stays that way in every format — nothing is filled in.
+                    </small>
+                  </div>
+                  <div class="card bg-light mg-b-10" id="dateFormatPreview">
+                    <div class="card-body pd-10">
+                      <h6 class="card-title mg-b-5 tx-12"><i class="fas fa-eye"></i>&nbsp; Live preview</h6>
+                      <table class="table table-sm table-borderless mg-b-0 tx-12">
+                        <tbody>
+                          @for (sample of dateFormatSamples; track sample.value) {
+                            <tr>
+                              <th class="tx-gray-500 tx-medium" scope="row">{{ sample.label }}</th>
+                              <td><code>{{ sample.value }}</code></td>
+                              <td class="date-preview">{{ previewDate(sample.value) }}</td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  @if (dateFormatMsg) {<div class="alert alert-success pd-5 mg-b-10" role="status">{{ dateFormatMsg }}</div>}
+                  @if (dateFormatError) {<div class="alert alert-danger pd-5 mg-b-10" role="alert">{{ dateFormatError }}</div>}
+                  <button type="button" class="btn btn-az-primary" id="saveDateFormat" (click)="saveDateFormat()" [disabled]="dateFormatSaving || user.demo_account">
+                    Save
+                  </button>
+                </div>
+              </div>
+            </div>
             <!-- Connected devices -->
             <div class="col-lg-4 mg-b-20">
               <div class="card h-100">

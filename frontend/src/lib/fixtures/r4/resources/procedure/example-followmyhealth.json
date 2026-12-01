@@ -1,0 +1,61 @@
+{
+  "resourceType": "Procedure",
+  "id": "example-followmyhealth",
+  "meta": {
+    "extension": [
+      {
+        "url": "https://fhir.followmyhealth.com/api/FirstCreatedExtension?_format=application/json",
+        "valueInstant": "2026-03-05T20:21:12.744+00:00"
+      }
+    ],
+    "lastUpdated": "2026-03-05T20:21:12.744+00:00"
+  },
+  "extension": [
+    {
+      "url": "https://fhir.followmyhealth.com/api/ProcedureExtension?_format=application/json",
+      "valueCoding": {
+        "system": "https://fhir.followmyhealth.com/api/ProcedureStatusType/codesystem",
+        "code": "Resolved",
+        "display": "Resolved"
+      }
+    }
+  ],
+  "identifier": [
+    {
+      "use": "official",
+      "system": "https://fhir.followmyhealth.com/id/global",
+      "value": "example-followmyhealth",
+      "assigner": {
+        "display": "FollowMyHealth"
+      }
+    },
+    {
+      "use": "official",
+      "system": "https://fhir.followmyhealth.com/id/interface",
+      "value": "1:example:Procedure,1"
+    }
+  ],
+  "status": "unknown",
+  "code": {
+    "coding": [
+      {
+        "system": "urn:oid:2.16.840.1.113883.6.285",
+        "code": "G0444",
+        "display": "DEPRESSION SCREENING, 15 MINUTES, PHQ9"
+      }
+    ],
+    "text": "DEPRESSION SCREENING, 15 MINUTES, PHQ9"
+  },
+  "subject": {
+    "reference": "Patient/example"
+  },
+  "encounter": {
+    "reference": "Encounter/example-followmyhealth"
+  },
+  "performedDateTime": "2026-03-05",
+  "note": [
+    {
+      "text": "Synthetic example note.\nLittle interest or pleasure in doing things: Not at all\nFeeling down, depressed, or hopeless: Not at all\nTotal score: 0"
+    }
+  ]
+}

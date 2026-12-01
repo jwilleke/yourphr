@@ -4,7 +4,8 @@ import {CommonModule} from '@angular/common';
 import {Router, RouterModule} from '@angular/router';
 import {BadgeComponent} from '../../common/badge/badge.component';
 import {TableComponent} from '../../common/table/table.component';
-import {TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
+import {TableRowItem, TableRowItemDataType, toReferenceList} from '../../common/table/table-row-item';
+import {sameDay} from '../../../../../lib/utils/implant-date';
 import {FhirCardComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {CareTeamModel} from '../../../../../lib/models/resources/care-team-model';
 
@@ -26,14 +27,10 @@ export class CareTeamComponent implements OnInit, FhirCardComponentInterface {
 
   ngOnInit(): void {
     // US Core MS: participant.role + participant.member — the people on the team.
+    // One per line as "Role: Name"; a bare Practitioner reference is resolved by the shared table.
     const participants = (this.displayModel?.participants || [])
-      .map((p) => {
-        const who = p.display || p.reference?.reference
-        if (!who) { return null }
-        return p.role ? `${p.role}: ${who}` : who
-      })
-      .filter(Boolean)
-      .join(', ')
+      .map((p) => ({role: p.role || undefined, display: p.display || undefined, reference: p.reference?.reference || undefined}))
+      .filter((p) => !!(p.display || p.reference))
 
     this.tableData = [
       {
@@ -46,6 +43,7 @@ export class CareTeamComponent implements OnInit, FhirCardComponentInterface {
       {
         label: 'Members',
         data: participants,
+        data_type: TableRowItemDataType.ReferenceList,
         enabled: participants.length > 0,
       },
       {
@@ -55,9 +53,10 @@ export class CareTeamComponent implements OnInit, FhirCardComponentInterface {
         enabled: !!this.displayModel?.managing_organization,
       },
       {
+        // Not repeated when it is the same day as the start date in the header.
         label: 'Period end',
         data: this.displayModel?.period_end,
-        enabled: !!this.displayModel?.period_end,
+        enabled: !!this.displayModel?.period_end && !sameDay(this.displayModel?.period_start, this.displayModel?.period_end),
       },
     ]
 

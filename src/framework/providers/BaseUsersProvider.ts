@@ -52,11 +52,17 @@ export interface UserRecord {
    * An attribute, not a role — it grants nothing. False for every account made before the flag.
    */
   isTest: boolean;
+  /**
+   * The person's Date Format display preference (ngdpbase's preferences.dateFormat): one of
+   * DATE_FORMATS, or '' when they never chose — which the app reads as ISO yyyy-MM-dd. A display
+   * setting only; stored records are never rewritten by it.
+   */
+  dateFormat: string;
 }
 
 export abstract class BaseUsersProvider {
   abstract initialize(): Promise<void>;
-  abstract create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest'> & { createdAt?: string; email?: string; isTest?: boolean }): Promise<void>;
+  abstract create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest' | 'dateFormat'> & { createdAt?: string; email?: string; isTest?: boolean; dateFormat?: string }): Promise<void>;
   abstract get(username: string): Promise<UserRecord | undefined>;
   abstract list(): Promise<UserRecord[]>;
   abstract count(): Promise<number>;
@@ -68,6 +74,8 @@ export abstract class BaseUsersProvider {
   abstract setEmail(username: string, email: string): Promise<boolean>;
   /** Mark or unmark a test account (yourphr#919). False when there is no such account. */
   abstract setTest(username: string, isTest: boolean): Promise<boolean>;
+  /** Set or clear ('') the account's Date Format preference. False when there is no such account. */
+  abstract setDateFormat(username: string, dateFormat: string): Promise<boolean>;
   /** The legal consent (yourphr#614): when the person accepted the Privacy Policy and Terms, RFC3339 UTC; '' = revoked or never. */
   abstract consentAcceptedAt(username: string): Promise<string>;
   abstract setConsentAcceptedAt(username: string, acceptedAt: string): Promise<void>;

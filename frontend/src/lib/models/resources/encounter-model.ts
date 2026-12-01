@@ -5,6 +5,8 @@ import {ReferenceModel} from '../datatypes/reference-model';
 import {CodingModel} from '../datatypes/coding-model';
 import {FastenDisplayModel} from '../fasten/fasten-display-model';
 import {FastenOptions} from '../fasten/fasten-options';
+import {identifierAssigners} from '../../utils/identifier-assigners';
+import {recordFacts} from '../../utils/record-facts';
 
 // The standard code systems for Encounter.class (HL7 v3 ActCode / ActEncounterCode). A class coding in
 // any OTHER system is a vendor-LOCAL code (e.g. Epic's "HOV" under its 1.2.840.114350.* OID) — cryptic
@@ -19,6 +21,23 @@ function isStandardEncounterClass(system: string | undefined): boolean {
   return !!system && STANDARD_ENCOUNTER_CLASS_SYSTEMS.includes(system);
 }
 
+// What a visit card is called when the record names no visit type: the patient-facing word for
+// Encounter (see resourceTypeLabel). Not a clinical type — just what the record is.
+export const ENCOUNTER_FALLBACK_TITLE = 'Visit';
+
+// Encounter.status (R4 + STU3/DSTU2 codes) in plain words. Wording only; never a different meaning.
+const ENCOUNTER_STATUS_LABELS: Record<string, string> = {
+  'planned': 'Planned',
+  'arrived': 'Arrived',
+  'triaged': 'Triaged',
+  'in-progress': 'In progress',
+  'onleave': 'On leave',
+  'finished': 'Finished',
+  'cancelled': 'Cancelled',
+  'entered-in-error': 'Entered in error',
+  'unknown': 'Unknown',
+};
+
 export class EncounterModel extends FastenDisplayModel {
   code: CodableConceptModel | undefined
   display: string | undefined
@@ -32,6 +51,9 @@ export class EncounterModel extends FastenDisplayModel {
   discharge_disposition: CodableConceptModel | undefined
   subject: ReferenceModel | undefined          // US Core MS: subject (Patient)
   service_type: CodableConceptModel | undefined // US Core MS: serviceType
+  identifier_assigners: string[] | undefined    // distinct identifier[].assigner.display, e.g. ["FollowMyHealth"]
+  status_label: string | undefined              // resource_status in plain words
+  meta_last_updated: string | undefined         // US Core MS: meta.lastUpdated (#281)
   participant: {
     display?: string,
     role?: string,
@@ -59,10 +81,15 @@ export class EncounterModel extends FastenDisplayModel {
     this.subject = _.get(fhirResource, 'subject');             // US Core MS: subject (Patient)
     this.service_type = _.get(fhirResource, 'serviceType');    // US Core MS: serviceType
 
-    // Card title fallback. US Core titles off type/serviceType; Veradigm/FollowMyHealth often omits
-    // both and ships only a location + a class with a system but no code — so without this the title
-    // renders blank (#54 follow-up). Fall back: type → serviceType → class → location → generic.
-    // (Note: the backend sort_title isn't in resource_raw, so the card can't rely on it.)
+    // identifier[].assigner.display names, e.g. ["FollowMyHealth"] — names only, never the values.
+    this.identifier_assigners = identifierAssigners(fhirResource);
+
+    // Card title. US Core titles off type/serviceType (then class). Veradigm/FollowMyHealth often omits
+    // all of them and ships only a location + a class with a system but no code. The title used to fall
+    // back to that LOCATION, so a visit read as a department name and nothing on the card said it was a
+    // visit at all (Jim, Nov 2026). Now it falls back to the plain word for the resource — "Visit", the
+    // same label resourceTypeLabel('Encounter') uses everywhere else — and the place stays on its own
+    // Location row. Never invents a visit type. (The backend sort_title isn't in resource_raw.)
     this.display =
       _.get(fhirResource, 'type.0.text') ||
       _.get(fhirResource, 'type.0.coding.0.display') ||
@@ -70,8 +97,18 @@ export class EncounterModel extends FastenDisplayModel {
       _.get(fhirResource, 'serviceType.coding.0.display') ||
       _.get(fhirResource, 'class.display') ||
       _.get(fhirResource, 'class.code') ||
-      this.location_display ||
-      'Encounter';
+      ENCOUNTER_FALLBACK_TITLE;
+
+    // Plain-words status ("unknown" → "Unknown", "in-progress" → "In progress"). The value itself is
+    // the source's; only the wording changes. Unmapped codes are shown as sent.
+    this.status_label = this.resource_status
+      ? (ENCOUNTER_STATUS_LABELS[this.resource_status] || this.resource_status)
+      : undefined;
+
+    // US Core MS: meta.lastUpdated — "Last updated", as the Condition/Observation cards show it (#281).
+    this.meta_last_updated = _.get(fhirResource, 'meta.lastUpdated');
+    // Shared facts the common table shows on every card (Record from, Last updated, Notes).
+    this.record_facts = recordFacts(fhirResource);
   };
 
   dstu2DTO(fhirResource:any){

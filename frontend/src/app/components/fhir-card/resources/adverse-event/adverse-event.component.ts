@@ -4,7 +4,7 @@ import {CommonModule} from '@angular/common';
 import {Router, RouterModule} from '@angular/router';
 import {BadgeComponent} from '../../common/badge/badge.component';
 import {TableComponent} from '../../common/table/table.component';
-import {TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
+import {TableRowItem, TableRowItemDataType, toReferenceList} from '../../common/table/table-row-item';
 import {FhirCardComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {AdverseEventModel} from '../../../../../lib/models/resources/adverse-event-model';
 
@@ -72,13 +72,15 @@ export class AdverseEventComponent implements OnInit, FhirCardComponentInterface
       },
     ]
 
-    for (const se of (this.displayModel?.suspect_entities || [])) {
-      this.tableData.push({
-        label: 'Suspect entity',
-        data: se.display || se.reference,
-        enabled: !!(se.display || se.reference),
-      })
-    }
+    // Suspect entities as names (resolved from the referenced record when only a reference was
+    // sent), never a raw `Type/<id>`.
+    const suspects = toReferenceList(this.displayModel?.suspect_entities)
+    this.tableData.push({
+      label: 'Suspect entity',
+      data: suspects,
+      data_type: TableRowItemDataType.ReferenceList,
+      enabled: suspects.length > 0,
+    })
   }
 
   markForCheck() {

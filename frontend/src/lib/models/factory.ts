@@ -40,6 +40,8 @@ import {FamilyMemberHistoryModel} from './resources/family-member-history-model'
 
 // import {BinaryModel} from './resources/binary-model';
 
+import {recordFacts} from '../utils/record-facts';
+
 export function wrapFhirModel(fhirResource): any {
   if(!fhirResource) {
     throw new Error("resource data cannot be empty")
@@ -214,6 +216,8 @@ export function fhirModelFactory(
   resourceModel.sort_date = fhirResourceWrapper.sort_date
   resourceModel.provenance = fhirResourceWrapper.provenance  // "who said this" (#271), when the API supplies it
   resourceModel.classified = fhirResourceWrapper.classified  // Layer-1 synthesized view-model (#308/#309), when supplied
+  // Facts every type can carry (identifier assigner, first created, last updated, notes, vendor status).
+  resourceModel.record_facts = resourceModel.record_facts || recordFacts(fhirResourceWrapper.resource_raw)
 
   return resourceModel
 }

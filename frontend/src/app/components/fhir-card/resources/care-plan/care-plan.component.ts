@@ -5,7 +5,8 @@ import {DomSanitizer, SafeHtml} from '@angular/platform-browser';
 import {Router, RouterModule} from '@angular/router';
 import {BadgeComponent} from '../../common/badge/badge.component';
 import {TableComponent} from '../../common/table/table.component';
-import {TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
+import {TableRowItem, TableRowItemDataType, toReferenceList} from '../../common/table/table-row-item';
+import {sameDay} from '../../../../../lib/utils/implant-date';
 import {FhirCardComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {CarePlanModel} from '../../../../../lib/models/resources/care-plan-model';
 
@@ -33,8 +34,9 @@ export class CarePlanComponent implements OnInit, FhirCardComponentInterface {
       this.narrative = this.sanitizer.bypassSecurityTrustHtml(this.displayModel.text_div)
     }
 
-    const goals = (this.displayModel?.goals || []).map((g) => g?.display || g?.reference).filter(Boolean).join(', ')
-    const addresses = (this.displayModel?.addresses || []).map((a) => a?.display || a?.reference).filter(Boolean).join(', ')
+    // Goals / addressed conditions as names (resolved when only a reference was sent), not raw ids.
+    const goals = toReferenceList(this.displayModel?.goals)
+    const addresses = toReferenceList(this.displayModel?.addresses)
     const activities = (this.displayModel?.activity || []).map((a: any) => a?.title).filter(Boolean).join(', ')
 
     this.tableData = [
@@ -52,9 +54,10 @@ export class CarePlanComponent implements OnInit, FhirCardComponentInterface {
         enabled: !!this.displayModel?.subject,
       },
       {
+        // Not repeated when it is the same day as the start date in the header.
         label: 'Period end',
         data: this.displayModel?.period_end,
-        enabled: !!this.displayModel?.period_end,
+        enabled: !!this.displayModel?.period_end && !sameDay(this.displayModel?.period_start, this.displayModel?.period_end),
       },
       {
         label: 'Description',
@@ -64,11 +67,13 @@ export class CarePlanComponent implements OnInit, FhirCardComponentInterface {
       {
         label: 'Goals',
         data: goals,
+        data_type: TableRowItemDataType.ReferenceList,
         enabled: goals.length > 0,
       },
       {
         label: 'Addresses',
         data: addresses,
+        data_type: TableRowItemDataType.ReferenceList,
         enabled: addresses.length > 0,
       },
       {
