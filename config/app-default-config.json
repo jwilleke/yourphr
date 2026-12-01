@@ -28,6 +28,11 @@
   "yourphr.relay.public-url": "",
   "yourphr.relay.url": "",
   "yourphr.relay.secret": "",
+  "_comment_smart_client_key": "yourphr#1050 — the instance's SMART client key, for catalog entries that authenticate with private_key_jwt (a JSON Web Key Set) instead of a client secret, as Epic's JWK Set URL and JWKS options ask. One key per instance, reused for every such entry. Environment-owned, read at startup: YOURPHR_SMART_PRIVATE_KEY holds the PEM private key itself (RSA 2048+ or EC P-256/P-384; line breaks may be written as \\n), or YOURPHR_SMART_PRIVATE_KEY_FILE names a file holding it (a Docker secret or a mounted Kubernetes Secret) — set one, not both. YOURPHR_SMART_KEY_ALG is optional (RS384 for an RSA key by default; RS256 and RS512 also accepted; EC keys use ES256/ES384 by curve). YOURPHR_SMART_KEY_ID is optional (default: the key's RFC 7638 thumbprint). The PUBLIC half is served without sign-in at /.well-known/jwks.json — the JWK Set URL to give the EHR — and nothing else about the key ever leaves the server. Never put the private key in the catalog form, in this file, or in git. See docs/deployment/smart-client-key.md.",
+  "yourphr.smart.client-key.private-key": "",
+  "yourphr.smart.client-key.private-key-file": "",
+  "yourphr.smart.client-key.alg": "",
+  "yourphr.smart.client-key.kid": "",
   "yourphr.auth.session.sliding-seconds": 3600,
   "yourphr.auth.session.absolute-seconds": 43200,
   "yourphr.auth.throttle.max-failures": 5,
@@ -218,7 +223,11 @@
     "yourphr.backup.encryption.key": "YOURPHR_BACKUP_ENCRYPTION_KEY",
     "yourphr.relay.secret": "YOURPHR_RELAY_SECRET",
     "yourphr.auth.session.secret": "YOURPHR_SESSION_SECRET",
-    "yourphr.auth.credentials.key": "YOURPHR_CREDENTIALS_KEY"
+    "yourphr.auth.credentials.key": "YOURPHR_CREDENTIALS_KEY",
+    "yourphr.smart.client-key.private-key": "YOURPHR_SMART_PRIVATE_KEY",
+    "yourphr.smart.client-key.private-key-file": "YOURPHR_SMART_PRIVATE_KEY_FILE",
+    "yourphr.smart.client-key.alg": "YOURPHR_SMART_KEY_ALG",
+    "yourphr.smart.client-key.kid": "YOURPHR_SMART_KEY_ID"
   },
   "yourphr.config.secret-keys": [
     "yourphr.database.encryption.key",
@@ -228,6 +237,7 @@
     "yourphr.relay.secret",
     "yourphr.mail.provider.smtp.pass",
     "yourphr.auth.session.secret",
-    "yourphr.auth.credentials.key"
+    "yourphr.auth.credentials.key",
+    "yourphr.smart.client-key.private-key"
   ]
 }

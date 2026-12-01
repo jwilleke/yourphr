@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.24.0](https://github.com/jwilleke/yourphr/compare/v3.23.0...v3.24.0) (2026-11-29)
+
+__Provider connections can sign in with a private key instead of a client secret.__
+
+### Features
+
+- __Sign in to a provider with a private key__ ([#1052](https://github.com/jwilleke/yourphr/pull/1052), [#1050](https://github.com/jwilleke/yourphr/issues/1050)): a SMART provider connection can now prove who it is with a signed private key instead of a client secret. The app can publish the matching public key at `/.well-known/jwks.json`, so a provider such as Epic can check it. The private key is set in the instance's own `.env` (`YOURPHR_SMART_PRIVATE_KEY` or `YOURPHR_SMART_PRIVATE_KEY_FILE`), never in the provider catalog, and is never shown. Until a key is set, that page answers "not found". Existing catalog entries that use a client secret keep working unchanged.
+
 ## [3.23.0](https://github.com/jwilleke/yourphr/compare/v3.22.1...v3.23.0) (2026-11-29)
 
 __Wearable uploads stay under the server key, Health charts can show more detail, and sign-out now ends the session on the server.__

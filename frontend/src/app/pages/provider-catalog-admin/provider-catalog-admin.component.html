@@ -55,10 +55,27 @@
             <input id="pc-client-id" name="client_id" type="text" class="form-control" autocomplete="off" [(ngModel)]="form.client_id">
           </div>
           <div class="col-md-6 form-group mg-b-15">
-            <label class="form-label" for="pc-client-secret">Client Secret <small class="tx-gray-500">(confidential providers only)</small></label>
-            <input id="pc-client-secret" name="client_secret" type="password" class="form-control" autocomplete="off"
-              [placeholder]="editingId ? 'leave blank to keep the stored secret' : 'only for confidential providers (e.g. Blue Button)'" [(ngModel)]="form.client_secret">
+            <label class="form-label" for="pc-token-auth">Client authentication</label>
+            <select id="pc-token-auth" name="token_endpoint_auth_method" class="form-control" [(ngModel)]="form.token_endpoint_auth_method">
+              <option value="client_secret_basic">Client secret (or none, for a public client)</option>
+              <option value="private_key_jwt">JSON Web Key Set — this instance's key (private_key_jwt)</option>
+            </select>
           </div>
+        </div>
+        <div class="row">
+          @if (!usesJwks) {
+            <div class="col-md-6 form-group mg-b-15">
+              <label class="form-label" for="pc-client-secret">Client Secret <small class="tx-gray-500">(confidential providers only)</small></label>
+              <input id="pc-client-secret" name="client_secret" type="password" class="form-control" autocomplete="off"
+                [placeholder]="editingId ? 'leave blank to keep the stored secret' : 'only for confidential providers (e.g. Blue Button)'" [(ngModel)]="form.client_secret">
+            </div>
+          }
+          @if (usesJwks) {
+            <div class="col-md-12 form-group mg-b-15">
+              <p class="tx-13 mg-b-5">This entry signs its token requests with the instance's SMART client key. The private key is set by the operator in the server's environment (<code>YOURPHR_SMART_PRIVATE_KEY</code> or <code>YOURPHR_SMART_PRIVATE_KEY_FILE</code>) and is never entered or shown here.</p>
+              <p class="tx-13 mg-b-0">JWK Set URL to give the EHR: <code>{{ jwksUrl }}</code> <small class="tx-gray-500">(if a login proxy sits in front of this app, that one URL must be reachable without signing in)</small></p>
+            </div>
+          }
         </div>
         <div class="row">
           <div class="col-md-6 form-group mg-b-15">
@@ -112,7 +129,7 @@
           <div class="table-responsive">
             <table class="table table-hover">
               <thead>
-                <tr><th>Provider</th><th>FHIR base URL</th><th>Client ID</th><th>Status</th><th class="text-right">Actions</th></tr>
+                <tr><th>Provider</th><th>FHIR base URL</th><th>Client ID</th><th>Auth</th><th>Status</th><th class="text-right">Actions</th></tr>
               </thead>
               <tbody>
                 @for (entry of group.entries; track entry) {
@@ -120,6 +137,7 @@
                     <td>{{ entry.display }}</td>
                     <td class="tx-12 tx-gray-600">{{ entry.api_endpoint_base_url }}</td>
                     <td class="tx-12">{{ entry.client_id || '—' }}</td>
+                    <td class="tx-12">{{ entry.token_endpoint_auth_method === 'private_key_jwt' ? 'JWKS' : entry.token_endpoint_auth_method === 'client_secret_basic' ? 'secret' : 'public' }}</td>
                     <td><span class="badge" [ngClass]="entry.enabled ? 'text-bg-success' : 'text-bg-secondary'">{{ entry.enabled ? 'enabled' : 'disabled' }}</span></td>
                     <td class="text-right">
                       <button type="button" class="btn btn-sm btn-outline-az-primary mg-r-5" (click)="editEntry(entry)">Edit</button>

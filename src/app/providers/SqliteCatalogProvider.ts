@@ -16,6 +16,7 @@ interface Row {
   brand_logo_url: string | null;
   consent_policy: string | null;
   pre_connect_profile: string | null;
+  token_auth_method: string | null;
 }
 
 export class SqliteCatalogProvider extends BaseCatalogProvider {
@@ -34,7 +35,8 @@ export class SqliteCatalogProvider extends BaseCatalogProvider {
       platform_type TEXT NOT NULL DEFAULT '',
       brand_logo_url TEXT NOT NULL DEFAULT '',
       consent_policy TEXT NOT NULL DEFAULT '',
-      pre_connect_profile TEXT NOT NULL DEFAULT ''
+      pre_connect_profile TEXT NOT NULL DEFAULT '',
+      token_auth_method TEXT NOT NULL DEFAULT ''
     )`);
   }
 
@@ -45,21 +47,22 @@ export class SqliteCatalogProvider extends BaseCatalogProvider {
       id: row.id, display: row.display, environment: row.environment, fhirBaseUrl: row.fhir_base_url, scopes: row.scopes,
       clientId: row.client_id, hasClientSecret: row.client_secret !== '', enabled: row.enabled === 1, authorizeUrlOverride: row.authorize_url_override,
       platformType: row.platform_type ?? '', brandLogoUrl: row.brand_logo_url ?? '', consentPolicy: row.consent_policy ?? '', preConnectProfile: row.pre_connect_profile ?? '',
+      tokenAuthMethod: row.token_auth_method ?? '',
     };
   }
 
   async create(f: CatalogFields): Promise<CatalogEntry> {
     const info = this.db
-      .prepare(`INSERT INTO provider_catalog (display, environment, fhir_base_url, scopes, client_id, client_secret, enabled, authorize_url_override, platform_type, brand_logo_url, consent_policy, pre_connect_profile)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(f.display, f.environment, f.fhirBaseUrl, f.scopes, f.clientId, f.clientSecret, f.enabled ? 1 : 0, f.authorizeUrlOverride, f.platformType, f.brandLogoUrl, f.consentPolicy, f.preConnectProfile);
+      .prepare(`INSERT INTO provider_catalog (display, environment, fhir_base_url, scopes, client_id, client_secret, enabled, authorize_url_override, platform_type, brand_logo_url, consent_policy, pre_connect_profile, token_auth_method)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(f.display, f.environment, f.fhirBaseUrl, f.scopes, f.clientId, f.clientSecret, f.enabled ? 1 : 0, f.authorizeUrlOverride, f.platformType, f.brandLogoUrl, f.consentPolicy, f.preConnectProfile, f.tokenAuthMethod ?? '');
     return (await this.byId(Number(info.lastInsertRowid)))!;
   }
 
   async update(id: number, f: CatalogFields): Promise<CatalogEntry | undefined> {
     const changed = this.db
-      .prepare(`UPDATE provider_catalog SET display=?, environment=?, fhir_base_url=?, scopes=?, client_id=?, client_secret=?, enabled=?, authorize_url_override=?, platform_type=?, brand_logo_url=?, consent_policy=?, pre_connect_profile=? WHERE id=?`)
-      .run(f.display, f.environment, f.fhirBaseUrl, f.scopes, f.clientId, f.clientSecret, f.enabled ? 1 : 0, f.authorizeUrlOverride, f.platformType, f.brandLogoUrl, f.consentPolicy, f.preConnectProfile, id).changes;
+      .prepare(`UPDATE provider_catalog SET display=?, environment=?, fhir_base_url=?, scopes=?, client_id=?, client_secret=?, enabled=?, authorize_url_override=?, platform_type=?, brand_logo_url=?, consent_policy=?, pre_connect_profile=?, token_auth_method=? WHERE id=?`)
+      .run(f.display, f.environment, f.fhirBaseUrl, f.scopes, f.clientId, f.clientSecret, f.enabled ? 1 : 0, f.authorizeUrlOverride, f.platformType, f.brandLogoUrl, f.consentPolicy, f.preConnectProfile, f.tokenAuthMethod ?? '', id).changes;
     return changed > 0 ? this.byId(id) : undefined;
   }
 

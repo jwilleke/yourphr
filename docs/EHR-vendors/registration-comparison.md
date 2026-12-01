@@ -24,7 +24,7 @@ Per-vendor detail is in each vendor's folder: [`nextgen/`](./nextgen/nextgen.md)
 ## What it means for yourPHR
 
 - __Next vendors:__ Oracle, NextGen and Greenway are the clearest routes to real patients with today's public-client design.
-- __A shared piece of work:__ key-based client authentication (`private_key_jwt`) held by the relay. eClinicalWorks needs it for refresh tokens, and it may be Epic's route at scale ([#924](https://github.com/jwilleke/yourphr/issues/924)). The code path exists but is dormant ([`clientid-friction.md`](./clientid-friction.md)).
+- __A shared piece of work:__ key-based client authentication (`private_key_jwt`). eClinicalWorks needs it for refresh tokens, and it may be Epic's route at scale ([#924](https://github.com/jwilleke/yourphr/issues/924)). The app holds one instance key and serves its public JWK Set at `/.well-known/jwks.json` ([#1050](https://github.com/jwilleke/yourphr/issues/1050), [`smart-client-key.md`](../deployment/smart-client-key.md)).
 - __FollowMyHealth sits behind three vendors__ (Veradigm, Altera's patient login, part of Practice Fusion), so its `unauthorized_client` problem is likely to repeat there until resolved.
 - __MEDITECH is a per-hospital, on-request target.__ TEFCA (for example, through a QHIN) may be the only route that scales there.
 - __Directories everywhere:__ every vendor publishes its endpoint list, and several publish SMART User-access Brands bundles (MEDITECH: `https://fhir-apis.meditech.com/v1/brands`). One searchable directory, re-imported on a schedule, serves all of them ([#925](https://github.com/jwilleke/yourphr/issues/925)).

@@ -12,6 +12,9 @@
  *     time (yourphr#485): what would be refused when it syncs is refused when it is typed, and a
  *     production entry must be https.
  *   - Connecting a provider that requires the legal consent needs the consent first (Go's rule).
+ *   - An entry may authenticate with private_key_jwt (yourphr#1050) instead of a secret. The key is
+ *     the INSTANCE's, from its own configuration; the catalog only records which method an entry
+ *     uses, and the public half is what /.well-known/jwks.json serves.
  */
 import { BaseManager, type BackupData } from '../../framework/BaseManager.js';
 import type { Engine } from '../../framework/Engine.js';
@@ -19,7 +22,8 @@ import { ApiError, type ApiContext } from '../../framework/ApiContext.js';
 import { validateUrl } from '../../http/index.js';
 import { type BaseCatalogProvider, type CatalogEntry, type CatalogFields, type ProviderEnvironment } from '../providers/BaseCatalogProvider.js';
 import { type BaseSourceClientProvider, SourceClientError } from '../providers/BaseSourceClientProvider.js';
-import { catalogEntryShape, connectableShape, connectionPolicy, normalizeConsentPolicy, normalizePreConnectProfile } from '../../catalog/index.js';
+import { catalogEntryShape, connectableShape, connectionPolicy, normalizeConsentPolicy, normalizePreConnectProfile, normalizeTokenAuthMethod } from '../../catalog/index.js';
+import { publicJwks, type ClientKey, type JwkSet } from '../../sources/client-key.js';
 import { LOGIN_WAIT_SECONDS, POLL_URL_KEY, PUBLIC_URL_KEY, RELAY_POLL_SECONDS, type RelayHealth, type RelayProvider } from '../providers/RelayProvider.js';
 import { resourceTypesFromScopes } from '../../migrate/index.js';
 import { encodeCapability, narrowTypes } from '../../sources/capability.js';
@@ -49,6 +53,8 @@ export interface CatalogWrite {
   brandLogoUrl?: string;
   consentPolicy?: string;
   preConnectProfile?: string;
+  /** 'private_key_jwt', or 'client_secret_basic' / 'none' / '' for the secret rule (yourphr#1050). Omitted on update keeps the stored one. */
+  tokenAuthMethod?: string;
 }
 
 export interface CatalogImportReport {
@@ -63,6 +69,8 @@ export interface CatalogOptions {
   log?: (line: string) => void;
   /** The SMART OAuth relay (yourphr#700). Absent = no relay: callers must supply redirect_uri and code. */
   relay?: RelayProvider;
+  /** The instance's SMART client key (yourphr#1050), from instance configuration. Only its public half is ever read here. */
+  clientKey?: ClientKey;
 }
 
 const MANAGE = 'admin role required to manage the provider catalog';
@@ -115,6 +123,8 @@ export class CatalogManager extends BaseManager {
 
   /** A write over what is stored (or nothing): the write-only secret rule and Go's normalisations. */
   private merge(write: CatalogWrite, existing?: CatalogEntry, existingSecret = ''): CatalogFields {
+    const tokenAuthMethod = write.tokenAuthMethod === undefined ? existing?.tokenAuthMethod ?? '' : normalizeTokenAuthMethod(write.tokenAuthMethod);
+    if (tokenAuthMethod === null) throw new ApiError(400, `token_endpoint_auth_method "${write.tokenAuthMethod}" is not one of private_key_jwt, client_secret_basic, none`);
     return {
       display: write.display,
       environment: write.environment,
@@ -128,6 +138,7 @@ export class CatalogManager extends BaseManager {
       brandLogoUrl: write.brandLogoUrl ?? existing?.brandLogoUrl ?? '',
       consentPolicy: write.consentPolicy === undefined ? existing?.consentPolicy ?? '' : normalizeConsentPolicy(write.consentPolicy),
       preConnectProfile: write.preConnectProfile === undefined || write.preConnectProfile.trim() === '' ? existing?.preConnectProfile ?? '' : normalizePreConnectProfile(write.preConnectProfile),
+      tokenAuthMethod,
     };
   }
 
@@ -162,6 +173,7 @@ export class CatalogManager extends BaseManager {
       brandLogoUrl: str('brand_logo_url', existing?.brandLogoUrl ?? ''),
       consentPolicy: str('consent_policy', existing?.consentPolicy ?? ''),
       preConnectProfile: str('pre_connect_profile', existing?.preConnectProfile ?? ''),
+      tokenAuthMethod: typeof body['token_endpoint_auth_method'] === 'string' ? (body['token_endpoint_auth_method'] as string).trim() : undefined,
     };
   }
 
@@ -235,11 +247,29 @@ export class CatalogManager extends BaseManager {
    * client or when no entry matches. The worker asks as a system actor for the source's owner.
    */
   async refreshSecretFor(ctx: ApiContext, source: { fhirBaseUrl: string; clientId: string }): Promise<string> {
+    return (await this.refreshAuthFor(ctx, source)).clientSecret;
+  }
+
+  /**
+   * Everything a refresh needs to authenticate as its code exchange did (yourphr#872, #1050): the
+   * matching entry's secret and its token auth method. ('', '') for a public client or no match.
+   */
+  async refreshAuthFor(ctx: ApiContext, source: { fhirBaseUrl: string; clientId: string }): Promise<{ clientSecret: string; tokenAuthMethod: string }> {
     ctx.requireAuthenticated();
-    if (source.clientId === '') return '';
+    if (source.clientId === '') return { clientSecret: '', tokenAuthMethod: '' };
     const base = (u: string): string => u.trim().replace(/\/+$/, '').toLowerCase();
     const entry = (await this.provider.list()).find((e) => e.clientId === source.clientId && base(e.fhirBaseUrl) === base(source.fhirBaseUrl));
-    return entry ? this.provider.clientSecretFor(entry.id) : '';
+    if (!entry) return { clientSecret: '', tokenAuthMethod: '' };
+    return { clientSecret: await this.provider.clientSecretFor(entry.id), tokenAuthMethod: entry.tokenAuthMethod ?? '' };
+  }
+
+  /**
+   * The public JWK Set for /.well-known/jwks.json (yourphr#1050): the instance key's public half,
+   * or undefined when no key is configured. Public by design — an authorization server fetches it
+   * without signing in — so it needs no context.
+   */
+  publicJwks(): JwkSet | undefined {
+    return this.options.clientKey ? publicJwks(this.options.clientKey) : undefined;
   }
 
   // --- a member's side -------------------------------------------------------------------------
@@ -346,7 +376,7 @@ export class CatalogManager extends BaseManager {
   }
 
   private async smartApp(e: CatalogEntry) {
-    return { fhirBaseUrl: e.fhirBaseUrl, clientId: e.clientId, clientSecret: await this.provider.clientSecretFor(e.id), scopes: e.scopes.split(/\s+/).filter(Boolean), authorizeUrlOverride: e.authorizeUrlOverride };
+    return { fhirBaseUrl: e.fhirBaseUrl, clientId: e.clientId, clientSecret: await this.provider.clientSecretFor(e.id), tokenAuthMethod: e.tokenAuthMethod ?? '', scopes: e.scopes.split(/\s+/).filter(Boolean), authorizeUrlOverride: e.authorizeUrlOverride };
   }
 
   private asApiError(err: unknown): ApiError {

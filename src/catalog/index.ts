@@ -22,6 +22,17 @@ export function normalizeConsentPolicy(v: string | undefined): string {
   return s === 'skip' ? 'skip' : s === 'required' ? 'required' : '';
 }
 
+/**
+ * The catalog's token authentication method (yourphr#1050), from the admin's (OIDC-named) field:
+ * 'private_key_jwt' is stored; 'client_secret_basic', 'none' and '' all mean the original secret
+ * rule and store ''. Anything else is null — the manager refuses it rather than guess.
+ */
+export function normalizeTokenAuthMethod(v: string | undefined): string | null {
+  const s = (v ?? '').trim().toLowerCase();
+  if (s === 'private_key_jwt') return 'private_key_jwt';
+  return s === '' || s === 'client_secret_basic' || s === 'none' ? '' : null;
+}
+
 export function normalizePreConnectProfile(v: string | undefined): string {
   const s = (v ?? '').trim().toLowerCase();
   return s === 'none' || s === 'generic' || s === 'medicare' || s === 'auto' ? s : '';
@@ -77,6 +88,8 @@ export function catalogEntryShape(entry: CatalogEntry): Record<string, unknown> 
     enabled: entry.enabled,
     client_id: entry.clientId,
     has_client_secret: entry.hasClientSecret,
+    // What the token request will actually do (yourphr#1050) — never the key, which is not here.
+    token_endpoint_auth_method: entry.tokenAuthMethod === 'private_key_jwt' ? 'private_key_jwt' : entry.hasClientSecret ? 'client_secret_basic' : 'none',
     authorize_url_override: entry.authorizeUrlOverride,
     consent_policy: entry.consentPolicy || 'required',
     pre_connect_profile: entry.preConnectProfile || 'auto',

@@ -19,7 +19,7 @@
  * A tool with its own idea of where the data lives is how a migration lands in the wrong place and
  * reports success.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { FileConfigProvider } from './framework/providers/FileConfigProvider.js';
@@ -76,6 +76,7 @@ import { appLog, VALID_LEVELS } from './log/index.js';
 import { envNameFor } from './config/index.js';
 import { refreshRedactedSecrets } from './log/redact.js';
 import { createYourPhrServer, toResourceFhir } from './server.js';
+import { loadClientKey, type ClientKey } from './sources/client-key.js';
 import { SqliteFhirRepository } from './SqliteFhirRepository.js';
 import { randomBytes } from 'node:crypto';
 
@@ -321,6 +322,15 @@ const APP_MIGRATIONS: Migration[] = [
   },
   {
     id: '20261129120000',
+    description: 'provider_catalog.token_auth_method (yourphr#1050) — private_key_jwt or the client-secret rule; \'\' for every existing entry',
+    up: (db) => {
+      // Every entry that exists today keeps authenticating exactly as it did: '' is the secret rule.
+      const columns = (db.pragma('table_info(provider_catalog)') as { name: string }[]).map((c) => c.name);
+      if (columns.length > 0 && !columns.includes('token_auth_method')) addColumnWithDefault(db, 'provider_catalog', 'token_auth_method', 'TEXT', '');
+    },
+  },
+  {
+    id: '20261201120000',
     description: "auth_users.date_format — the person's Date Format display preference; '' (never chosen, shown as ISO) for every existing account",
     up: (db) => {
       const columns = (db.pragma('table_info(auth_users)') as { name: string }[]).map((c) => c.name);
@@ -421,12 +431,45 @@ async function npiLookupFor(name: string, env: Record<string, string | undefined
   throw new Error(`lookups.npi.provider: unknown provider '${name}' (nlm or null)`);
 }
 
+/**
+ * The instance's SMART client key (yourphr#1050), from instance configuration only: the PEM in
+ * YOURPHR_SMART_PRIVATE_KEY, or a file named by YOURPHR_SMART_PRIVATE_KEY_FILE (a Docker secret, a
+ * mounted Kubernetes Secret, a file on a bare-metal host — the app does not care which). Unset is
+ * normal: client-secret and public entries need no key. A key that is set but unusable is logged
+ * with its reason — never its content — and left out, so private_key_jwt entries fail clearly at
+ * connect while every other provider keeps working.
+ */
+export function smartClientKeyFrom(config: Pick<ConfigurationManager, 'getString'>, log: (line: string) => void): ClientKey | undefined {
+  const inline = config.getString('yourphr.smart.client-key.private-key');
+  const file = config.getString('yourphr.smart.client-key.private-key-file').trim();
+  if (inline === '' && file === '') return undefined;
+  if (inline !== '' && file !== '') {
+    log(`SMART client key: both ${envNameFor('yourphr.smart.client-key.private-key')} and ${envNameFor('yourphr.smart.client-key.private-key-file')} are set — set one, not both. No key loaded; private_key_jwt providers will not connect.`);
+    return undefined;
+  }
+  let pem = inline;
+  if (file !== '') {
+    try {
+      pem = readFileSync(file, 'utf8');
+    } catch (err) {
+      log(`SMART client key: cannot read ${envNameFor('yourphr.smart.client-key.private-key-file')} (${file}): ${(err as NodeJS.ErrnoException).code ?? 'unreadable'}. No key loaded; private_key_jwt providers will not connect.`);
+      return undefined;
+    }
+  }
+  try {
+    return loadClientKey(pem, { alg: config.getString('yourphr.smart.client-key.alg'), kid: config.getString('yourphr.smart.client-key.kid') });
+  } catch (err) {
+    log(`SMART client key: ${(err as Error).message}. No key loaded; private_key_jwt providers will not connect.`);
+    return undefined;
+  }
+}
+
 /** The source-client provider configuration names: 'smart' loads the SMART client; 'null' loads nothing; anything else refuses to boot. */
-async function sourceClientFor(name: string, env: Record<string, string | undefined>): Promise<BaseSourceClientProvider> {
+async function sourceClientFor(name: string, env: Record<string, string | undefined>, clientKey?: ClientKey): Promise<BaseSourceClientProvider> {
   if (name === 'null') return new NullSourceClientProvider();
   if (name === 'smart') {
     const { SmartSourceClientProvider } = await import('./app/providers/SmartSourceClientProvider.js');
-    return new SmartSourceClientProvider({ allowInternal: env['SPIKE_TEST_ALLOW_INTERNAL'] === '1' });
+    return new SmartSourceClientProvider({ allowInternal: env['SPIKE_TEST_ALLOW_INTERNAL'] === '1', clientKey });
   }
   throw new Error(`sources.client.provider: unknown provider '${name}' (smart or null)`);
 }
@@ -591,7 +634,10 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   // configuration, loaded only when configured, inert (and said so) when not.
   const events = new EventBus();
   engine.register('jobs', new JobsManager(engine, new SqliteJobsProvider(db)));
-  const sourceClient = await sourceClientFor(config.getString('yourphr.sources.client.provider'), env);
+  // The SMART client key (yourphr#1050): optional, instance configuration only; its public half is /.well-known/jwks.json.
+  const clientKey = smartClientKeyFrom(config, (line) => appLog.error(line));
+  if (clientKey) appLog.info(`SMART client key: ${clientKey.alg}, kid ${clientKey.kid} — public JWK Set served at /.well-known/jwks.json`);
+  const sourceClient = await sourceClientFor(config.getString('yourphr.sources.client.provider'), env, clientKey);
   const allowInternal = env['SPIKE_TEST_ALLOW_INTERNAL'] === '1';
   // Upload converters (yourphr#735): C-CDA through the fhir-converter sidecar. Its settings are
   // read per call, so an operator setting the address on Admin -> Configuration needs no restart.
@@ -615,7 +661,7 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   const { RelayProvider } = await import('./app/providers/RelayProvider.js');
   const { OutboundHttp } = await import('./http/index.js');
   const relay = new RelayProvider(engine, new OutboundHttp({ allowInternal }));
-  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(db), sourceClient, { allowInternal, log: (line) => appLog.warn(line), relay }));
+  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(db), sourceClient, { allowInternal, log: (line) => appLog.warn(line), relay, clientKey }));
   // The glossary (yourphr#640): plain-language explanations of coded values, cached locally.
   engine.register('glossary', new GlossaryManager(engine, await glossaryProviderFor(config.getString('yourphr.glossary.provider'), env), new SqliteGlossaryCache(db), (line) => appLog.info(line)));
   // Reference lookups for the patient's forms (yourphr#774), asked by the server, never the browser.
@@ -747,6 +793,7 @@ export async function assembleApp(dataDir: string, options: { seeds?: CatalogWri
     auth: { cookieMaxAgeSeconds: config.getInt('yourphr.auth.session.absolute-seconds'), secureCookies: config.getBool('yourphr.web.secure-cookies') },
     webDir: options.webDir,
     version: options.version,
+    jwks: catalog.publicJwks(),
   });
 
   return {

@@ -17,6 +17,7 @@
  * does not hold. That is the finding; the cost is real but bounded, and it is far smaller than
  * rewriting 76.8k lines of Angular.
  */
+import type { JwkSet } from './sources/client-key.js';
 import { accessCategoryFor, consentNow, consentStatus, writeCategoryFor } from './account/index.js';
 import { appLog, VALID_LEVELS } from './log/index.js';
 import { randomUUID } from 'node:crypto';
@@ -103,6 +104,11 @@ export interface ServerOptions {
   webDir?: string;
   /** Reported by GET /api/version — the Angular footer shows it. */
   version?: string;
+  /**
+   * The public JWK Set of the instance's SMART client key (yourphr#1050), served at
+   * /.well-known/jwks.json. Absent when no key is configured: that path then answers 404.
+   */
+  jwks?: JwkSet;
 }
 
 /**
@@ -445,6 +451,23 @@ export function createYourPhrServer(options: ServerOptions) {
       // it says the process is up and serving, nothing about who is asking.
       if (url.pathname === '/healthz' && req.method === 'GET') {
         send(res, 200, {ok: true});
+        return;
+      }
+
+      // GET /.well-known/jwks.json — the JWK Set URL an EHR fetches to verify this instance's
+      // private_key_jwt client assertions (yourphr#1050). The app serves it itself, the same on
+      // bare metal, Docker and Kubernetes, with no session: an authorization server cannot sign in.
+      // Public keys only. A login proxy in front of the app must let this ONE path through
+      // (docs/deployment/smart-client-key.md); nothing else under /.well-known is served here.
+      if (url.pathname === '/.well-known/jwks.json' && req.method === 'GET') {
+        if (!options.jwks) {
+          send(res, 404, {error: 'no SMART client key is configured on this instance'});
+          return;
+        }
+        const encoded = JSON.stringify(options.jwks);
+        // SMART asks for a Cache-Control header; an hour keeps a key rotation visible the same day.
+        res.writeHead(200, {'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(encoded), 'Cache-Control': 'public, max-age=3600'});
+        res.end(encoded);
         return;
       }
 

@@ -62,4 +62,18 @@ describe('ProviderCatalogAdminComponent', () => {
     expect(component.errorMsg).toContain('required');
     httpMock.expectNone((r) => r.method === 'POST');
   });
+
+  // #1050: an entry that authenticates with the instance's key shows the JWK Set URL to give the EHR
+  // and no secret field — the private key is server configuration and never appears on this page.
+  it('a JWKS (private_key_jwt) entry shows the JWK Set URL instead of a secret field', () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne((r) => r.url.endsWith('/secure/provider-catalog')).flush({ success: true, data: [] });
+    component.editEntry({ id: '1', display: 'Epic Org', api_endpoint_base_url: 'https://fhir.example.org/r4', scopes: 's', client_id: 'cid', token_endpoint_auth_method: 'private_key_jwt', enabled: true });
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(component.usesJwks).toBeTrue();
+    expect(component.form.token_endpoint_auth_method).toBe('private_key_jwt');
+    expect(fixture.nativeElement.textContent).toContain('/.well-known/jwks.json');
+    expect(fixture.nativeElement.querySelector('#pc-client-secret')).toBeNull();
+  });
 });

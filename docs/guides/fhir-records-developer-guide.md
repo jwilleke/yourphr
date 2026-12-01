@@ -1,7 +1,7 @@
 ---
 name: FHIR records developer guide
 description: How records arrive, how they are stored, and how they become what a patient reads — the no-guessing rules, FHIR coding as the source gave it, and medications in particular
-dateModified: 2026-11-23
+dateModified: 2026-11-30
 category: guides
 relatedModules: [RecordsManager, SourcesManager, SqliteFhirRepository, medication, conditions, classify, provenance, ips, patient-entry, upload]
 ---
@@ -34,6 +34,10 @@ All writes go through `RecordsManager` (directly, or through the writer `Records
 | A record the patient types (a home vital, an allergy, a medication) | `src/patient-entry/`, `RecordsManager.savePatientRecord` | `POST /api/secure/resource/patient-entry` |
 | A connected device's daily and spot Observations | `HealthManager`, `RecordsManager.saveDeviceRecord` | `POST /api/secure/health/samples`; see [devices-developer-guide.md](devices-developer-guide.md) |
 | A Go v1/v2 instance | `src/migrate/` | `yourphr migrate` |
+
+A SMART connection's token requests (the code exchange and every refresh) authenticate the way its catalog entry says: a public client, a client secret, or `private_key_jwt` with the instance key ([#1050](https://github.com/jwilleke/yourphr/issues/1050)). See [smart-connections-developer-guide.md](smart-connections-developer-guide.md).
+
+When a server refuses a plain patient search because it wants more parameters (a `400` with an issue code `required`, or a `403` whose text names a required parameter combination), `src/sources/query-plan.ts` asks once more (`searchesAfterRefusal`): once per US Core category for `Observation` and `Condition` ([#754](https://github.com/jwilleke/yourphr/issues/754)), or, for `MedicationRequest`, one search naming every R4 `intent` code as a comma-separated list (`INTENT_CODES` in `src/sources/us-core-search.ts`, [#1045](https://github.com/jwilleke/yourphr/pull/1045)), which matches the same records as a plain patient search. Any other `403`, such as an ungranted scope, is not retried.
 
 Sync budgets: `yourphr.sync.max-pages` per resource type, `yourphr.sync.max-pages-per-sync` per source, `yourphr.sync.interval-seconds` for the worker.
 
