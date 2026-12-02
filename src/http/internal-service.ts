@@ -6,9 +6,9 @@
  * Why this exists beside the guarded client rather than as an option on it. The guard refuses
  * internal addresses, and the converter MUST be internal: it receives raw C-CDA documents, which
  * are a patient's whole record in the clear (deploy/yourphr-cda-converter.example.yaml: "It must
- * have NO Ingress"). The guarded client's only way past that is `allowInternal`, which is
- * test-only and switches the SSRF guard off for EVERY destination. Using it here would trade a
- * PHI-egress rule for an SSRF hole.
+ * have NO Ingress"). The guarded client's only way to reach an internal address is a private range an
+ * operator opened for every request, which says nothing about THIS destination. Using it here would
+ * trade a PHI-egress rule for a wider SSRF guard.
  *
  * So the widening is made as narrow as the need:
  *

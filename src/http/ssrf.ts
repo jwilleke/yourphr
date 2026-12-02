@@ -267,7 +267,7 @@ export function isAddressAllowed(address: string, policy: EgressPolicy): boolean
  */
 export function validateUrl(
   raw: string,
-  policy: EgressPolicy | true = DEFAULT_EGRESS_POLICY
+  policy: EgressPolicy = DEFAULT_EGRESS_POLICY
 ): { ok: true; url: URL } | { ok: false; reason: string } {
   let url: URL;
   try {
@@ -279,10 +279,6 @@ export function validateUrl(
   // and happens to be safe only because fetch rejects unknown schemes.
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return { ok: false, reason: `unsupported scheme ${url.protocol}` };
-  }
-  // `true` is the retired allowInternal switch (yourphr#898 deletes it): scheme-checked, nothing else.
-  if (policy === true) {
-    return { ok: true, url };
   }
   const host = normalizeHost(url.hostname);
   if (isBlockedHostname(host)) {

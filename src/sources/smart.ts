@@ -31,8 +31,6 @@ export interface SmartConfig {
   clientKey?: ClientKey;
   redirectUri: string;
   scopes: string[];
-  /** Tests only — drives loopback servers. Disables the SSRF guard. Retired by yourphr#898. */
-  allowInternal?: boolean;
   /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
   policy?: EgressPolicy;
   /** How a request is carried; a test passes one that reaches its fake servers (yourphr#899). Never set outside tests. */
@@ -79,14 +77,13 @@ export function validateDiscoveredEndpoint(
   name: string,
   raw: string,
   baseIsHttps: boolean,
-  allowInternal = false,
   policy?: EgressPolicy
 ): URL {
-  const checked = validateUrl(raw, allowInternal || policy);
+  const checked = validateUrl(raw, policy);
   if (!checked.ok) {
     throw new Error(`smart-configuration ${name} rejected: ${checked.reason}`);
   }
-  if (baseIsHttps && checked.url.protocol !== 'https:' && !allowInternal) {
+  if (baseIsHttps && checked.url.protocol !== 'https:') {
     throw new Error(
       `smart-configuration ${name} is ${checked.url.protocol}// while the FHIR base is https — refusing to downgrade`
     );
@@ -125,13 +122,13 @@ export class SmartClient {
 
   constructor(config: SmartConfig) {
     this.config = config;
-    this.http = new OutboundHttp({ allowInternal: config.allowInternal, policy: config.policy, transport: config.transport });
+    this.http = new OutboundHttp({ policy: config.policy, transport: config.transport });
   }
 
   /** GET {base}/.well-known/smart-configuration */
   async discover(): Promise<Endpoints> {
     const base = this.config.fhirBaseUrl.replace(/\/+$/, '');
-    const checkedBase = validateUrl(base, this.config.allowInternal || this.config.policy);
+    const checkedBase = validateUrl(base, this.config.policy);
     if (!checkedBase.ok) {
       throw new Error(`FHIR base URL rejected: ${checkedBase.reason}`);
     }
@@ -155,10 +152,9 @@ export class SmartClient {
     }
 
     const baseIsHttps = checkedBase.url.protocol === 'https:';
-    const allowInternal = this.config.allowInternal ?? false;
     return {
-      authorization: validateDiscoveredEndpoint('authorization_endpoint', authorization, baseIsHttps, allowInternal, this.config.policy).href,
-      token: validateDiscoveredEndpoint('token_endpoint', token, baseIsHttps, allowInternal, this.config.policy).href,
+      authorization: validateDiscoveredEndpoint('authorization_endpoint', authorization, baseIsHttps, this.config.policy).href,
+      token: validateDiscoveredEndpoint('token_endpoint', token, baseIsHttps, this.config.policy).href,
     };
   }
 

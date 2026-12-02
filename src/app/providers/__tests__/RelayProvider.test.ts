@@ -23,7 +23,7 @@ async function boot(custom: Record<string, string> = {}, env: Record<string, str
   const engine = new Engine();
   engine.register('configuration', new ConfigurationManager(engine, new FakeConfigProvider(custom), { env })).register('policy', new PolicyManager(engine));
   await engine.initialize();
-  // The SSRF guard is ON (no allowInternal). The fake relay is a loopback server, so every spec that
+  // The SSRF guard is ON (it has no off switch). The fake relay is a loopback server, so every spec that
   // reaches it proves an operator-set relay on a private address is polled (yourphr#749).
   return new RelayProvider(engine, http, { sleep: async () => undefined });
 }

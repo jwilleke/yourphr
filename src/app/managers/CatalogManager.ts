@@ -64,8 +64,6 @@ export interface CatalogImportReport {
 }
 
 export interface CatalogOptions {
-  /** Tests only — lets loopback fakes into the catalog (the SSRF guard stays on for everything else). */
-  allowInternal?: boolean;
   /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
   policy?: EgressPolicy;
   log?: (line: string) => void;
@@ -114,10 +112,10 @@ export class CatalogManager extends BaseManager {
   // --- the rules -------------------------------------------------------------------------------
 
   /** The SSRF rules at write time; https for production. Throws the reason. */
-  private checkUrls(fields: Pick<CatalogFields, 'fhirBaseUrl' | 'authorizeUrlOverride' | 'environment'>, allowInternal = this.options.allowInternal ?? false): void {
+  private checkUrls(fields: Pick<CatalogFields, 'fhirBaseUrl' | 'authorizeUrlOverride' | 'environment'>): void {
     for (const [field, value] of [['fhirBaseUrl', fields.fhirBaseUrl], ['authorizeUrlOverride', fields.authorizeUrlOverride]] as const) {
       if (value === '' && field === 'authorizeUrlOverride') continue;
-      const checked = validateUrl(value, allowInternal || this.options.policy);
+      const checked = validateUrl(value, this.options.policy);
       if (!checked.ok) throw new ApiError(400, `${field} rejected: ${checked.reason}`);
       if (fields.environment === 'production' && checked.url.protocol !== 'https:') throw new ApiError(400, `${field} must be https for a production provider`);
     }
@@ -198,10 +196,10 @@ export class CatalogManager extends BaseManager {
   }
 
   /** An entry as a write — the harnesses' and seeds' door; the body mapping is `create`'s. */
-  async createEntry(ctx: ApiContext, write: CatalogWrite, options: { allowInternal?: boolean } = {}): Promise<CatalogEntry> {
+  async createEntry(ctx: ApiContext, write: CatalogWrite): Promise<CatalogEntry> {
     this.manage(ctx);
     const fields = this.merge(write);
-    this.checkUrls(fields, options.allowInternal ?? this.options.allowInternal ?? false);
+    this.checkUrls(fields);
     return this.provider.create(fields);
   }
 
@@ -506,7 +504,7 @@ export class CatalogManager extends BaseManager {
   }
 
   /** One-way by display name, for the migration principal only; an operator's existing entry is never touched. */
-  async importLegacy(ctx: ApiContext, entries: CatalogWrite[], options: { allowInternal?: boolean } = {}): Promise<CatalogImportReport> {
+  async importLegacy(ctx: ApiContext, entries: CatalogWrite[]): Promise<CatalogImportReport> {
     if (ctx.system === '') throw new ApiError(403, 'legacy import is the migration tool\'s alone');
     const report: CatalogImportReport = { imported: [], skippedExisting: [], rejected: [] };
     const existing = new Set((await this.provider.list()).map((e) => e.display));
@@ -520,7 +518,7 @@ export class CatalogManager extends BaseManager {
         continue;
       }
       try {
-        await this.createEntry(ctx, e, options);
+        await this.createEntry(ctx, e);
         existing.add(e.display);
         report.imported.push(e.display);
       } catch (err) {

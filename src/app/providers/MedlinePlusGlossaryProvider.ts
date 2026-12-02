@@ -38,7 +38,7 @@ export class MedlinePlusGlossaryProvider extends BaseGlossaryProvider {
   readonly available = true;
   readonly unavailableReason = '';
 
-  constructor(private readonly options: { allowInternal?: boolean; policy?: EgressPolicy; transport?: Transport; timeoutMs?: number } = {}) {
+  constructor(private readonly options: { policy?: EgressPolicy; transport?: Transport; timeoutMs?: number } = {}) {
     super();
   }
 
@@ -52,7 +52,6 @@ export class MedlinePlusGlossaryProvider extends BaseGlossaryProvider {
 
     const response = await guardedFetch(`${ENDPOINT}?${params.toString()}`, {
       timeoutMs: this.options.timeoutMs ?? 10_000,
-      allowInternal: this.options.allowInternal ?? false,
       policy: this.options.policy,
       ...(this.options.transport ? { transport: this.options.transport } : {}),
       // The answer is a few kilobytes; a large body here means something is wrong, not verbose.

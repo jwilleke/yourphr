@@ -21,7 +21,7 @@ export class NlmNpiLookupProvider extends BaseNpiLookupProvider {
   readonly available = true;
   readonly unavailableReason = '';
 
-  constructor(private readonly options: { allowInternal?: boolean; policy?: EgressPolicy; transport?: Transport; timeoutMs?: number; endpoint?: string } = {}) {
+  constructor(private readonly options: { policy?: EgressPolicy; transport?: Transport; timeoutMs?: number; endpoint?: string } = {}) {
     super();
   }
 
@@ -29,7 +29,6 @@ export class NlmNpiLookupProvider extends BaseNpiLookupProvider {
     const params = new URLSearchParams({ terms, df: FIELDS, maxList: String(limit) });
     const response = await guardedFetch(`${this.options.endpoint ?? ENDPOINT}?${params.toString()}`, {
       timeoutMs: this.options.timeoutMs ?? 10_000,
-      allowInternal: this.options.allowInternal ?? false,
       policy: this.options.policy,
       ...(this.options.transport ? { transport: this.options.transport } : {}),
       maxBytes: 512 * 1024,
