@@ -71,6 +71,11 @@ export interface CatalogOptions {
   relay?: RelayProvider;
   /** The instance's SMART client key (yourphr#1050), from instance configuration. Only its public half is ever read here. */
   clientKey?: ClientKey;
+  /**
+   * The optional second key, for sandbox (non-production) entries (yourphr#1050). Epic requires a
+   * different JWK Set URL for non-production and production, and advises a different key behind each.
+   */
+  nonProdClientKey?: ClientKey;
 }
 
 const MANAGE = 'admin role required to manage the provider catalog';
@@ -252,15 +257,16 @@ export class CatalogManager extends BaseManager {
 
   /**
    * Everything a refresh needs to authenticate as its code exchange did (yourphr#872, #1050): the
-   * matching entry's secret and its token auth method. ('', '') for a public client or no match.
+   * matching entry's secret, its token auth method and its environment (which decides the key a
+   * private_key_jwt entry signs with). Empty for a public client or no match.
    */
-  async refreshAuthFor(ctx: ApiContext, source: { fhirBaseUrl: string; clientId: string }): Promise<{ clientSecret: string; tokenAuthMethod: string }> {
+  async refreshAuthFor(ctx: ApiContext, source: { fhirBaseUrl: string; clientId: string }): Promise<{ clientSecret: string; tokenAuthMethod: string; environment: string }> {
     ctx.requireAuthenticated();
-    if (source.clientId === '') return { clientSecret: '', tokenAuthMethod: '' };
+    if (source.clientId === '') return { clientSecret: '', tokenAuthMethod: '', environment: '' };
     const base = (u: string): string => u.trim().replace(/\/+$/, '').toLowerCase();
     const entry = (await this.provider.list()).find((e) => e.clientId === source.clientId && base(e.fhirBaseUrl) === base(source.fhirBaseUrl));
-    if (!entry) return { clientSecret: '', tokenAuthMethod: '' };
-    return { clientSecret: await this.provider.clientSecretFor(entry.id), tokenAuthMethod: entry.tokenAuthMethod ?? '' };
+    if (!entry) return { clientSecret: '', tokenAuthMethod: '', environment: '' };
+    return { clientSecret: await this.provider.clientSecretFor(entry.id), tokenAuthMethod: entry.tokenAuthMethod ?? '', environment: entry.environment };
   }
 
   /**
@@ -270,6 +276,15 @@ export class CatalogManager extends BaseManager {
    */
   publicJwks(): JwkSet | undefined {
     return this.options.clientKey ? publicJwks(this.options.clientKey) : undefined;
+  }
+
+  /**
+   * The public JWK Set for /.well-known/jwks-nonprod.json: the NON-PRODUCTION key's public half,
+   * or undefined when none is configured. Never the production key's: Epic wants the two URLs to
+   * publish different keys.
+   */
+  publicJwksNonProd(): JwkSet | undefined {
+    return this.options.nonProdClientKey ? publicJwks(this.options.nonProdClientKey) : undefined;
   }
 
   // --- a member's side -------------------------------------------------------------------------
@@ -376,7 +391,7 @@ export class CatalogManager extends BaseManager {
   }
 
   private async smartApp(e: CatalogEntry) {
-    return { fhirBaseUrl: e.fhirBaseUrl, clientId: e.clientId, clientSecret: await this.provider.clientSecretFor(e.id), tokenAuthMethod: e.tokenAuthMethod ?? '', scopes: e.scopes.split(/\s+/).filter(Boolean), authorizeUrlOverride: e.authorizeUrlOverride };
+    return { fhirBaseUrl: e.fhirBaseUrl, clientId: e.clientId, clientSecret: await this.provider.clientSecretFor(e.id), tokenAuthMethod: e.tokenAuthMethod ?? '', environment: e.environment, scopes: e.scopes.split(/\s+/).filter(Boolean), authorizeUrlOverride: e.authorizeUrlOverride };
   }
 
   private asApiError(err: unknown): ApiError {

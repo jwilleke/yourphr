@@ -80,7 +80,7 @@ import { appLog, VALID_LEVELS } from './log/index.js';
 import { envNameFor } from './config/index.js';
 import { refreshRedactedSecrets } from './log/redact.js';
 import { createYourPhrServer, toResourceFhir } from './server.js';
-import { loadClientKey, type ClientKey } from './sources/client-key.js';
+import { JWKS_NONPROD_PATH, JWKS_PATH, loadClientKey, samePublicKey, type ClientKey } from './sources/client-key.js';
 import { SqliteFhirRepository } from './SqliteFhirRepository.js';
 import { randomBytes } from 'node:crypto';
 
@@ -443,12 +443,19 @@ async function npiLookupFor(name: string, env: Record<string, string | undefined
  * with its reason — never its content — and left out, so private_key_jwt entries fail clearly at
  * connect while every other provider keeps working.
  */
-export function smartClientKeyFrom(config: Pick<ConfigurationManager, 'getString'>, log: (line: string) => void): ClientKey | undefined {
-  const inline = config.getString('yourphr.smart.client-key.private-key');
-  const file = config.getString('yourphr.smart.client-key.private-key-file').trim();
+export function smartClientKeyFrom(config: Pick<ConfigurationManager, 'getString'>, log: (line: string) => void, slot: 'production' | 'nonprod' = 'production'): ClientKey | undefined {
+  // The second slot (yourphr#1050) is the non-production key: its own variables, same rules.
+  const prefix = slot === 'nonprod' ? 'yourphr.smart.client-key.nonprod' : 'yourphr.smart.client-key';
+  const what = slot === 'nonprod' ? 'SMART non-production client key' : 'SMART client key';
+  // The variable names an operator actually sets (envNameFor would derive YOURPHR_SMART_CLIENT_KEY_…, which is not one).
+  const names = slot === 'nonprod'
+    ? { inline: 'YOURPHR_SMART_NONPROD_PRIVATE_KEY', file: 'YOURPHR_SMART_NONPROD_PRIVATE_KEY_FILE' }
+    : { inline: 'YOURPHR_SMART_PRIVATE_KEY', file: 'YOURPHR_SMART_PRIVATE_KEY_FILE' };
+  const inline = config.getString(`${prefix}.private-key`);
+  const file = config.getString(`${prefix}.private-key-file`).trim();
   if (inline === '' && file === '') return undefined;
   if (inline !== '' && file !== '') {
-    log(`SMART client key: both ${envNameFor('yourphr.smart.client-key.private-key')} and ${envNameFor('yourphr.smart.client-key.private-key-file')} are set — set one, not both. No key loaded; private_key_jwt providers will not connect.`);
+    log(`${what}: both ${names.inline} and ${names.file} are set — set one, not both. No key loaded; private_key_jwt providers will not connect.`);
     return undefined;
   }
   let pem = inline;
@@ -456,24 +463,43 @@ export function smartClientKeyFrom(config: Pick<ConfigurationManager, 'getString
     try {
       pem = readFileSync(file, 'utf8');
     } catch (err) {
-      log(`SMART client key: cannot read ${envNameFor('yourphr.smart.client-key.private-key-file')} (${file}): ${(err as NodeJS.ErrnoException).code ?? 'unreadable'}. No key loaded; private_key_jwt providers will not connect.`);
+      log(`${what}: cannot read ${names.file} (${file}): ${(err as NodeJS.ErrnoException).code ?? 'unreadable'}. No key loaded; private_key_jwt providers will not connect.`);
       return undefined;
     }
   }
   try {
-    return loadClientKey(pem, { alg: config.getString('yourphr.smart.client-key.alg'), kid: config.getString('yourphr.smart.client-key.kid') });
+    return loadClientKey(pem, { alg: config.getString(`${prefix}.alg`), kid: config.getString(`${prefix}.kid`) });
   } catch (err) {
-    log(`SMART client key: ${(err as Error).message}. No key loaded; private_key_jwt providers will not connect.`);
+    log(`${what}: ${(err as Error).message}. No key loaded; private_key_jwt providers will not connect.`);
     return undefined;
   }
 }
 
 /** The source-client provider configuration names: 'smart' loads the SMART client; 'null' loads nothing; anything else refuses to boot. */
-async function sourceClientFor(name: string, env: Record<string, string | undefined>, policy: EgressPolicy, transport?: Transport, clientKey?: ClientKey): Promise<BaseSourceClientProvider> {
+/**
+ * Both SMART client keys (yourphr#1050): the production key and the optional non-production one. Epic
+ * wants a different JWK Set URL for each and different keys behind them, so a non-production key
+ * that is the SAME key as the production one is refused (logged, not published); sandbox entries
+ * then sign with the production key, as they do when no second key is set.
+ */
+export function smartClientKeysFrom(config: Pick<ConfigurationManager, 'getString'>, error: (line: string) => void, info: (line: string) => void): { clientKey?: ClientKey; nonProdClientKey?: ClientKey } {
+  const clientKey = smartClientKeyFrom(config, error);
+  if (clientKey) info(`SMART client key: ${clientKey.alg}, kid ${clientKey.kid} — public JWK Set served at ${JWKS_PATH}`);
+  let nonProdClientKey = smartClientKeyFrom(config, error, 'nonprod');
+  if (nonProdClientKey && clientKey && samePublicKey(nonProdClientKey, clientKey)) {
+    error('SMART non-production client key: it is the same key as the production one. Epic wants separate keys, so it is not used and not published; generate a second key. Non-production entries sign with the production key meanwhile.');
+    nonProdClientKey = undefined;
+  }
+  if (nonProdClientKey) info(`SMART non-production client key: ${nonProdClientKey.alg}, kid ${nonProdClientKey.kid} — public JWK Set served at ${JWKS_NONPROD_PATH}`);
+  else if (clientKey) info('SMART client key: no separate non-production key; sandbox private_key_jwt entries sign with the production key. Epic wants a separate non-production key and URL: see docs/deployment/smart-client-key.md');
+  return { clientKey, nonProdClientKey };
+}
+
+async function sourceClientFor(name: string, env: Record<string, string | undefined>, policy: EgressPolicy, transport?: Transport, clientKey?: ClientKey, nonProdClientKey?: ClientKey): Promise<BaseSourceClientProvider> {
   if (name === 'null') return new NullSourceClientProvider();
   if (name === 'smart') {
     const { SmartSourceClientProvider } = await import('./app/providers/SmartSourceClientProvider.js');
-    return new SmartSourceClientProvider({ policy, transport, clientKey });
+    return new SmartSourceClientProvider({ policy, transport, clientKey, nonProdClientKey });
   }
   throw new Error(`sources.client.provider: unknown provider '${name}' (smart or null)`);
 }
@@ -645,8 +671,7 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   const events = new EventBus();
   engine.register('jobs', new JobsManager(engine, new SqliteJobsProvider(db)));
   // The SMART client key (yourphr#1050): optional, instance configuration only; its public half is /.well-known/jwks.json.
-  const clientKey = smartClientKeyFrom(config, (line) => appLog.error(line));
-  if (clientKey) appLog.info(`SMART client key: ${clientKey.alg}, kid ${clientKey.kid} — public JWK Set served at /.well-known/jwks.json`);
+  const { clientKey, nonProdClientKey } = smartClientKeysFrom(config, (line) => appLog.error(line), (line) => appLog.info(line));
   // The outbound guard's operator policy (yourphr#897), resolved ONCE here and handed to everything that
   // fetches. A contradiction is a log line and never stops the boot; a malformed range is said loudly,
   // because a dropped DENY fails open.
@@ -654,7 +679,7 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   for (const conflict of egress.conflicts) appLog.warn(`egress policy: ${conflict}`);
   if (egress.malformed.length > 0) appLog.error(`egress policy: ${egress.malformed.length} range(s) are not valid CIDR and were ignored: ${egress.malformed.map((r) => `'${r}'`).join(', ')} — fix ${ALLOWED_RANGES_KEY} / ${DENIED_RANGES_KEY} on Admin -> Configuration`);
   const egressPolicy = egress.policy;
-  const sourceClient = await sourceClientFor(config.getString('yourphr.sources.client.provider'), env, egressPolicy, options.transport, clientKey);
+  const sourceClient = await sourceClientFor(config.getString('yourphr.sources.client.provider'), env, egressPolicy, options.transport, clientKey, nonProdClientKey);
   // Upload converters (yourphr#735): C-CDA through the fhir-converter sidecar. Its settings are
   // read per call, so an operator setting the address on Admin -> Configuration needs no restart.
   const { CdaSidecarConverterProvider, CDA_SETTING_KEYS } = await import('./app/providers/CdaSidecarConverterProvider.js');
@@ -676,7 +701,7 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   const { RelayProvider } = await import('./app/providers/RelayProvider.js');
   const { OutboundHttp } = await import('./http/index.js');
   const relay = new RelayProvider(engine, new OutboundHttp({ policy: egressPolicy, transport: options.transport }));
-  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(db), sourceClient, { policy: egressPolicy, log: (line) => appLog.warn(line), relay, clientKey }));
+  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(db), sourceClient, { policy: egressPolicy, log: (line) => appLog.warn(line), relay, clientKey, nonProdClientKey }));
   // The glossary (yourphr#640): plain-language explanations of coded values, cached locally.
   engine.register('glossary', new GlossaryManager(engine, await glossaryProviderFor(config.getString('yourphr.glossary.provider'), env, egressPolicy, options.transport), new SqliteGlossaryCache(db), (line) => appLog.info(line)));
   // Reference lookups for the patient's forms (yourphr#774), asked by the server, never the browser.
@@ -809,6 +834,7 @@ export async function assembleApp(dataDir: string, options: { seeds?: CatalogWri
     webDir: options.webDir,
     version: options.version,
     jwks: catalog.publicJwks(),
+    jwksNonProd: catalog.publicJwksNonProd(),
   });
 
   return {

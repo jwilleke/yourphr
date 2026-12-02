@@ -32,7 +32,10 @@ export class ProviderCatalogAdminComponent implements OnInit {
 
   // The JWK Set URL to give an EHR for a private_key_jwt entry (#1050) — served by this app itself.
   // Shown as this page's origin; behind a login proxy that path must be reachable without sign-in.
-  readonly jwksUrl = `${window.location.origin}/.well-known/jwks.json`;
+  // A sandbox (non-production) entry gets the non-production URL: Epic requires a different JWK Set URL for each.
+  get jwksUrl(): string {
+    return `${window.location.origin}${this.form.environment === 'sandbox' ? '/.well-known/jwks-nonprod.json' : '/.well-known/jwks.json'}`;
+  }
 
   get usesJwks(): boolean {
     return this.form.token_endpoint_auth_method === 'private_key_jwt';

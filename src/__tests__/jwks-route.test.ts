@@ -19,8 +19,8 @@ const http = new OutboundHttp({ transport: fakeHostTransport() });
 let server: Server | undefined;
 afterEach(async () => { if (server) await new Promise<void>((r) => server!.close(() => r())); server = undefined; });
 
-async function serve(jwks?: ReturnType<typeof publicJwks>): Promise<string> {
-  server = createYourPhrServer({ engine: new Engine(), auth: {}, jwks });
+async function serve(jwks?: ReturnType<typeof publicJwks>, jwksNonProd?: ReturnType<typeof publicJwks>): Promise<string> {
+  server = createYourPhrServer({ engine: new Engine(), auth: {}, jwks, jwksNonProd });
   await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
   return fakeOrigin((server.address() as { port: number }).port);
 }
@@ -54,5 +54,34 @@ describe('/.well-known/jwks.json', () => {
     }
     const post = await http.get(`${base}/.well-known/jwks.json`, { method: 'POST', form: {} });
     expect(post.body.toString('utf8')).not.toContain(key.kid);
+  });
+});
+
+describe('/.well-known/jwks-nonprod.json (Epic wants a different URL, and key, for non-production)', () => {
+  const mk = () => loadClientKey(generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString());
+
+  it('serves the non-production key at its own URL and the production key at the unchanged one, never each other\'s', async () => {
+    const prod = mk();
+    const nonProd = mk();
+    const base = await serve(publicJwks(prod), publicJwks(nonProd));
+    const p = await http.get(`${base}/.well-known/jwks.json`);
+    const n = await http.get(`${base}/.well-known/jwks-nonprod.json`);
+    expect(p.status).toBe(200);
+    expect(n.status).toBe(200);
+    expect(n.headers['cache-control']).toBe('public, max-age=3600');
+    expect(JSON.parse(p.body.toString('utf8'))).toEqual(publicJwks(prod));
+    expect(JSON.parse(n.body.toString('utf8'))).toEqual(publicJwks(nonProd));
+    expect(p.body.toString('utf8')).not.toContain(nonProd.kid);
+    expect(n.body.toString('utf8')).not.toContain(prod.kid);
+    for (const m of ['d', 'p', 'q', 'dp', 'dq', 'qi']) expect(n.body.toString('utf8')).not.toContain(`"${m}":`);
+  });
+
+  it('is 404 without a non-production key, even when the production key is set (no silent reuse)', async () => {
+    const prod = mk();
+    const base = await serve(publicJwks(prod));
+    const n = await http.get(`${base}/.well-known/jwks-nonprod.json`);
+    expect(n.status).toBe(404);
+    expect(n.body.toString('utf8')).not.toContain(prod.kid);
+    expect(JSON.parse(n.body.toString('utf8'))).toEqual({ error: 'no SMART non-production client key is configured on this instance' });
   });
 });

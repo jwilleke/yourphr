@@ -33,6 +33,11 @@
   "yourphr.smart.client-key.private-key-file": "",
   "yourphr.smart.client-key.alg": "",
   "yourphr.smart.client-key.kid": "",
+  "_comment_smart_client_key_nonprod": "yourphr#1050 — the OPTIONAL second SMART client key, for sandbox (non-production) catalog entries that use private_key_jwt. Epic requires a different JWK Set URL for non-production and production, and advises a different key behind each. Same rules as the key above, with its own variables: YOURPHR_SMART_NONPROD_PRIVATE_KEY (the PEM) or YOURPHR_SMART_NONPROD_PRIVATE_KEY_FILE (a path) — set one, not both — and optionally YOURPHR_SMART_NONPROD_KEY_ALG and YOURPHR_SMART_NONPROD_KEY_ID. Its PUBLIC half is served without sign-in at /.well-known/jwks-nonprod.json. It must not be the same key as the production one (then it is ignored). With no second key, sandbox entries sign with the production key. Never put the private key in the catalog form, in this file, or in git. See docs/deployment/smart-client-key.md.",
+  "yourphr.smart.client-key.nonprod.private-key": "",
+  "yourphr.smart.client-key.nonprod.private-key-file": "",
+  "yourphr.smart.client-key.nonprod.alg": "",
+  "yourphr.smart.client-key.nonprod.kid": "",
   "yourphr.auth.session.sliding-seconds": 3600,
   "yourphr.auth.session.absolute-seconds": 43200,
   "yourphr.auth.throttle.max-failures": 5,
@@ -230,7 +235,11 @@
     "yourphr.smart.client-key.private-key": "YOURPHR_SMART_PRIVATE_KEY",
     "yourphr.smart.client-key.private-key-file": "YOURPHR_SMART_PRIVATE_KEY_FILE",
     "yourphr.smart.client-key.alg": "YOURPHR_SMART_KEY_ALG",
-    "yourphr.smart.client-key.kid": "YOURPHR_SMART_KEY_ID"
+    "yourphr.smart.client-key.kid": "YOURPHR_SMART_KEY_ID",
+    "yourphr.smart.client-key.nonprod.private-key": "YOURPHR_SMART_NONPROD_PRIVATE_KEY",
+    "yourphr.smart.client-key.nonprod.private-key-file": "YOURPHR_SMART_NONPROD_PRIVATE_KEY_FILE",
+    "yourphr.smart.client-key.nonprod.alg": "YOURPHR_SMART_NONPROD_KEY_ALG",
+    "yourphr.smart.client-key.nonprod.kid": "YOURPHR_SMART_NONPROD_KEY_ID"
   },
   "yourphr.config.secret-keys": [
     "yourphr.database.encryption.key",
@@ -241,6 +250,7 @@
     "yourphr.mail.provider.smtp.pass",
     "yourphr.auth.session.secret",
     "yourphr.auth.credentials.key",
-    "yourphr.smart.client-key.private-key"
+    "yourphr.smart.client-key.private-key",
+    "yourphr.smart.client-key.nonprod.private-key"
   ]
 }

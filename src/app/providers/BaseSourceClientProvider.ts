@@ -42,6 +42,8 @@ export interface SmartApp {
   clientSecret?: string;
   /** 'private_key_jwt' (yourphr#1050): authenticate with the instance's SMART client key, not the secret. '' = the secret rule. */
   tokenAuthMethod?: string;
+  /** The catalog entry's environment: a 'sandbox' entry signs with the non-production key when one is set (yourphr#1050). */
+  environment?: string;
   scopes: string[];
   /** An operator-supplied authorization endpoint, when discovery's is wrong for this provider. */
   authorizeUrlOverride?: string;
@@ -82,7 +84,7 @@ export abstract class BaseSourceClientProvider {
    * authenticate the same way the code exchange did, or the provider answers `invalid_client`.
    * `tokenAuthMethod` is the entry's too: 'private_key_jwt' signs with the instance key (yourphr#1050).
    */
-  abstract refresh(source: ConnectedSource, nowSeconds: number, clientSecret?: string, tokenAuthMethod?: string): Promise<RefreshedTokens>;
+  abstract refresh(source: ConnectedSource, nowSeconds: number, clientSecret?: string, tokenAuthMethod?: string, environment?: string): Promise<RefreshedTokens>;
   /** Every page of one resource type for the source's patient, written through the door. (Not named after the browser API on purpose: the HTTP-boundary guard reads that word as a network call.) */
   /**
    * The server's CapabilityStatement, distilled (yourphr#756) — undefined with a reason when it

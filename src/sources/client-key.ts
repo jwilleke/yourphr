@@ -90,6 +90,33 @@ export function loadClientKey(pem: string, options: { alg?: string; kid?: string
   return { alg, kid, privateKey, publicJwk: Object.freeze({ ...bare, kid, alg, use: 'sig' }) };
 }
 
+/** The path an EHR fetches the PRODUCTION key from. It never changed when the non-production key was added (yourphr#1050). */
+export const JWKS_PATH = '/.well-known/jwks.json';
+/** The path an EHR fetches the NON-PRODUCTION key from: Epic requires a different URL, and a different key, for each. */
+export const JWKS_NONPROD_PATH = '/.well-known/jwks-nonprod.json';
+
+export interface ClientKeys {
+  /** The default key: signs for production entries, and is what JWKS_PATH publishes. */
+  production?: ClientKey;
+  /** The optional second key: signs for sandbox (non-production) entries, and is what JWKS_NONPROD_PATH publishes. */
+  nonProduction?: ClientKey;
+}
+
+/**
+ * The key a catalog entry signs with. A `sandbox` entry (Epic's Non-Production) uses the
+ * non-production key when one is configured, and the production key otherwise so an instance with
+ * one key keeps working for vendors that do not care. Production entries NEVER use the
+ * non-production key.
+ */
+export function clientKeyFor(environment: string | undefined, keys: ClientKeys): ClientKey | undefined {
+  return environment === 'sandbox' ? keys.nonProduction ?? keys.production : keys.production;
+}
+
+/** Whether two keys publish the same public material (Epic asks that the two URLs never do). */
+export function samePublicKey(a: ClientKey, b: ClientKey): boolean {
+  return jwkThumbprint(a.publicJwk) === jwkThumbprint(b.publicJwk);
+}
+
 /** The JWK Set an authorization server fetches, or an operator pastes: public members only. */
 export function publicJwks(key: ClientKey): JwkSet {
   return { keys: [{ ...key.publicJwk }] };
