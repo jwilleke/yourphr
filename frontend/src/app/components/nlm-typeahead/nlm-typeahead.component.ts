@@ -151,8 +151,15 @@ export class NlmTypeaheadComponent implements ControlValueAccessor {
         this.openOnFocus = true
         break
       case NlmSearchType.PrePopulated:
-        // searchOpFn = this.nlmClinicalTableSearchService.searchVaccine
-        console.log("PREPOPUlATED", this.prePopulatedOptions)
+        this.openOnFocus = true
+        searchOpFn = (term: string) => {
+          const needle = (term || '').trim().toLowerCase()
+          const options = this.prePopulatedOptions || []
+          if (!needle) {
+            return of(options)
+          }
+          return of(options.filter((opt) => (opt.text || '').toLowerCase().includes(needle)))
+        }
         break
       default:
         console.error(`unknown search type: ${this.searchType}`)
