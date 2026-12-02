@@ -9,6 +9,7 @@ import {ToastService} from '../../services/toast.service';
 import {ActivatedRoute, Router} from '@angular/router';
 import {Location} from '@angular/common';
 import {EventBusService} from '../../services/event-bus.service';
+import {NotificationRefreshService} from '../../services/notification-refresh.service';
 import {PatientAccessBrand} from '../../models/patient-access-brands';
 import {environment} from '../../../environments/environment';
 import {BackgroundJobSyncData} from '../../models/fasten/background-job';
@@ -48,6 +49,7 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
     private router: Router,
     private location: Location,
     private eventBusService: EventBusService,
+    private notificationRefresh: NotificationRefreshService,
   ) { }
 
   // visibleSourceList applies the optional environment filter (#332). A source with no environment is
@@ -110,6 +112,7 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
     this.eventSubs.push(this.eventBusService.SourceCompleteMessages.subscribe((event) => {
       this.clearSourceStatus(event.source_id)
       this.stopJobPollIfIdle()
+      this.notificationRefresh.request() // the notice saying how it ended (#916)
     }))
 
     // If anything is mid-sync (e.g. STATUS_LOCKED after reload), poll job state until done.
@@ -275,35 +278,42 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
 
 
 
+  // "Sync now" is set-and-walk-away (#916): the server answers 202 at once and syncs in the
+  // background. The card keeps its "Syncing…" state until source_complete arrives (or the job poll
+  // sees the run end), and a notice says how it ended — so there is no result to wait for here.
   public sourceSyncHandler(source: Source){
     this.status[source.id] = "authorize"
     this.modalService.dismissAll()
 
     this.fastenApi.syncSource(source.id).subscribe(
-      (respData) => {
-        delete this.status[source.id]
-        delete this.status[source.brand_id]
-        console.log("source sync response:", respData)
-
+      () => {
+        this.ensureJobPoll() // in case the event stream never reaches this tab
         const toastNotification = new ToastNotification()
-        toastNotification.type = ToastType.Success
-        toastNotification.message = `Successfully updated source: ${source.display}, ${respData} row(s) effected`
+        toastNotification.type = ToastType.Info
+        toastNotification.message = `Syncing ${source.display}. You can leave this page; a notice will say how it went.`
         this.toastService.show(toastNotification)
       },
       (err) => {
-        delete this.status[source.id]
-        delete this.status[source.brand_id]
+        const alreadySyncing = err?.status === 409
+        // 409: a sync of this source is already running, so its "Syncing…" state is still true.
+        if (!alreadySyncing) {
+          delete this.status[source.id]
+          delete this.status[source.brand_id]
+        }
 
         const toastNotification = new ToastNotification()
-        toastNotification.type = ToastType.Error
-        toastNotification.message = `An error occurred while updating source (${source.display}): ${extractErrorFromResponse(err)}`
-        // Keep sync errors on screen (don't auto-hide) and link to the full details so the message can
-        // actually be read/copied — Epic $everything failures were vanishing before they could be seen.
-        toastNotification.autohide = false
-        toastNotification.link = {text: "View Details", url: `/background-jobs`}
+        toastNotification.type = alreadySyncing ? ToastType.Info : ToastType.Error
+        toastNotification.message = alreadySyncing
+          ? `${source.display} is already syncing. A notice will say how it went.`
+          : `An error occurred while updating source (${source.display}): ${extractErrorFromResponse(err)}`
+        if (!alreadySyncing) {
+          // Keep errors on screen (don't auto-hide) and link to the full details so the message can
+          // actually be read/copied — Epic $everything failures were vanishing before they could be seen.
+          toastNotification.autohide = false
+          toastNotification.link = {text: "View Details", url: `/background-jobs`}
+        }
         this.toastService.show(toastNotification)
-        console.error("source sync failed", err)
-
+        if (!alreadySyncing) { console.error("source sync failed", err) }
       }
     )
   }

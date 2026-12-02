@@ -234,7 +234,7 @@ Note: `authorizeSource` (BYO) maps response without `redirect_uri`; catalog path
 5. Collect Binary attachment URLs from `DocumentReference` / `DiagnosticReport` → best-effort second pass `fetchBinaries`.
 6. Persist refreshed tokens on the credential when present.
 
-Manual re-sync: `POST /secure/source/:sourceId/sync` → same job path.
+Manual re-sync: `POST /secure/source/:sourceId/sync` → same job path, but set-and-walk-away ([#916](https://github.com/jwilleke/yourphr/issues/916)): it answers `202 {data: {syncing: true}, source}` at once (the source carries a `STATUS_LOCKED` latest job while it runs), `409` when that source is already syncing, and `404` for a source that is not the caller's. The sync runs as a `BackgroundJobManager` job (`sources.sync.source-<n>`); the event stream still frames it with `source_sync` / `source_complete`, and the person gets a notice ("Sync of … finished" or "… failed" with the reason). The scheduled pass skips a source that is syncing. On the Sources page the card shows "Syncing…" until `source_complete` (or the job poll sees the run end), and the notification banner looks again shortly after, so the notice shows without a navigation.
 
 ---
 

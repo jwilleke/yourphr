@@ -5,6 +5,13 @@ import {filter} from 'rxjs/operators';
 import {FastenApiService} from '../../services/fasten-api.service';
 import {AppNotification, notificationLinkLabel} from '../../models/fasten/app-notification';
 import {AuthService} from '../../services/auth.service';
+import {NotificationRefreshService} from '../../services/notification-refresh.service';
+
+/**
+ * A sync or import ends with a notice the server posts a moment AFTER it announces the end, so the
+ * banner asks again a beat later rather than at that instant (#916).
+ */
+const AFTER_COMPLETE_MS = 750;
 
 /** How often, at most, a navigation re-asks the server. A banner a minute late is fine; a request per click is not. */
 const REFRESH_MS = 60_000;
@@ -26,19 +33,29 @@ export class NotificationBannerComponent implements OnInit, OnDestroy {
   maintenance = '';
   private lastFetch = 0;
   private sub?: Subscription;
+  private requestSub?: Subscription;
+  private requestTimer?: ReturnType<typeof setTimeout>;
   /** Whether an /admin link would open for this person; everyone else sees the notice without it (#854). */
   isAdmin = false;
 
-  constructor(private fastenApi: FastenApiService, private router: Router, private authService: AuthService) {}
+  constructor(private fastenApi: FastenApiService, private router: Router, private authService: AuthService, private refreshRequests: NotificationRefreshService) {}
 
   ngOnInit() {
     this.authService.IsAdmin().then((admin) => this.isAdmin = admin, () => this.isAdmin = false);
     this.refresh(true);
     this.sub = this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => this.refresh());
+    // "Sync now" and other walk-away work say how they ended in a notice (#916): show it when the
+    // work ends, not at the next navigation up to a minute later.
+    this.requestSub = this.refreshRequests.requests.subscribe(() => {
+      clearTimeout(this.requestTimer);
+      this.requestTimer = setTimeout(() => this.refresh(true), AFTER_COMPLETE_MS);
+    });
   }
 
   ngOnDestroy() {
     this.sub?.unsubscribe();
+    this.requestSub?.unsubscribe();
+    clearTimeout(this.requestTimer);
   }
 
   refresh(force = false) {

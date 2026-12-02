@@ -1383,14 +1383,12 @@ export function createYourPhrServer(options: ServerOptions) {
             return;
           }
           if (action === 'sync' && req.method === 'POST') {
-            let result: { source: unknown; data: unknown } | undefined;
-            try {
-              result = await src.syncNow(ctx, id);
-            } catch (err) {
-              send(res, 500, serverFailure(err, req.method ?? '', url.pathname));
-              return;
-            }
-            result === undefined ? notFound() : send(res, 200, {success: true, source: result.source, data: result.data});
+            // Set and walk away (yourphr#916): 202 at once, the sync runs in the background, and a
+            // notice says how it ended. A second sync of a source that is syncing is refused.
+            const started = await src.startSync(ctx, id);
+            if (started === undefined) notFound();
+            else if (started === 'running') send(res, 409, {success: false, error: 'this source is already syncing'});
+            else send(res, 202, {success: true, data: {syncing: true}, source: started.source});
             return;
           }
           if (action === 'disconnect' && req.method === 'POST') {

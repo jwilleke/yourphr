@@ -515,12 +515,23 @@ async function main(): Promise<void> {
   check('the event stream opens as text/event-stream with a keep_alive frame in Go\'s framing',
     stream.headers.get('content-type') === 'text/event-stream' && first === 'event:message\ndata:{"event_type":"keep_alive"}\n\n');
   const synced = await fetch(`${base}/api/secure/source/source-1/sync`, { method: 'POST', ...authed(aliceToken) });
-  const syncBody = (await synced.json()) as { success: boolean; source: Src; data: number };
+  const syncBody = (await synced.json()) as { success: boolean; source: Src & { latest_background_job?: { job_status?: string } }; data: { syncing?: boolean } };
   const frames = (await readFrame()) + (stream.body ? '' : '');
   const more = frames.includes('source_complete') ? frames : frames + (await readFrame());
-  check('a manual sync answers Go\'s {source, data} and the stream saw source_sync then source_complete',
-    synced.status === 200 && syncBody.source.id === 'source-1' && typeof syncBody.data === 'number'
+  // yourphr#916: set and walk away — 202 at once, the sync runs in the background, the stream still frames it.
+  check('a manual sync answers 202 at once (syncing, shown as a locked job) and the stream saw source_sync then source_complete',
+    synced.status === 202 && syncBody.source.id === 'source-1' && syncBody.data.syncing === true && syncBody.source.latest_background_job?.job_status === 'STATUS_LOCKED'
       && more.indexOf('"event_type":"source_sync"') !== -1 && more.indexOf('"event_type":"source_complete"') > more.indexOf('"event_type":"source_sync"'));
+  // The notice follows source_complete by a moment (the job runner posts it after the sync returns), so look a few times.
+  type Notice = { title: string; level: string; link?: string };
+  let syncNotices: Notice[] = [];
+  for (let i = 0; i < 40 && !syncNotices.some((n) => /^Sync of /.test(n.title)); i++) {
+    syncNotices = ((await (await fetch(`${base}/api/secure/notifications`, authed(aliceToken))).json()) as { data: Notice[] }).data ?? [];
+    if (!syncNotices.some((n) => /^Sync of /.test(n.title))) await new Promise((r) => setTimeout(r, 50));
+  }
+  check('and a notice tells the person how it ended', syncNotices.some((n) => /^Sync of .* finished$/.test(n.title) && n.level === 'success' && n.link === '/sources'));
+  check('another member neither sees that notice nor can sync the source', !(((await (await fetch(`${base}/api/secure/notifications`, authed(adminToken))).json()) as { data: { title: string }[] }).data ?? []).some((n) => /^Sync of /.test(n.title))
+    && (await fetch(`${base}/api/secure/source/source-1/sync`, { method: 'POST', ...authed(adminToken) })).status === 404);
   streamAbort.abort();
   const aliceJobsAfter = (await (await fetch(`${base}/api/secure/jobs`, authed(aliceToken))).json()) as { data: Job[] };
   check('the manual sync is recorded as a job like a scheduled one', aliceJobsAfter.data.length === 2);

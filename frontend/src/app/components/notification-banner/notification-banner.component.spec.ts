@@ -1,8 +1,9 @@
-import {ComponentFixture, TestBed, waitForAsync} from '@angular/core/testing';
+import {ComponentFixture, TestBed, fakeAsync, tick, waitForAsync} from '@angular/core/testing';
 import {Router, NavigationEnd} from '@angular/router';
 import {of, Subject, throwError} from 'rxjs';
 import {NotificationBannerComponent} from './notification-banner.component';
 import {AuthService} from '../../services/auth.service';
+import {NotificationRefreshService} from '../../services/notification-refresh.service';
 import {FastenApiService} from '../../services/fasten-api.service';
 import {AppNotification} from '../../models/fasten/app-notification';
 
@@ -86,4 +87,14 @@ describe('NotificationBannerComponent', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="maintenance-banner"]')?.textContent).toContain('Back at 3pm.');
   });
+
+  it('asks the server again shortly after a page says a sync or import ended, so its notice shows without a navigation (#916)', fakeAsync(() => {
+    const requests = TestBed.inject(NotificationRefreshService);
+    api.getNotifications.calls.reset();
+    requests.request();
+    requests.request(); // two ending together ask once
+    expect(api.getNotifications).not.toHaveBeenCalled();
+    tick(1000);
+    expect(api.getNotifications).toHaveBeenCalledTimes(1);
+  }));
 });

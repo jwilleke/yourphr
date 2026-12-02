@@ -19,6 +19,7 @@ import { ConfigurationManager } from '../../../framework/ConfigurationManager.js
 import { FhirHttpError } from '../../../sources/index.js';
 import { PolicyManager } from '../../../framework/managers/PolicyManager.js';
 import { FakeConfigProvider } from '../../../framework/providers/__tests__/FakeConfigProvider.js';
+import { BackgroundJobManager } from '../../../framework/managers/BackgroundJobManager.js';
 import { NotificationManager } from '../../../framework/managers/NotificationManager.js';
 import { UsersManager } from '../../../framework/managers/UsersManager.js';
 import { FakeUsersProvider } from '../../../framework/providers/__tests__/FakeUsersProvider.js';
@@ -31,6 +32,7 @@ class ScriptedClient extends BaseSourceClientProvider {
   fetches: string[] = [];
   failRefresh = false;
   failFetch = false;
+  hold?: Promise<void>;
   /** Per-type failures, as a real server gives them (yourphr#753). */
   failTypes = new Map<string, Error>();
   perType = 2;
@@ -71,6 +73,7 @@ class ScriptedClient extends BaseSourceClientProvider {
 
   async fetchPages(source: ConnectedSource, resourceType: string, accessToken: string, writer: RecordsWriter, maxPages: number): Promise<FetchReport> {
     this.fetches.push(`${source.id}:${resourceType}:${accessToken}`);
+    if (this.hold) await this.hold; // a spec holds a sync mid-flight to look at it (yourphr#916)
     this.budgets.push(maxPages);
     if (this.failFetch) throw new Error('FHIR HTTP 500');
     const refusal = this.failTypes.get(resourceType);
@@ -737,5 +740,99 @@ describe('SourcesManager — a source in the wrong kind of account (yourphr#919)
     for (const row of await provider.list()) if (row.display !== 'Old' && ((row.environment === 'sandbox') !== (row.userId === 'tess'))) await provider.remove(row.id);
     expect(await s2.noticeTestAccountMismatches()).toEqual([]);
     expect(notes.getUserNotifications('root').filter((n) => n.key === TEST_ACCOUNT_MISMATCH_NOTICE)).toHaveLength(0);
+  });
+});
+
+describe('SourcesManager — Sync now returns at once and tells the person when it is done (yourphr#916)', () => {
+  const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+  let e2: Engine;
+  let notes: NotificationManager;
+  let provider: FakeSourcesProvider;
+  let s2: SourcesManager;
+  let scripted: ScriptedClient;
+  let a2: ApiContext;
+  let seen: SourceEvent[];
+  let release: () => void;
+
+  beforeEach(async () => {
+    e2 = new Engine();
+    provider = new FakeSourcesProvider();
+    notes = new NotificationManager(e2);
+    scripted = new ScriptedClient();
+    const bus = new EventBus();
+    seen = [];
+    bus.subscribe('alice', (e) => seen.push(e));
+    s2 = new SourcesManager(e2, provider, scripted, { maxPages: 5, events: bus });
+    e2.register('configuration', new ConfigurationManager(e2, new FakeConfigProvider(), { env: {} })).register('policy', new PolicyManager(e2))
+      .register('notifications', notes).register('backgroundJobs', new BackgroundJobManager(e2))
+      .register('records', new RecordsManager(e2, new FakeRecordsProvider())).register('jobs', new JobsManager(e2, new FakeJobsProvider((id) => provider.rows.get(id)?.userId)))
+      .register('sources', s2);
+    await e2.initialize();
+    a2 = ApiContext.from({ username: 'alice', role: 'user' }, e2);
+    await s2.add(a2, newSource('alice'));
+    scripted.hold = new Promise<void>((resolve) => { release = resolve; });
+  });
+
+  it('answers while the sync is still running, shows the source as syncing, and notifies only the requester when it ends', async () => {
+    const started = await s2.startSync(a2, 'source-1', NOW);
+    expect(started).toMatchObject({ source: { id: 'source-1', latest_background_job: { job_status: 'STATUS_LOCKED' } } });
+    await settle();
+    expect(scripted.fetches.length).toBe(1); // it began
+    expect(await s2.getShaped(a2, 'source-1')).toMatchObject({ latest_background_job: { job_status: 'STATUS_LOCKED' } });
+    expect(notes.getUserNotifications('alice')).toHaveLength(0); // nothing to say yet
+    expect(seen.map((e) => e.event_type)).toEqual(['source_sync']);
+
+    release();
+    await settle();
+    expect(seen.map((e) => e.event_type)).toEqual(['source_sync', 'source_complete']);
+    expect(await s2.getShaped(a2, 'source-1')).toMatchObject({ latest_background_job: { job_status: 'STATUS_DONE' } });
+    const [note, ...rest] = notes.getUserNotifications('alice');
+    expect(rest).toHaveLength(0);
+    expect(note).toMatchObject({ level: 'success', link: '/sources', title: "Sync of alice's clinic finished" });
+    expect(note!.message).toContain('Added 4');
+    expect(notes.getUserNotifications('bob')).toHaveLength(0);
+  });
+
+  it('refuses a second sync of the same source while one runs, and allows one after it ends', async () => {
+    expect(await s2.startSync(a2, 'source-1', NOW)).not.toBe('running');
+    await settle();
+    expect(await s2.startSync(a2, 'source-1', NOW)).toBe('running');
+    release();
+    await settle();
+    scripted.hold = undefined;
+    expect(await s2.startSync(a2, 'source-1', NOW)).toMatchObject({ source: { id: 'source-1' } });
+  });
+
+  it('the worker pass leaves a source that is syncing to that run, instead of fetching it twice', async () => {
+    await s2.startSync(a2, 'source-1', NOW);
+    await settle();
+    const report = await s2.pass(NOW);
+    expect(report.synced).toBe(0);
+    expect(scripted.fetches.length).toBe(1);
+    release();
+    await settle();
+  });
+
+  it('a failed sync ends as an error notice with the reason, and the source can be synced again', async () => {
+    scripted.failFetch = true;
+    release();
+    await s2.startSync(a2, 'source-1', NOW);
+    await settle();
+    const [note] = notes.getUserNotifications('alice');
+    expect(note).toMatchObject({ level: 'error', title: "Sync of alice's clinic failed" });
+    expect(note!.message).toContain('FHIR HTTP 500');
+    expect(await s2.getShaped(a2, 'source-1')).toMatchObject({ latest_background_job: { job_status: 'STATUS_FAILED' } });
+    scripted.failFetch = false;
+    expect(await s2.startSync(a2, 'source-1', NOW)).not.toBe('running');
+    await settle();
+    expect(notes.getUserNotifications('alice')).toHaveLength(1); // the new notice replaced the failure, never stacked
+    expect(notes.getUserNotifications('alice')[0]).toMatchObject({ level: 'success' });
+  });
+
+  it('a source that is not yours, or does not exist, is simply not found', async () => {
+    const bob2 = ApiContext.from({ username: 'bob', role: 'user' }, e2);
+    expect(await s2.startSync(bob2, 'source-1', NOW)).toBeUndefined();
+    expect(await s2.startSync(a2, 'source-99', NOW)).toBeUndefined();
+    expect(scripted.fetches).toHaveLength(0);
   });
 });

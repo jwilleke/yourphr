@@ -204,6 +204,12 @@ export class SourcesManager extends BaseManager {
    * outage, not once per cycle — the same rule as `unrefreshable`, for the same reason.
    */
   private readonly capabilityWarned = new Set<number>();
+  /**
+   * Sources with a sync running right now, from any door: "Sync now", the worker's pass, the first
+   * sync after connecting (yourphr#916). A second sync of the same source is refused, not queued —
+   * two at once would fetch the same pages twice and race on the job row.
+   */
+  private readonly syncing = new Set<number>();
 
   constructor(
     engine: Engine,
@@ -263,7 +269,12 @@ export class SourcesManager extends BaseManager {
   // --- shapes ----------------------------------------------------------------------------------
 
   async shape(source: ConnectedSource): Promise<Record<string, unknown>> {
-    return sourceShape(source, await this.engine.managers.jobs.latest(source.id));
+    const shaped = sourceShape(source, await this.engine.managers.jobs.latest(source.id));
+    if (!this.syncing.has(source.id)) return shaped;
+    // A sync is running: say so in the one place the page already looks — a locked job — so a page
+    // opened or reloaded mid-sync shows "Syncing…" and does not mistake the last run for the answer (yourphr#916).
+    const latest = (shaped.latest_background_job ?? { id: '', job_type: 'SYNC', user_id: source.userId, data: { source_id: shaped.id, brand_id: '' } }) as Record<string, unknown>;
+    return { ...shaped, latest_background_job: { ...latest, job_status: 'STATUS_LOCKED' } };
   }
 
   async listShaped(ctx: ApiContext): Promise<Record<string, unknown>[]> {
@@ -719,6 +730,37 @@ export class SourcesManager extends BaseManager {
     return { source: sourceShape((await this.provider.byId(s.id)) ?? s, job), data: job.created + job.updated };
   }
 
+  /**
+   * "Sync now" the walk-away way (yourphr#916, the rule from #907): answer at once, sync in the
+   * background, and tell the person how it ended. The run is a one-off BackgroundJobManager job
+   * addressed to the requester, so the notice, the one-run-per-key rule and the status are the same
+   * ones the other long actions use — #917 (back up now) and #918 (delete account) follow this shape.
+   *
+   * `undefined` when there is no such source; `'running'` when this source is already syncing
+   * (refused, not queued); otherwise the source, shaped as syncing.
+   */
+  async startSync(ctx: ApiContext, publicId: string, now = Math.floor(Date.now() / 1000)): Promise<{ source: Record<string, unknown> } | 'running' | undefined> {
+    const s = await this.get(ctx, publicId);
+    if (!s) return undefined;
+    if (this.syncing.has(s.id)) return 'running';
+    if (!this.engine.has('backgroundJobs')) throw new Error('sources: sync in the background needs the background job manager');
+    const name = s.display || 'your source';
+    const { started } = this.engine.managers.backgroundJobs.start({
+      id: `sources.sync.${publicId}`,
+      displayName: `Sync of ${name}`,
+      audience: 'requester',
+      link: '/sources',
+      run: async () => {
+        const job = await this.syncOne(ctx, s, now); // no await before this: the source counts as syncing the moment the job starts
+        if (job.outcome !== 'success') return { success: false, error: job.error || 'the sync did not finish' };
+        const found = job.created + job.updated;
+        return { success: true, summary: found === 0 ? `Nothing new from ${name}.` : `Added ${job.created} and updated ${job.updated} record${found === 1 ? '' : 's'} from ${name}.` };
+      },
+    }, ctx);
+    if (!started) return 'running'; // another run of this source's sync holds the job id
+    return { source: await this.shape(s) };
+  }
+
   /** The initial import after connecting: in the background, as Go's is; the page follows it on the event stream. */
   syncInBackground(ctx: ApiContext, source: ConnectedSource): void {
     void this.syncOne(ctx, source).catch((err: Error) => this.log(`initial sync failed for source ${source.id}: ${err.message}`));
@@ -732,6 +774,7 @@ export class SourcesManager extends BaseManager {
     const report: PassReport = { refreshAttempted: 0, refreshed: 0, synced: 0, failed: 0 };
     for (const source of await this.provider.list()) {
       if (isDisconnected(source)) continue; // disconnected on purpose (yourphr#594): nothing to refresh, nothing to fetch with
+      if (this.syncing.has(source.id)) { this.log(`sync: source ${source.id} (${source.display}) is already syncing; this pass leaves it to that run`); continue; }
       const ctx = ApiContext.system('worker', source.userId, this.engine);
       // Expired and unrefreshable: the worker can do nothing but hammer the provider with a dead
       // token (yourphr#706). Say so once, record one failure job so the Sources page shows why the
@@ -807,6 +850,7 @@ export class SourcesManager extends BaseManager {
   private async syncOne(ctx: ApiContext, source: ConnectedSource, now = Math.floor(Date.now() / 1000), report?: PassReport): Promise<JobRecord> {
     const publicId = `source-${source.id}`;
     this.options.events?.publish(source.userId, { event_type: 'source_sync', source_id: publicId });
+    this.syncing.add(source.id);
     try {
       // --- refresh, only near expiry, accounted separately ---
       let accessToken = source.accessToken;
@@ -915,6 +959,7 @@ export class SourcesManager extends BaseManager {
       // log said nothing when an import came back empty.
       return await this.recordJob(ctx, source, now, { received, created, updated, unchanged, detail, failed: !ok });
     } finally {
+      this.syncing.delete(source.id);
       this.options.events?.publish(source.userId, { event_type: 'source_complete', source_id: publicId });
     }
   }

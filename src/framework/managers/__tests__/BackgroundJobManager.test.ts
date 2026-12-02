@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Engine } from '../../Engine.js';
 import { ApiContext } from '../../ApiContext.js';
+import { ConfigurationManager } from '../../ConfigurationManager.js';
+import { FakeConfigProvider } from '../../providers/__tests__/FakeConfigProvider.js';
+import { NotificationManager } from '../NotificationManager.js';
 import { BackgroundJobManager, type JobResult } from '../BackgroundJobManager.js';
 
 let engine: Engine;
@@ -68,5 +71,56 @@ describe('BackgroundJobManager — ngdpbase\'s job runner (yourphr#856)', () => 
   it('refuses a job id nobody registered', () => {
     expect(() => jobs.enqueue('nope', ApiContext.system('scheduler', 'scheduler', engine))).toThrow(/unknown job/);
     expect(jobs.latestRun('nope')).toBeUndefined();
+  });
+
+  it('start() runs a one-off job nobody registered, and refuses a second run with the same id (yourphr#916)', async () => {
+    const g = gate();
+    const ctx = ApiContext.from({ username: 'alice', role: 'user' }, engine);
+    const def = { id: 'one.off.1', displayName: 'One off', run: g.run };
+    const first = jobs.start(def, ctx);
+    expect(first.started).toBe(true);
+    expect(jobs.isActive('one.off.1')).toBe(true);
+    expect(jobs.getRegisteredJobIds()).not.toContain('one.off.1');
+    const second = jobs.start(def, ctx);
+    expect(second).toEqual({ runId: first.runId, started: false });
+    g.finish({ success: true });
+    await settle();
+    expect(jobs.isActive('one.off.1')).toBe(false);
+    expect(jobs.start(def, ctx).started).toBe(true); // finished, so a new run
+  });
+
+  it("audience 'requester' tells only the person who asked, keyed so the next run replaces it (yourphr#916)", async () => {
+    const e2 = new Engine();
+    const notes = new NotificationManager(e2);
+    const jobs = new BackgroundJobManager(e2);
+    e2.register('configuration', new ConfigurationManager(e2, new FakeConfigProvider(), { env: {} })).register('notifications', notes).register('backgroundJobs', jobs);
+    await e2.initialize();
+    const engine = e2;
+    const g = gate();
+    const alice = ApiContext.from({ username: 'alice', role: 'user' }, engine);
+    const def = { id: 'one.off.2', displayName: 'Sync of Clinic', audience: 'requester' as const, link: '/sources', run: g.run };
+    jobs.start(def, alice);
+    g.finish({ success: false, error: 'it broke' });
+    await settle();
+    expect(notes.getUserNotifications('alice')).toMatchObject([{ level: 'error', title: 'Sync of Clinic failed', link: '/sources' }]);
+    expect(notes.getUserNotifications('bob')).toHaveLength(0);
+    const g2 = gate();
+    jobs.start({ ...def, run: g2.run }, alice);
+    g2.finish({ success: true, summary: 'ok' });
+    await settle();
+    expect(notes.getUserNotifications('alice')).toMatchObject([{ level: 'success', title: 'Sync of Clinic finished' }]);
+  });
+
+  it('keeps the run history bounded without losing a job\'s newest run or an active one', async () => {
+    const ctx = ApiContext.from({ username: 'alice', role: 'user' }, engine);
+    for (let i = 0; i < 520; i++) jobs.start({ id: `bulk.${i}`, displayName: 'Bulk', run: async () => ({ success: true }) }, ctx);
+    await settle();
+    expect(jobs.latestRun('bulk.519')?.status).toBe('completed');
+    const g = gate();
+    const held = jobs.start({ id: 'held', displayName: 'Held', run: g.run }, ctx);
+    for (let i = 0; i < 520; i++) jobs.start({ id: `more.${i}`, displayName: 'More', run: async () => ({ success: true }) }, ctx);
+    await settle();
+    expect(jobs.getStatus(held.runId)?.status).toBe('running');
+    g.finish({ success: true });
   });
 });
