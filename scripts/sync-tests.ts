@@ -4,7 +4,7 @@
  * The failure this exists to rule out is a record list that doubles every time somebody presses
  * refresh — worse than one that fails, because it looks like it worked.
  *
- * Driven by a fake FHIR server on loopback and a temporary SQLite file: no network, no credentials,
+ * Driven by a fake FHIR server (reached by name through an injected transport) and a temporary SQLite file: no network, no credentials,
  * no patient data, so it runs in CI.
  *
  *   npm run sync
@@ -21,6 +21,10 @@ import { FhirHttpError, syncFrom, nextPageUrl } from '../src/sources/index.js';
 import { SmartSourceClientProvider } from '../src/app/providers/SmartSourceClientProvider.js';
 import type { ConnectedSource } from '../src/app/providers/BaseSourcesProvider.js';
 import { narrowTypes, readCapability } from '../src/sources/index.js';
+import { fakeOrigin, fakeHostTransport } from './lib/fake-hosts.js';
+
+/** Reaches the fake servers below by name, through the injected transport (yourphr#899) — no switch on the guard. */
+const transport = fakeHostTransport();
 
 const results: { name: string; ok: boolean; detail: string }[] = [];
 function check(name: string, ok: boolean, detail = ''): void {
@@ -43,7 +47,7 @@ function startFhirServer(pageTwoText = 'Asthma') {
   let requests = 0;
   const server = createServer((req, res: ServerResponse) => {
     requests++;
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const base = fakeOrigin((server.address() as AddressInfo).port);
     const send = (bundle: Bundle) => {
       res.writeHead(200, { 'content-type': 'application/fhir+json' });
       res.end(JSON.stringify(bundle));
@@ -74,7 +78,7 @@ function startFhirServer(pageTwoText = 'Asthma') {
 
 function listen(server: ReturnType<typeof startFhirServer>['server']): Promise<string> {
   return new Promise((done) =>
-    server.listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${(server.address() as AddressInfo).port}`))
+    server.listen(0, '127.0.0.1', () => done(fakeOrigin((server.address() as AddressInfo).port)))
   );
 }
 
@@ -125,7 +129,7 @@ async function main(): Promise<void> {
   const provider = startFhirServer();
   const base = await listen(provider.server);
 
-  const first = await syncFrom(`${base}/Everything`, { writer: writerFor(), accessToken: 'at-1', allowInternal: true });
+  const first = await syncFrom(`${base}/Everything`, { writer: writerFor(), accessToken: 'at-1', transport });
   check('follows the next link across pages', first.pages === 2, `${first.pages} pages`);
   check('receives every resource', first.received === 4, `${first.received}`);
   check('creates all four on a first run', first.created === 4 && first.updated === 0, `${first.created} created, ${first.updated} updated`);
@@ -134,7 +138,7 @@ async function main(): Promise<void> {
   check('three Conditions stored', afterFirst.total === 3, `${afterFirst.total}`);
 
   console.log('\nresync — the gate\n');
-  const second = await syncFrom(`${base}/Everything`, { writer: writerFor(), accessToken: 'at-1', allowInternal: true });
+  const second = await syncFrom(`${base}/Everything`, { writer: writerFor(), accessToken: 'at-1', transport });
   check('a resync creates nothing new', second.created === 0, `${second.created} created`);
   // yourphr#781: identical records are confirmed, not rewritten — no new version, no history copy.
   check('a resync of identical records writes nothing: all unchanged, none updated', second.unchanged === 4 && second.updated === 0, `${second.updated} updated, ${second.unchanged} unchanged`);
@@ -142,7 +146,7 @@ async function main(): Promise<void> {
   const afterSecond = await repo.search({ resourceType: 'Condition', count: 100, total: 'accurate' });
   check('the record count is unchanged after a resync', afterSecond.total === 3, `${afterSecond.total} (was ${afterFirst.total})`);
 
-  const third = await syncFrom(`${base}/Everything`, { writer: writerFor(), accessToken: 'at-1', allowInternal: true });
+  const third = await syncFrom(`${base}/Everything`, { writer: writerFor(), accessToken: 'at-1', transport });
   const afterThird = await repo.search({ resourceType: 'Condition', count: 100, total: 'accurate' });
   check('and after a third', afterThird.total === 3, `${afterThird.total}`);
   check('a third sync still creates nothing', third.created === 0);
@@ -151,7 +155,7 @@ async function main(): Promise<void> {
   provider.server.close();
   const revised = startFhirServer('Asthma, resolved');
   const revisedBase = await listen(revised.server);
-  await syncFrom(`${revisedBase}/Everything`, { writer: writerFor(), accessToken: 'at-1', allowInternal: true });
+  await syncFrom(`${revisedBase}/Everything`, { writer: writerFor(), accessToken: 'at-1', transport });
 
   const c3 = (await repo.readResource('Condition', 'c3')) as { code?: { text?: string } };
   check('the updated text replaced the old one', c3.code?.text === 'Asthma, resolved', c3.code?.text ?? 'missing');
@@ -171,7 +175,7 @@ async function main(): Promise<void> {
     );
   });
   const idlessBase = await listen(idless as never);
-  const idlessReport = await syncFrom(`${idlessBase}/Everything`, { writer: writerFor(), accessToken: 'at-1', allowInternal: true });
+  const idlessReport = await syncFrom(`${idlessBase}/Everything`, { writer: writerFor(), accessToken: 'at-1', transport });
   check('a resource with no id is skipped, not stored', idlessReport.created === 0, `${idlessReport.created} created`);
   check('and the skip is reported rather than silent', idlessReport.skipped.length === 2, `${idlessReport.skipped.length} skipped`);
   idless.close();
@@ -193,7 +197,7 @@ async function main(): Promise<void> {
   const firstRun = await syncFrom(`${aBase}/Everything`, {
     writer: writerFor('epic'),
     accessToken: 'at-a',
-    allowInternal: true,
+    transport,
   });
   check('a first source stores normally', firstRun.collisions.length === 0);
   providerA.server.close();
@@ -215,7 +219,7 @@ async function main(): Promise<void> {
   const crossSource = await syncFrom(`${collideBase}/Everything`, {
     writer: writerFor('cerner'),
     accessToken: 'at-b',
-    allowInternal: true,
+    transport,
   });
   collide.close();
 
@@ -272,8 +276,8 @@ async function main(): Promise<void> {
     json(404, outcome('not found'));
   });
   await new Promise<void>((resolve) => epic.listen(0, '127.0.0.1', resolve));
-  const epicBase = `http://127.0.0.1:${(epic.address() as AddressInfo).port}`;
-  const epicClient = new SmartSourceClientProvider({ allowInternal: true });
+  const epicBase = fakeOrigin((epic.address() as AddressInfo).port);
+  const epicClient = new SmartSourceClientProvider({ transport });
   const epicSource = { id: 9, userId: 'default', display: 'Epic sandbox', fhirBaseUrl: epicBase, tokenUrl: '', clientId: 'cid', patient: 'epic-pt+1', resourceTypes: ['Patient', 'Condition', 'Observation'], accessToken: 'tok', refreshToken: '', expiresAt: 0, lastSyncAt: 0, platformType: 'ehr', environment: 'sandbox' } as unknown as ConnectedSource;
   const epicWriter = writerFor('source-9');
 
@@ -300,14 +304,14 @@ async function main(): Promise<void> {
     noPlan instanceof FhirHttpError && noPlan.status === 404, String(noPlan));
   // yourphr#756: the statement is read over HTTP and distilled — types, their search parameters,
   // and whether Patient/$everything is advertised.
-  const { capability, reason } = await readCapability(epicBase, 'tok', { allowInternal: true, nowSeconds: 1_700_000_000 });
+  const { capability, reason } = await readCapability(epicBase, 'tok', { transport, nowSeconds: 1_700_000_000 });
   check('a CapabilityStatement is read and distilled to what a sync needs',
     !!capability && capability.fhirVersion === '4.0.1' && capability.everything === false && Object.keys(capability.types).length === 4, reason || JSON.stringify(capability?.types));
   check('it narrows a type list to what the server serves AND can search by patient',
     JSON.stringify(narrowTypes(capability!, ['Patient', 'Observation', 'Condition', 'Binary', 'MedicationStatement'])) ===
       JSON.stringify({ keep: ['Patient', 'Observation', 'Condition'], dropped: [{ type: 'Binary', reason: 'the server serves it but not by patient' }, { type: 'MedicationStatement', reason: 'the server does not serve it' }] }));
 
-  const notThere = await readCapability(`${epicBase}/nowhere`, 'tok', { allowInternal: true });
+  const notThere = await readCapability(`${epicBase}/nowhere`, 'tok', { transport });
   check('a statement that cannot be read is a reason, never a throw', notThere.capability === undefined && notThere.reason !== '', notThere.reason);
   epic.close();
 
@@ -331,7 +335,7 @@ async function main(): Promise<void> {
     json(404, { resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'not-found' }] });
   });
   await new Promise<void>((resolve) => athena.listen(0, '127.0.0.1', resolve));
-  const athenaBase = `http://127.0.0.1:${(athena.address() as AddressInfo).port}`;
+  const athenaBase = fakeOrigin((athena.address() as AddressInfo).port);
   const athenaSource = { ...epicSource, id: 10, display: 'athenahealth', fhirBaseUrl: athenaBase, patient: 'ath-1' } as unknown as ConnectedSource;
   const athenaMeds = await epicClient.fetchPages(athenaSource, 'MedicationRequest', 'tok', writerFor('source-10'), 5);
   const medAsks = athenaSeen.filter((u) => u.startsWith('/MedicationRequest?'));
@@ -363,10 +367,10 @@ async function main(): Promise<void> {
     json(404, { resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'not-found' }] });
   });
   const everythingBase = await listen(everythingServer as never);
-  const everythingCap = await readCapability(everythingBase, 'tok', { allowInternal: true });
+  const everythingCap = await readCapability(everythingBase, 'tok', { transport });
   check('a server that advertises Patient/$everything is recognised', everythingCap.capability?.everything === true, everythingCap.reason);
 
-  const everythingClient = new SmartSourceClientProvider({ allowInternal: true });
+  const everythingClient = new SmartSourceClientProvider({ transport });
   const everythingSource = { ...epicSource, id: 10, fhirBaseUrl: everythingBase, patient: 'ev-1' } as ConnectedSource;
   const everythingReport = await everythingClient.fetchEverything(everythingSource, 'tok', writerFor('source-10'), 5);
   check('the operation returns the record in one call, paged and stored like any other fetch',
@@ -383,7 +387,7 @@ async function main(): Promise<void> {
     res.end(JSON.stringify({ resourceType: 'Bundle', type: 'searchset', entry: [{ resource: condition('flaky-1', 'Retried') }] }));
   });
   const flakyBase = await listen(flaky as never);
-  const retried = await syncFrom(`${flakyBase}/Condition?patient=p1`, { writer: writerFor('flaky'), accessToken: 'at', allowInternal: true });
+  const retried = await syncFrom(`${flakyBase}/Condition?patient=p1`, { writer: writerFor('flaky'), accessToken: 'at', transport });
   check('a 502 is retried once, and the records arrive', retried.created === 1 && flakeHits === 2, `${flakeHits} requests, ${retried.created} created`);
   flaky.close();
 
@@ -395,12 +399,12 @@ async function main(): Promise<void> {
   });
   const refusingBase = await listen(refusing as never);
   let refused: unknown;
-  try { await syncFrom(`${refusingBase}/Condition?patient=p1`, { writer: writerFor('refusing'), accessToken: 'at', allowInternal: true }); } catch (err) { refused = err; }
+  try { await syncFrom(`${refusingBase}/Condition?patient=p1`, { writer: writerFor('refusing'), accessToken: 'at', transport }); } catch (err) { refused = err; }
   check('a 4xx is NOT retried — it will say the same thing again', refusalHits === 1 && refused instanceof FhirHttpError, `${refusalHits} requests`);
   refusing.close();
 
   const endless = createServer((req, res) => {
-    const base = `http://127.0.0.1:${(endless.address() as AddressInfo).port}`;
+    const base = fakeOrigin((endless.address() as AddressInfo).port);
     res.writeHead(200, { 'content-type': 'application/fhir+json' });
     res.end(JSON.stringify({
       resourceType: 'Bundle', type: 'searchset',
@@ -409,7 +413,7 @@ async function main(): Promise<void> {
     }));
   });
   const endlessBase = await listen(endless as never);
-  const capped2 = await syncFrom(`${endlessBase}/Condition?page=0`, { writer: writerFor('endless'), accessToken: 'at', maxPages: 3, allowInternal: true });
+  const capped2 = await syncFrom(`${endlessBase}/Condition?page=0`, { writer: writerFor('endless'), accessToken: 'at', maxPages: 3, transport });
   check('a provider that always returns a next link is TRUNCATED, not thrown away',
     capped2.truncated === true && capped2.pages === 3 && capped2.created === 3, `${capped2.pages} pages, ${capped2.created} created, truncated=${capped2.truncated}`);
   endless.close();

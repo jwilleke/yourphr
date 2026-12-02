@@ -10,6 +10,8 @@ import { ApiContext } from '../../../framework/ApiContext.js';
 import { LookupsManager } from '../LookupsManager.js';
 import { NullNpiLookupProvider } from '../../providers/BaseNpiLookupProvider.js';
 import { NlmNpiLookupProvider } from '../../providers/NlmNpiLookupProvider.js';
+// The NLM fake is a `.test` name reached through a transport passed in code (yourphr#899), never a switch on the guard.
+import { fakeHostTransport, fakeOrigin } from '../../../../scripts/lib/fake-hosts.js';
 
 let nlm: Server;
 let endpoint = '';
@@ -28,7 +30,7 @@ beforeAll(async () => {
     ]]]));
   });
   await new Promise<void>((done) => nlm.listen(0, '127.0.0.1', done));
-  endpoint = `http://127.0.0.1:${(nlm.address() as { port: number }).port}/api/npi_idv/v3/search`;
+  endpoint = `${fakeOrigin((nlm.address() as { port: number }).port)}/api/npi_idv/v3/search`;
 });
 afterAll(() => { nlm.close(); });
 
@@ -51,7 +53,7 @@ describe('LookupsManager — the NPI registry, asked by the server (yourphr#774)
 
   it('with a provider bound, returns clinicians in the form\'s shape', async () => {
     asked.length = 0;
-    const { lookups, ctx } = await boot(new NlmNpiLookupProvider({ allowInternal: true, endpoint }));
+    const { lookups, ctx } = await boot(new NlmNpiLookupProvider({ transport: fakeHostTransport(), endpoint }));
     const answer = await lookups.searchClinicians(ctx, 'grace syn');
     expect(answer.available).toBe(true);
     expect(answer.results).toEqual([{
@@ -64,13 +66,13 @@ describe('LookupsManager — the NPI registry, asked by the server (yourphr#774)
 
   it('never sends a single keystroke — under 2 characters asks nothing', async () => {
     asked.length = 0;
-    const { lookups, ctx } = await boot(new NlmNpiLookupProvider({ allowInternal: true, endpoint }));
+    const { lookups, ctx } = await boot(new NlmNpiLookupProvider({ transport: fakeHostTransport(), endpoint }));
     expect((await lookups.searchClinicians(ctx, 'g')).results).toEqual([]);
     expect(asked).toEqual([]);
   });
 
   it('a failed lookup is a 502 in plain words, and the log never carries what was typed', async () => {
-    const { lookups, ctx, lines } = await boot(new NlmNpiLookupProvider({ allowInternal: true, endpoint }));
+    const { lookups, ctx, lines } = await boot(new NlmNpiLookupProvider({ transport: fakeHostTransport(), endpoint }));
     await expect(lookups.searchClinicians(ctx, 'boom')).rejects.toMatchObject({ status: 502 });
     expect(lines.join('\n')).not.toContain('boom');
   });

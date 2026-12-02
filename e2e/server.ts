@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { assembleApp } from '../src/app.js';
 import { ApiContext } from '../src/framework/ApiContext.js';
 import { startFakeProvider, listenFake } from '../scripts/lib/fake-provider.js';
+import { fakeHostTransport } from '../scripts/lib/fake-hosts.js';
 import { ADMIN_PASS_FILE, E2E_DIR, E2E_NOTE_PASS, E2E_NOTE_USER, E2E_PASS, E2E_PORT, E2E_PW_PASS, E2E_PW_USER, E2E_RESET_PASS, E2E_RESET_USER, E2E_TEST_PASS, E2E_TEST_USER, E2E_USER } from './constants.js';
 
 const webDir = process.env['SPIKE_E2E_WEB_DIR'] ?? '/tmp/spike-web';
@@ -41,7 +42,6 @@ const app = await assembleApp(dir, {
   env: {
     YOURPHR_DATABASE_ENCRYPTION_KEY: 'e2e-at-rest-key',
     YOURPHR_BACKUP_ENCRYPTION_KEY: 'e2e-backup-key',
-    SPIKE_TEST_ALLOW_INTERNAL: '1',
     // Connected devices (yourphr#808): on here so journey 21 can drive the Settings screen and the device API.
     YOURPHR_DEVICES_ENABLED: 'true',
     // Signs the passkey rows (yourphr#876); a real instance generates its own into .env at start.
@@ -49,6 +49,8 @@ const app = await assembleApp(dir, {
   },
   webDir,
   version: 'e2e',
+  // The fake provider is a `.test` name reached through a transport passed in code (yourphr#899); no switch on the guard.
+  transport: fakeHostTransport(),
   seeds: [{ display: 'Fake Regional Health', environment: 'sandbox', fhirBaseUrl: fakeBase, scopes: 'patient/Condition.read patient/MedicationStatement.read', clientId: 'fake-cid', enabled: true }],
 });
 writeFileSync(ADMIN_PASS_FILE, readFileSync(app.bootstrapPasswordFile!, 'utf8'), { mode: 0o600 });

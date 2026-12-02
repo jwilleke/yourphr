@@ -2,8 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { guardedFetch, headersForRedirect } from '../guarded-fetch.js';
+import { fakeHostTransport, fakeOrigin } from '../../../scripts/lib/fake-hosts.js';
 
-// Two loopback servers on different ports are two ORIGINS — the provider and "somewhere else".
+// The servers are `.test` names reached through a transport passed in code (yourphr#899); no switch on the guard.
+const transport = fakeHostTransport();
+
+// Two fake servers on different ports are two ORIGINS — the provider and "somewhere else".
 let provider: Server;
 let elsewhere: Server;
 let providerUrl = '';
@@ -11,7 +15,7 @@ let elsewhereUrl = '';
 const seen: { where: string; headers: IncomingHttpHeaders }[] = [];
 
 function listen(server: Server): Promise<string> {
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)));
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(fakeOrigin((server.address() as AddressInfo).port))));
 }
 
 beforeAll(async () => {
@@ -47,7 +51,7 @@ const credentials = { authorization: 'Bearer patient-token', cookie: 'sid=1', 'x
 describe('guardedFetch redirects never carry the caller\'s credentials to another origin (yourphr#811)', () => {
   it('a cross-origin redirect arrives WITHOUT Authorization or Cookie, other headers intact', async () => {
     seen.length = 0;
-    const res = await guardedFetch(`${providerUrl}/cross`, { allowInternal: true, headers: credentials });
+    const res = await guardedFetch(`${providerUrl}/cross`, { transport, headers: credentials });
     expect(res.status).toBe(200);
     expect(res.chain).toEqual([`${providerUrl}/cross`, `${elsewhereUrl}/data`]);
     const atElsewhere = seen.find((s) => s.where === 'elsewhere')!.headers;
@@ -60,7 +64,7 @@ describe('guardedFetch redirects never carry the caller\'s credentials to anothe
 
   it('a same-origin redirect keeps the credentials', async () => {
     seen.length = 0;
-    await guardedFetch(`${providerUrl}/same`, { allowInternal: true, headers: credentials });
+    await guardedFetch(`${providerUrl}/same`, { transport, headers: credentials });
     expect(seen.find((s) => s.where === 'provider/final')!.headers.authorization).toBe('Bearer patient-token');
   });
 });

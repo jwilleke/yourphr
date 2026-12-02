@@ -7,6 +7,7 @@
  * which is why the provider is off unless the operator binds it.
  */
 import { guardedFetch } from '../../http/guarded-fetch.js';
+import type { Transport } from '../../http/guarded-fetch.js';
 import type { EgressPolicy } from '../../http/ssrf.js';
 import { BaseNpiLookupProvider, type NpiClinician } from './BaseNpiLookupProvider.js';
 
@@ -20,7 +21,7 @@ export class NlmNpiLookupProvider extends BaseNpiLookupProvider {
   readonly available = true;
   readonly unavailableReason = '';
 
-  constructor(private readonly options: { allowInternal?: boolean; policy?: EgressPolicy; timeoutMs?: number; endpoint?: string } = {}) {
+  constructor(private readonly options: { allowInternal?: boolean; policy?: EgressPolicy; transport?: Transport; timeoutMs?: number; endpoint?: string } = {}) {
     super();
   }
 
@@ -30,6 +31,7 @@ export class NlmNpiLookupProvider extends BaseNpiLookupProvider {
       timeoutMs: this.options.timeoutMs ?? 10_000,
       allowInternal: this.options.allowInternal ?? false,
       policy: this.options.policy,
+      ...(this.options.transport ? { transport: this.options.transport } : {}),
       maxBytes: 512 * 1024,
     });
     if (response.status !== 200) throw new Error(`npi lookup: NLM answered ${response.status}`);

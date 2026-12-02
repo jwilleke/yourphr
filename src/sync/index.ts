@@ -13,7 +13,7 @@
 import type { Resource } from '@medplum/fhirtypes';
 import type { RecordsWriter } from '../app/providers/BaseRecordsProvider.js';
 import type { OutboundHttp } from '../http/index.js';
-import type { EgressPolicy } from '../http/index.js';
+import type { EgressPolicy, Transport } from '../http/index.js';
 
 export interface SyncOptions {
   /**
@@ -32,6 +32,8 @@ export interface SyncOptions {
   allowInternal?: boolean;
   /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
   policy?: EgressPolicy;
+  /** How a request is carried; a test passes one that reaches its fake servers (yourphr#899). */
+  transport?: Transport;
   /**
    * The caller's guarded HTTP capability (yourphr#760). `src/sources` never makes its own: handing
    * one in is what keeps `scripts/check-http-boundary.sh` meaningful, and is the shape an extracted

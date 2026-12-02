@@ -86,7 +86,7 @@ export function nextPageUrl(bundle: Bundle, currentUrl: string): string | undefi
 export async function syncFrom(startUrl: string, options: SyncOptions): Promise<SyncReport> {
   const { accessToken } = options;
   const maxPages = options.maxPages ?? DEFAULT_MAX_PAGES;
-  const http = options.http ?? new OutboundHttp({ allowInternal: options.allowInternal, policy: options.policy });
+  const http = options.http ?? new OutboundHttp({ allowInternal: options.allowInternal, policy: options.policy, transport: options.transport });
   // The door the records go through (yourphr#609): a writer bound to the account and the source.
   const { writer } = options;
 
@@ -165,7 +165,7 @@ function isTransient(err: unknown): boolean {
  * does this. A server that answers a read with a Bundle anyway is accepted as one.
  */
 export async function syncResource(url: string, options: SyncOptions): Promise<SyncReport> {
-  const http = options.http ?? new OutboundHttp({ allowInternal: options.allowInternal, policy: options.policy });
+  const http = options.http ?? new OutboundHttp({ allowInternal: options.allowInternal, policy: options.policy, transport: options.transport });
   const { writer } = options;
   const response = await http.get(url, { headers: options.accessToken ? { authorization: `Bearer ${options.accessToken}` } : {} });
   if (response.status !== 200) {

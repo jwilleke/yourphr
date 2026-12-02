@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { bootSources } from './lib/boot-sources.js';
 import { SqliteFhirRepository } from '../src/SqliteFhirRepository.js';
+import { fakeOrigin } from './lib/fake-hosts.js';
 
 
 const results: { name: string; ok: boolean; detail: string }[] = [];
@@ -71,7 +72,7 @@ function listen(server: ReturnType<typeof createServer>): Promise<string> {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const address = server.address() as { port: number };
-      resolve(`http://127.0.0.1:${address.port}`);
+      resolve(fakeOrigin(address.port));
     });
   });
 }

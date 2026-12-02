@@ -180,8 +180,9 @@ describe('CatalogManager — the admin curates', () => {
     expect(report.imported).toEqual(['Sandbox']);
     expect(report.skippedExisting).toEqual(['Big Hospital']);
     expect(report.rejected.map((r) => r.display)).toEqual(['Weird', 'Loopback']);
-    const allowed = await catalog.importLegacy(migration, [{ ...SANDBOX, display: 'Loopback', fhirBaseUrl: 'http://127.0.0.1:9999/fhir' }], { allowInternal: true });
-    expect(allowed.imported).toEqual(['Loopback']);
+    // A named host on a non-standard port is fine; loopback is refused whatever else is passed (yourphr#898/#899).
+    const named = await catalog.importLegacy(migration, [{ ...SANDBOX, display: 'Lab', fhirBaseUrl: 'http://fhir.lab.test:9999/fhir' }]);
+    expect(named.imported).toEqual(['Lab']);
   });
 });
 

@@ -19,7 +19,7 @@
  * bytes, and a summary is what a stored row should hold.
  */
 import { OutboundHttp } from '../http/index.js';
-import type { EgressPolicy } from '../http/index.js';
+import type { EgressPolicy, Transport } from '../http/index.js';
 
 /** The distilled statement, as stored on a source. */
 export interface SourceCapability {
@@ -37,9 +37,9 @@ export interface SourceCapability {
 export async function readCapability(
   fhirBaseUrl: string,
   accessToken: string,
-  options: { allowInternal?: boolean; policy?: EgressPolicy; nowSeconds?: number } = {}
+  options: { allowInternal?: boolean; policy?: EgressPolicy; transport?: Transport; nowSeconds?: number } = {}
 ): Promise<{ capability?: SourceCapability; reason: string }> {
-  const http = new OutboundHttp({ allowInternal: options.allowInternal, policy: options.policy });
+  const http = new OutboundHttp({ allowInternal: options.allowInternal, policy: options.policy, transport: options.transport });
   const url = `${fhirBaseUrl.replace(/\/$/, '')}/metadata`;
   let body: string;
   try {

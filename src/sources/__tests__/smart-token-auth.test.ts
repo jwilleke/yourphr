@@ -9,6 +9,7 @@ import { createServer, type Server } from 'node:http';
 import { createPublicKey, generateKeyPairSync, verify, type JsonWebKey } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SmartClient, type Endpoints, type SmartConfig } from '../smart.js';
+import { fakeHostTransport, fakeOrigin } from '../../../scripts/lib/fake-hosts.js';
 import { CLIENT_ASSERTION_TYPE, loadClientKey, publicJwks, type ClientKey } from '../client-key.js';
 
 const newKey = (): ClientKey => loadClientKey(generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString());
@@ -24,7 +25,7 @@ function fakeTokenEndpoint(trusted: { jwks?: JsonWebKey[]; clientId: string; sec
     req.on('end', () => {
       const form = Object.fromEntries(new URLSearchParams(raw));
       seen.push({ form, authorization: req.headers.authorization });
-      const tokenUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}/token`;
+      const tokenUrl = `${fakeOrigin((server.address() as { port: number }).port)}/token`;
       const refuse = (why: string): void => { res.writeHead(401, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'invalid_client', error_description: why })); };
       if (form['client_assertion']) {
         if (form['client_assertion_type'] !== CLIENT_ASSERTION_TYPE) return refuse('wrong client_assertion_type');
@@ -55,12 +56,12 @@ let endpoints: Endpoints;
 async function start(trusted: Parameters<typeof fakeTokenEndpoint>[0]): Promise<void> {
   ({ server, seen } = fakeTokenEndpoint(trusted));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const base = fakeOrigin((server.address() as { port: number }).port);
   endpoints = { authorization: `${base}/authorize`, token: `${base}/token` };
 }
 
 const client = (over: Partial<SmartConfig>): SmartClient =>
-  new SmartClient({ fhirBaseUrl: 'http://127.0.0.1/fhir', clientId: 'cid', redirectUri: 'https://relay.example.org/callback', scopes: [], allowInternal: true, ...over });
+  new SmartClient({ fhirBaseUrl: 'http://fake.test/fhir', clientId: 'cid', redirectUri: 'https://relay.example.org/callback', scopes: [], transport: fakeHostTransport(), ...over });
 
 afterEach(async () => { await new Promise<void>((r) => server.close(() => r())); });
 
