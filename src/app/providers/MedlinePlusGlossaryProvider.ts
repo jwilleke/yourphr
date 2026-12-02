@@ -14,6 +14,7 @@
  * that is not a provider sync.
  */
 import { guardedFetch } from '../../http/guarded-fetch.js';
+import type { EgressPolicy } from '../../http/ssrf.js';
 import { BaseGlossaryProvider, type GlossaryEntry } from './BaseGlossaryProvider.js';
 
 const ENDPOINT = 'https://connect.medlineplus.gov/service';
@@ -36,7 +37,7 @@ export class MedlinePlusGlossaryProvider extends BaseGlossaryProvider {
   readonly available = true;
   readonly unavailableReason = '';
 
-  constructor(private readonly options: { allowInternal?: boolean; timeoutMs?: number } = {}) {
+  constructor(private readonly options: { allowInternal?: boolean; policy?: EgressPolicy; timeoutMs?: number } = {}) {
     super();
   }
 
@@ -51,6 +52,7 @@ export class MedlinePlusGlossaryProvider extends BaseGlossaryProvider {
     const response = await guardedFetch(`${ENDPOINT}?${params.toString()}`, {
       timeoutMs: this.options.timeoutMs ?? 10_000,
       allowInternal: this.options.allowInternal ?? false,
+      policy: this.options.policy,
       // The answer is a few kilobytes; a large body here means something is wrong, not verbose.
       maxBytes: 512 * 1024,
     });
