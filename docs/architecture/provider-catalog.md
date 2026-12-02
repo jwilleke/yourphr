@@ -120,26 +120,11 @@ At startup, `SeedSandboxProviders` upserts entries from `SandboxProviderSeeds()`
 
 All of these use `environment=sandbox`, so only a __test account__ sees them on `/sources`; a real account never does.
 
-### Production Medicare ([#432](https://github.com/jwilleke/yourphr/issues/432))
+## Production Medicare ([#432](https://github.com/jwilleke/yourphr/issues/432))
 
-__Template (no secrets):__ migration seeds a disabled production row:
+In __Admin → Provider Catalog__, select __Add provider__ if the production __Medicare__ entry is missing. Edit the existing production entry if one is already configured. Follow the [production catalog checklist](../EHR-vendors/cms-medicare/medicare-bluebutton.md#c-production-catalog-entry-no-code-change) for the FHIR base URL, scopes, and credentials.
 
-| Field | Value |
-|---|---|
-| Display | `Medicare` |
-| Environment | `production` |
-| FHIR base | `https://api.bluebutton.cms.gov/v2/fhir` |
-| Scopes | `models.BlueButtonSMARTScopes` |
-| Enabled | `false` until credentials are set |
-
-__Enable without code change:__
-
-1. __Admin UI__ — Provider Catalog → edit __Medicare__ → paste production `client_id` / `client_secret` → enable, or  
-2. __Env__ — `YOURPHR_PROD_BLUEBUTTON_CLIENT_ID` + `YOURPHR_PROD_BLUEBUTTON_CLIENT_SECRET` (startup upserts and enables)
-
-Register the instance __relay callback__ (`Admin → SMART OAuth Relay` or `GET /api/secure/source/relay-config` → `callback_url`) with the CMS production app.
-
-Patient button label is __Medicare__. Full checklist: [`docs/EHR-vendors/cms-medicare/medicare-bluebutton.md`](../EHR-vendors/cms-medicare/medicare-bluebutton.md) (Production section).
+Register the instance __relay callback__ (`Admin → SMART OAuth Relay` or `GET /api/secure/source/relay-config` → `callback_url`) with the CMS production app. The patient button label is __Medicare__.
 
 ## Patient connect UX (catalog path)
 
