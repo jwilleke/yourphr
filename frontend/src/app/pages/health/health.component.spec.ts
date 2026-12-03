@@ -454,7 +454,7 @@ describe('HealthComponent', () => {
   it('rounds chart tooltip values to one decimal place', () => {
     const label = component.chartOptions?.plugins?.tooltip?.callbacks?.label as
       ((ctx: {parsed: {y: number}, dataset: {label?: string}}) => string) | undefined;
-    expect(label?.({parsed: {y: 74.2314145734273271}, dataset: {label: 'Heart Rate'}}))
+    expect(label?.({parsed: {y: 74.23}, dataset: {label: 'Heart Rate'}}))
       .toBe('Heart Rate: 74.2 bpm');
   });
 
