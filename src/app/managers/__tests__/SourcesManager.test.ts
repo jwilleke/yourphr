@@ -477,6 +477,33 @@ describe('SourcesManager — sync now, disconnect, remove, export', () => {
     expect(seen.map((e) => e.event_type)).toEqual(['source_sync', 'source_complete']);
   });
 
+  it('startSync returns started at once, refuses a concurrent sync with busy, and finishes in the background (yourphr#916)', async () => {
+    await sources.add(alice, newSource('alice'));
+    expect(await sources.startSync(bob, 'source-1', NOW)).toBe('not_found');
+    expect(await sources.startSync(alice, 'source-99', NOW)).toBe('not_found');
+
+    const origFetch = client.fetchPages.bind(client);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    client.fetchPages = async (...args: Parameters<ScriptedClient['fetchPages']>) => { await gate; return origFetch(...args); };
+
+    expect(await sources.startSync(alice, 'source-1', NOW)).toBe('started');
+    expect(await sources.startSync(alice, 'source-1', NOW)).toBe('busy');
+
+    release();
+    for (let i = 0; i < 50 && !seen.some((e) => e.event_type === 'source_complete'); i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(seen.map((e) => e.event_type)).toEqual(['source_sync', 'source_complete']);
+    // After completion, a new sync can start again.
+    client.fetchPages = origFetch;
+    expect(await sources.startSync(alice, 'source-1', NOW + 1)).toBe('started');
+    for (let i = 0; i < 50 && seen.filter((e) => e.event_type === 'source_complete').length < 2; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(seen.filter((e) => e.event_type === 'source_complete').length).toBe(2);
+  });
+
   it('disconnect drops the tokens and keeps the records; the worker then skips it', async () => {
     await sources.add(alice, newSource('alice'));
     await sources.pass(NOW);

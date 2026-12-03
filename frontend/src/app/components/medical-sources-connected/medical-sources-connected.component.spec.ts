@@ -88,4 +88,18 @@ describe('MedicalSourcesConnectedComponent', () => {
     expect(component.status['src-2']).toBeUndefined();
   });
 
+  it('keeps syncing indicator on 202 background sync until source_complete (#916)', () => {
+    fastenApi.syncSource.and.returnValue(of({ syncing: true }));
+    const toast = TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>;
+
+    component.sourceSyncHandler({ id: 'src-3', brand_id: 'b3', display: 'Clinic' } as any);
+
+    expect(component.status['src-3']).toBe('token');
+    expect(toast.show).toHaveBeenCalled();
+    expect(toast.show.calls.mostRecent().args[0].message).toContain('in the background');
+
+    sourceComplete$.next({ event_type: 'source_complete', source_id: 'src-3' } as EventSourceComplete);
+    expect(component.status['src-3']).toBeUndefined();
+  });
+
 });

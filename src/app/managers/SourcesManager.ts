@@ -204,6 +204,8 @@ export class SourcesManager extends BaseManager {
    * outage, not once per cycle — the same rule as `unrefreshable`, for the same reason.
    */
   private readonly capabilityWarned = new Set<number>();
+  /** Sources with a sync currently in flight (yourphr#916): refuses a second concurrent sync. */
+  private readonly syncing = new Set<number>();
 
   constructor(
     engine: Engine,
@@ -719,6 +721,53 @@ export class SourcesManager extends BaseManager {
     return { source: sourceShape((await this.provider.byId(s.id)) ?? s, job), data: job.created + job.updated };
   }
 
+  /**
+   * Start a manual sync in the background and return at once — set and walk away (yourphr#916).
+   * Refuses a second sync of the same source while one is running; sends a notice when done or failed.
+   */
+  async startSync(ctx: ApiContext, publicId: string, now = Math.floor(Date.now() / 1000)): Promise<'started' | 'busy' | 'not_found'> {
+    const s = await this.get(ctx, publicId);
+    if (!s) return 'not_found';
+    if (this.syncing.has(s.id)) return 'busy';
+    this.syncing.add(s.id);
+    const name = s.display || 'a source';
+    void (async () => {
+      let level: 'success' | 'error' = 'success';
+      let title: string;
+      let message: string;
+      let link = '/sources';
+      try {
+        const job = await this.syncOne(ctx, s, now);
+        if (job.outcome === 'success') {
+          title = `${name} synced`;
+          const touched = job.created + job.updated;
+          message = touched > 0
+            ? `Synced ${name}: ${job.created} new, ${job.updated} updated.`
+            : `Synced ${name}; everything was already up to date.`;
+        } else {
+          level = 'error';
+          title = `Syncing ${name} failed`;
+          message = job.error || 'Sync failed.';
+          link = '/background-jobs';
+        }
+      } catch (err) {
+        level = 'error';
+        title = `Syncing ${name} failed`;
+        message = (err as Error).message || 'Sync failed.';
+        link = '/background-jobs';
+        this.log(`sources: background sync of source ${s.id} failed: ${(err as Error).message}`);
+      } finally {
+        this.syncing.delete(s.id);
+      }
+      if (!this.engine.has('notifications')) return;
+      await this.engine.managers.notifications.createNotification({
+        type: 'system', level, targetUsers: [ctx.username], link,
+        title, message,
+      }).catch((err: Error) => this.log(`sources: sync notice not sent: ${err.message}`));
+    })();
+    return 'started';
+  }
+
   /** The initial import after connecting: in the background, as Go's is; the page follows it on the event stream. */
   syncInBackground(ctx: ApiContext, source: ConnectedSource): void {
     void this.syncOne(ctx, source).catch((err: Error) => this.log(`initial sync failed for source ${source.id}: ${err.message}`));
@@ -805,6 +854,8 @@ export class SourcesManager extends BaseManager {
 
   /** One source, refresh-then-sync, the job recorded either way. */
   private async syncOne(ctx: ApiContext, source: ConnectedSource, now = Math.floor(Date.now() / 1000), report?: PassReport): Promise<JobRecord> {
+    const ownedLock = !this.syncing.has(source.id);
+    if (ownedLock) this.syncing.add(source.id);
     const publicId = `source-${source.id}`;
     this.options.events?.publish(source.userId, { event_type: 'source_sync', source_id: publicId });
     try {
@@ -915,6 +966,7 @@ export class SourcesManager extends BaseManager {
       // log said nothing when an import came back empty.
       return await this.recordJob(ctx, source, now, { received, created, updated, unchanged, detail, failed: !ok });
     } finally {
+      if (ownedLock) this.syncing.delete(source.id);
       this.options.events?.publish(source.userId, { event_type: 'source_complete', source_id: publicId });
     }
   }

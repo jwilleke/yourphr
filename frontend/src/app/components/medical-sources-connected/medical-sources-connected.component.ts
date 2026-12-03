@@ -276,21 +276,32 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
 
 
   public sourceSyncHandler(source: Source){
-    this.status[source.id] = "authorize"
+    this.status[source.id] = "token"
     this.modalService.dismissAll()
 
     this.fastenApi.syncSource(source.id).subscribe(
       (respData) => {
-        delete this.status[source.id]
-        delete this.status[source.brand_id]
         console.log("source sync response:", respData)
-
         const toastNotification = new ToastNotification()
         toastNotification.type = ToastType.Success
-        toastNotification.message = `Successfully updated source: ${source.display}, ${respData} row(s) effected`
+        if (respData && typeof respData === 'object' && respData.syncing) {
+          toastNotification.message = `Syncing ${source.display} in the background. You can leave this page; you'll get a notice when it's done.`
+        } else {
+          delete this.status[source.id]
+          delete this.status[source.brand_id]
+          toastNotification.message = `Successfully updated source: ${source.display}, ${respData} row(s) effected`
+        }
         this.toastService.show(toastNotification)
       },
       (err) => {
+        if (err?.status === 409) {
+          this.status[source.id] = "token"
+          const toastNotification = new ToastNotification()
+          toastNotification.type = ToastType.Info
+          toastNotification.message = `A sync is already running for ${source.display}.`
+          this.toastService.show(toastNotification)
+          return
+        }
         delete this.status[source.id]
         delete this.status[source.brand_id]
 
