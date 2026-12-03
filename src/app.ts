@@ -27,6 +27,7 @@ import { addColumnWithDefault, type Migration } from './framework/providers/sqli
 import { AgentTokensManager } from './framework/managers/AgentTokensManager.js';
 import { SqliteAgentTokensProvider } from './framework/providers/SqliteAgentTokensProvider.js';
 import { HealthManager } from './app/managers/HealthManager.js';
+import { healthKeyRefusal } from './app/health/key-required.js';
 import { SqlitePhdSamplesProvider } from './app/providers/SqlitePhdSamplesProvider.js';
 import { DatabaseManager } from './framework/managers/DatabaseManager.js';
 import { SqliteDatabaseProvider } from './framework/providers/SqliteDatabaseProvider.js';
@@ -488,7 +489,7 @@ async function sourceClientFor(name: string, env: Record<string, string | undefi
 export function healthAllowed(wanted: boolean, databaseKey: string, log: (line: string) => void): boolean {
   if (!wanted) return false;
   if (databaseKey !== '') return true;
-  log(`yourphr.health.enabled is on, but ${envNameFor('yourphr.database.encryption.key')} is not set — health stays off, because wearable readings are never stored unlocked (yourphr#991). Set the key and restart to turn it on.`);
+  log(healthKeyRefusal());
   return false;
 }
 

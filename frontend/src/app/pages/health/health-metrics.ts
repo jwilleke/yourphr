@@ -200,8 +200,13 @@ const SAMPLE_LEVEL_RANGES = new Set(['24h', '5d']);
 
 export type SeriesMode = NonNullable<HealthSeriesQuery['mode']>;
 
+/** True for the Health page / visit-summary windows that chart raw samples instead of daily buckets. */
+export function isSampleLevelRange(range?: string): boolean {
+  return !!range && SAMPLE_LEVEL_RANGES.has(range);
+}
+
 export function seriesMode(viz: VizKind, range?: string): SeriesMode {
-  const detail = !!range && SAMPLE_LEVEL_RANGES.has(range);
+  const detail = isSampleLevelRange(range);
   if (viz === 'bar-daily') return detail ? 'hour' : 'day';
   if (viz === 'sleep-stages') return 'stages';
   if (viz === 'dual-line') return 'points';

@@ -482,6 +482,15 @@ function parseComponentsSafe(raw: string): ObservationComponentValue[] {
   }
 }
 
+function attachSeriesStats(series: HealthSeries, values: number[]): void {
+  if (!values.length) return;
+  series.stats = {
+    min: Math.min(...values),
+    max: Math.max(...values),
+    avg: values.reduce((sum, value) => sum + value, 0) / values.length,
+  };
+}
+
 /** A window longer than 45 days is weeks; longer than 180 is months. Steps and sleep add. Rates average the daily means. */
 function coarsenDaily(daily: HealthDailyBucket[], how: 'sum' | 'mean', startAfter?: string, startBefore?: string): HealthDailyBucket[] {
   if (!startAfter || !startBefore || daily.length === 0) return daily;
@@ -1046,6 +1055,9 @@ export class HealthManager extends BaseManager {
       }
       if (componentSeries.size > 0) series.components = Object.fromEntries(componentSeries);
       else series.points = points;
+      const pointValues = series.points?.map((point) => point.v)
+        ?? [...(series.components ? Object.values(series.components).flat() : [])].map((point) => point.v);
+      attachSeriesStats(series, pointValues);
       return series;
     }
     const byDate = new Map<string, typeof readings>();
@@ -1067,6 +1079,16 @@ export class HealthManager extends BaseManager {
         n: list.length,
       };
     });
+    const periodLows = daily.map((bucket) => bucket.min ?? bucket.value);
+    const periodHighs = daily.map((bucket) => bucket.max ?? bucket.value);
+    const periodAvgs = daily.map((bucket) => bucket.value);
+    if (periodAvgs.length) {
+      series.stats = {
+        min: Math.min(...periodLows),
+        max: Math.max(...periodHighs),
+        avg: periodAvgs.reduce((sum, value) => sum + value, 0) / periodAvgs.length,
+      };
+    }
     series.daily = coarsenDaily(daily, mode === 'day' ? 'sum' : 'mean', startAfter, startBefore);
     series.downsampled = series.daily.length < daily.length;
     return series;

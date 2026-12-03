@@ -86,12 +86,30 @@ describe('health visit summary', () => {
 
   it('classifies heart rate as a band chart and blood pressure as a reading table', () => {
     expect(summaryKind(hrEntry.def)).toBe('band');
+    expect(summaryKind(hrEntry.def, '30d')).toBe('band');
+    expect(summaryKind(hrEntry.def, '5d')).toBe('line');
     expect(summaryKind(bpEntry.def)).toBe('readings');
     expect(seriesQueryFor(hrEntry)).toEqual({codes: ['8867-4'], vendorType: undefined, mode: 'daily-stats'});
+    expect(seriesQueryFor(hrEntry, '5d')).toEqual({codes: ['8867-4'], vendorType: undefined, mode: 'points'});
     expect(seriesQueryFor(bpEntry)).toBeNull();
     expect(sampleQueriesFor([hrEntry, bpEntry])).toEqual([{
       codes: ['8867-4', '85354-9'],
     }]);
+  });
+
+  it('charts oxygen as a line series rather than a reading table', () => {
+    const oxygen: CatalogEntry = {
+      id: 'oxygen_saturation',
+      def: {id: 'oxygen_saturation', label: 'Oxygen', codes: ['59408-5', '2708-6'], viz: 'line', unit: '%'},
+      summaries: [],
+      latestLabel: '98 %',
+    };
+    expect(summaryKind(oxygen.def)).toBe('line');
+    expect(seriesQueryFor(oxygen, '5d')).toEqual({
+      codes: ['59408-5', '2708-6'],
+      vendorType: undefined,
+      mode: 'points',
+    });
   });
 
   it('names contiguous missing days', () => {
@@ -101,7 +119,7 @@ describe('health visit summary', () => {
   });
 
   it('assembles a glance row, HR band SVG, and BP reading table without typical-range flags', () => {
-    const window = visitSummaryWindow('5d', new Date('2026-08-27T00:00:00Z'));
+    const window = visitSummaryWindow('30d', new Date('2026-08-27T00:00:00Z'));
     const hrSeries: HealthSeries = {
       total: 3,
       downsampled: false,
@@ -131,6 +149,8 @@ describe('health visit summary', () => {
     expect(model.glance[0].latest).toContain('90');
     expect(model.glance[1].latest).toBe('128/82');
     expect(model.sections[0].chartSvg).toContain('<svg');
+    expect(model.sections[0].stats.map((s) => s.key)).toEqual(['Period low', 'Avg', 'Period high', 'Samples']);
+    expect(model.sections[0].stats.map((s) => s.value)).toEqual(['70', '80', '90', '3']);
     expect(model.sections[1].readingHeaders).toEqual(['Date & time', 'Systolic', 'Diastolic']);
     expect(model.sections[1].readings?.length).toBe(1);
     expect(model.provenance.devices).toContain('Apple Watch');
@@ -152,6 +172,130 @@ describe('health visit summary', () => {
     expect(html).not.toContain('Typical range');
     expect(html).not.toContain('fonts.googleapis.com');
     expect(html).not.toContain('<img');
+  });
+
+  it('fills period stats from daily buckets when the series omits stats', () => {
+    const window = visitSummaryWindow('30d', new Date('2026-08-27T00:00:00Z'));
+    const hrSeries: HealthSeries = {
+      total: 3,
+      downsampled: false,
+      daily: [
+        {date: '2026-08-24', value: 75, min: 70, max: 80, n: 2},
+        {date: '2026-08-26', value: 90, min: 90, max: 90, n: 1},
+      ],
+    };
+    const model = assembleVisitSummary({
+      generatedAt,
+      window,
+      selected: [hrEntry],
+      seriesById: {heart_rate: hrSeries},
+      samples: [],
+      weightUnit: 'kg',
+      csvFilename: 'yourphr-health-20260828.csv',
+    });
+    expect(model.sections[0].stats.map((s) => [s.key, s.value])).toEqual([
+      ['Period low', '70'],
+      ['Avg', '82.5'],
+      ['Period high', '90'],
+      ['Samples', '3'],
+    ]);
+  });
+
+  it('plots granular heart-rate samples for a 5-day summary window', () => {
+    const window = visitSummaryWindow('5d', new Date('2026-08-27T00:00:00Z'));
+    const hrSeries: HealthSeries = {
+      total: 3,
+      downsampled: false,
+      stats: {min: 70, max: 90, avg: 80},
+      points: [
+        {t: '2026-08-24T10:00:00Z', v: 70},
+        {t: '2026-08-25T12:00:00Z', v: 80},
+        {t: '2026-08-26T11:00:00Z', v: 90},
+      ],
+    };
+    const model = assembleVisitSummary({
+      generatedAt,
+      window,
+      selected: [hrEntry],
+      seriesById: {heart_rate: hrSeries},
+      samples: [],
+      weightUnit: 'kg',
+      csvFilename: 'yourphr-health-20260828.csv',
+    });
+    expect(model.sections[0].spec).toContain('individual samples');
+    expect(model.sections[0].chartSvg).toContain('<svg');
+    expect(model.sections[0].stats.map((s) => s.key)).toEqual(['Period low', 'Avg', 'Period high', 'Samples']);
+    expect(model.sections[0].stats.map((s) => s.value)).toEqual(['70', '80', '90', '3']);
+  });
+
+  it('charts oxygen with min, median, max, and sample count', () => {
+    const window = visitSummaryWindow('5d', new Date('2026-08-27T00:00:00Z'));
+    const oxygenEntry: CatalogEntry = {
+      id: 'oxygen_saturation',
+      def: {id: 'oxygen_saturation', label: 'Oxygen', codes: ['59408-5'], viz: 'line', unit: '%'},
+      summaries: [{
+        code: '59408-5',
+        metric_type: 'oxygen_saturation',
+        vendor_type: 'HKQuantityTypeIdentifierOxygenSaturation',
+        latest_at: '2026-08-26T12:00:00Z',
+        earliest_at: '2026-08-24T00:00:00Z',
+        sample_count: 3,
+        device_name: 'Apple Watch',
+      }],
+      latestLabel: '98 %',
+    };
+    const oxygenSeries: HealthSeries = {
+      total: 3,
+      downsampled: false,
+      stats: {min: 0.96, max: 0.99, avg: 0.975},
+      points: [
+        {t: '2026-08-24T10:00:00Z', v: 0.96},
+        {t: '2026-08-25T12:00:00Z', v: 0.975},
+        {t: '2026-08-26T11:00:00Z', v: 0.99},
+      ],
+    };
+    const model = assembleVisitSummary({
+      generatedAt,
+      window,
+      selected: [oxygenEntry],
+      seriesById: {oxygen_saturation: oxygenSeries},
+      samples: [],
+      weightUnit: 'kg',
+      csvFilename: 'yourphr-health-20260828.csv',
+    });
+    expect(model.sections[0].chartSvg).toContain('<svg');
+    expect(model.sections[0].readingHeaders).toBeUndefined();
+    expect(model.sections[0].stats.map((s) => s.key)).toEqual(['Min', 'Median', 'Max', 'Samples']);
+    expect(model.sections[0].stats.map((s) => s.value)).toEqual(['96', '97.5', '99', '3']);
+  });
+
+  it('fills resting heart-rate min and max when series stats are missing', () => {
+    const window = visitSummaryWindow('30d', new Date('2026-08-27T00:00:00Z'));
+    const rhrEntry: CatalogEntry = {
+      id: 'resting_heart_rate',
+      def: {id: 'resting_heart_rate', label: 'Resting Heart Rate', codes: ['40443-4'], viz: 'line', unit: 'bpm'},
+      summaries: [],
+      latestLabel: '58 bpm',
+    };
+    const rhrSeries: HealthSeries = {
+      total: 2,
+      downsampled: false,
+      daily: [
+        {date: '2026-08-24', value: 58, min: 58, max: 58, n: 1},
+        {date: '2026-08-26', value: 62, min: 62, max: 62, n: 1},
+      ],
+    };
+    const model = assembleVisitSummary({
+      generatedAt,
+      window,
+      selected: [rhrEntry],
+      seriesById: {resting_heart_rate: rhrSeries},
+      samples: [],
+      weightUnit: 'kg',
+      csvFilename: 'yourphr-health-20260828.csv',
+    });
+    expect(model.sections[0].stats.find((s) => s.key === 'Min')?.value).toBe('58');
+    expect(model.sections[0].stats.find((s) => s.key === 'Max')?.value).toBe('62');
   });
 
   it('renders an empty series as a note rather than a broken image', () => {
