@@ -25,8 +25,8 @@ const RANGE_MS: Record<Exclude<RangePreset, 'all'>, number> = {
   '90d': 90 * 24 * 60 * 60 * 1000,
 };
 
-/** Spot readings stay as tables; oxygen is charted with the other high-frequency line metrics. */
-const READING_IDS = new Set(['blood_pressure', 'body_mass', 'body_temperature']);
+/** Spot readings stay as tables; weight and oxygen are charted with the other line metrics. */
+const READING_IDS = new Set(['blood_pressure', 'body_temperature']);
 
 export const SUMMARY_RANGE_DEFAULT: RangePreset = '30d';
 export const SAMPLE_PAGE_LIMIT = 5000;
@@ -885,6 +885,7 @@ function lineStatRow(
   const countStat = fromPoints
     || entry.id === 'heart_rate_variability_sdnn'
     || entry.id === 'oxygen_saturation'
+    || entry.id === 'body_mass'
     ? {key: entry.id === 'heart_rate_variability_sdnn' ? 'Readings' : 'Samples', value: sampleCount.toLocaleString()}
     : {key: 'Days recorded', value: String(daysRecorded), extra: daysInWindow ? `/ ${daysInWindow}` : undefined};
   return [
@@ -1229,8 +1230,8 @@ function specFor(def: MetricDef, unit: string, sampleLevel = false): string {
     case 'sleep_stage': return 'hours · by night';
     case 'blood_pressure': return 'mmHg · individual readings';
     case 'oxygen_saturation':
-      return sampleLevel ? `${unit} · individual samples` : `${unit} · daily`;
     case 'body_mass':
+      return sampleLevel ? `${unit} · individual samples` : `${unit} · daily`;
     case 'body_temperature':
       return `${unit} · individual readings`;
     default:

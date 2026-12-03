@@ -112,6 +112,26 @@ describe('health visit summary', () => {
     });
   });
 
+  it('charts weight as a line series rather than a reading table', () => {
+    const weight: CatalogEntry = {
+      id: 'body_mass',
+      def: {id: 'body_mass', label: 'Weight', codes: ['29463-7'], viz: 'line', unit: 'kg'},
+      summaries: [],
+      latestLabel: '81.2 kg',
+    };
+    expect(summaryKind(weight.def)).toBe('line');
+    expect(seriesQueryFor(weight, '5d')).toEqual({
+      codes: ['29463-7'],
+      vendorType: undefined,
+      mode: 'points',
+    });
+    expect(seriesQueryFor(weight, '30d')).toEqual({
+      codes: ['29463-7'],
+      vendorType: undefined,
+      mode: 'daily-stats',
+    });
+  });
+
   it('names contiguous missing days', () => {
     expect(namedGaps(['2026-08-14', '2026-08-15', '2026-08-16'])).toContain('3-day gap');
     expect(namedGaps(['2026-08-14', '2026-08-15', '2026-08-16'])).toContain('Aug');
@@ -267,6 +287,48 @@ describe('health visit summary', () => {
     expect(model.sections[0].readingHeaders).toBeUndefined();
     expect(model.sections[0].stats.map((s) => s.key)).toEqual(['Min', 'Median', 'Max', 'Samples']);
     expect(model.sections[0].stats.map((s) => s.value)).toEqual(['96', '97.5', '99', '3']);
+  });
+
+  it('charts weight with min, median, max, and sample count', () => {
+    const window = visitSummaryWindow('30d', new Date('2026-08-27T00:00:00Z'));
+    const weightEntry: CatalogEntry = {
+      id: 'body_mass',
+      def: {id: 'body_mass', label: 'Weight', codes: ['29463-7'], viz: 'line', unit: 'kg'},
+      summaries: [{
+        code: '29463-7',
+        metric_type: 'body_mass',
+        vendor_type: 'HKQuantityTypeIdentifierBodyMass',
+        latest_at: '2026-08-26T08:00:00Z',
+        earliest_at: '2026-08-01T00:00:00Z',
+        sample_count: 3,
+        source_name: 'iPhone',
+      }],
+      latestLabel: '81.2 kg',
+    };
+    const weightSeries: HealthSeries = {
+      total: 3,
+      downsampled: false,
+      stats: {min: 80.4, max: 81.2, avg: 80.8},
+      daily: [
+        {date: '2026-08-24', value: 80.4, min: 80.4, max: 80.4, n: 1},
+        {date: '2026-08-25', value: 80.8, min: 80.8, max: 80.8, n: 1},
+        {date: '2026-08-26', value: 81.2, min: 81.2, max: 81.2, n: 1},
+      ],
+    };
+    const model = assembleVisitSummary({
+      generatedAt,
+      window,
+      selected: [weightEntry],
+      seriesById: {body_mass: weightSeries},
+      samples: [],
+      weightUnit: 'kg',
+      csvFilename: 'yourphr-health-20260828.csv',
+    });
+    expect(model.sections[0].chartSvg).toContain('<svg');
+    expect(model.sections[0].readingHeaders).toBeUndefined();
+    expect(model.sections[0].readings).toBeUndefined();
+    expect(model.sections[0].stats.map((s) => s.key)).toEqual(['Min', 'Median', 'Max', 'Samples']);
+    expect(model.sections[0].stats.map((s) => s.value)).toEqual(['80.4 kg', '80.8 kg', '81.2 kg', '3']);
   });
 
   it('fills resting heart-rate min and max when series stats are missing', () => {
