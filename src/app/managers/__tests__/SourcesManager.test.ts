@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Resource } from '@medplum/fhirtypes';
 import { Engine } from '../../../framework/Engine.js';
 import { ApiContext } from '../../../framework/ApiContext.js';
@@ -462,6 +462,17 @@ describe('SourcesManager — sync now, disconnect, remove, export', () => {
   const seen: SourceEvent[] = [];
   beforeEach(() => { seen.length = 0; events.subscribe('alice', (e) => seen.push(e)); });
 
+  function nextSyncCompletion(): Promise<void> {
+    return new Promise((resolve) => {
+      const unsubscribe = events.subscribe('alice', (event) => {
+        if (event.event_type === 'source_complete') {
+          unsubscribe();
+          resolve();
+        }
+      });
+    });
+  }
+
   it('sync now answers as Go does — the source with its fresh job, and the rows touched — framed by the events the page follows', async () => {
     await sources.add(alice, newSource('alice'));
     const result = await sources.syncNow(alice, 'source-1', NOW);
@@ -487,21 +498,53 @@ describe('SourcesManager — sync now, disconnect, remove, export', () => {
     const gate = new Promise<void>((resolve) => { release = resolve; });
     client.fetchPages = async (...args: Parameters<ScriptedClient['fetchPages']>) => { await gate; return origFetch(...args); };
 
-    expect(await sources.startSync(alice, 'source-1', NOW)).toBe('started');
-    expect(await sources.startSync(alice, 'source-1', NOW)).toBe('busy');
-
-    release();
-    for (let i = 0; i < 50 && !seen.some((e) => e.event_type === 'source_complete'); i++) {
-      await new Promise((r) => setTimeout(r, 10));
+    const completed = nextSyncCompletion();
+    try {
+      expect(await sources.startSync(alice, 'source-1', NOW)).toBe('started');
+      expect(await sources.startSync(alice, 'source-1', NOW)).toBe('busy');
+    } finally {
+      release();
+      await completed;
     }
+
     expect(seen.map((e) => e.event_type)).toEqual(['source_sync', 'source_complete']);
     // After completion, a new sync can start again.
     client.fetchPages = origFetch;
+    const completedAgain = nextSyncCompletion();
     expect(await sources.startSync(alice, 'source-1', NOW + 1)).toBe('started');
-    for (let i = 0; i < 50 && seen.filter((e) => e.event_type === 'source_complete').length < 2; i++) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
+    await completedAgain;
     expect(seen.filter((e) => e.event_type === 'source_complete').length).toBe(2);
+  });
+
+  it('skips scheduled and initial sync for a source while its manual refresh is running', async () => {
+    const source = await sources.add(alice, newSource('alice', { expiresAt: NOW }));
+    const other = await sources.add(bob, newSource('bob'));
+    const refresh = client.refresh.bind(client);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const refreshSpy = vi.spyOn(client, 'refresh').mockImplementationOnce(async (...args) => {
+      await gate;
+      return refresh(...args);
+    });
+    const completed = nextSyncCompletion();
+
+    try {
+      expect(await sources.startSync(alice, 'source-1', NOW)).toBe('started');
+      expect(refreshSpy).toHaveBeenCalledTimes(1);
+      expect(await sources.pass(NOW)).toEqual({ refreshAttempted: 0, refreshed: 0, synced: 1, failed: 0 });
+      expect(await jobs.latest(other.id)).toMatchObject({ outcome: 'success' });
+      sources.syncInBackground(alice, source);
+      expect(seen.map((e) => e.event_type)).toEqual(['source_sync']);
+      expect(refreshSpy).toHaveBeenCalledTimes(1);
+      await expect(sources.syncNow(alice, 'source-1', NOW)).rejects.toMatchObject({ status: 409 });
+    } finally {
+      release();
+      await completed;
+    }
+
+    expect(client.refreshes).toBe(1);
+    expect(seen.map((e) => e.event_type)).toEqual(['source_sync', 'source_complete']);
+    expect(await jobs.latest(source.id)).toMatchObject({ outcome: 'success' });
   });
 
   it('disconnect drops the tokens and keeps the records; the worker then skips it', async () => {

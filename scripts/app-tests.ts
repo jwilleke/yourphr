@@ -524,6 +524,10 @@ async function main(): Promise<void> {
   streamAbort.abort();
   const aliceJobsAfter = (await (await fetch(`${base}/api/secure/jobs`, authed(aliceToken))).json()) as { data: Job[] };
   check('the manual sync is recorded as a job like a scheduled one', aliceJobsAfter.data.length === 2);
+  check('the manual sync leaves a personal completion notice',
+    app.engine.managers.notifications.getUserNotifications('alice').some((notice) =>
+      notice.level === 'success' && notice.title === 'Fake Regional Health synced'
+        && notice.link === '/sources' && notice.targetUsers.join(',') === 'alice'));
 
   const exported = await fetch(`${base}/api/secure/source/source-1/export`, authed(aliceToken));
   const bundle = (await exported.json()) as { resourceType: string; type: string; total: number; entry: unknown[] };

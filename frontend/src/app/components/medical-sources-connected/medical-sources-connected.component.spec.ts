@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { MedicalSourcesConnectedComponent } from './medical-sources-connected.component';
 import {HTTP_CLIENT_TOKEN} from '../../dependency-injection';
@@ -11,6 +11,7 @@ import { FastenApiService } from '../../services/fasten-api.service';
 import { EventBusService } from '../../services/event-bus.service';
 import { AuthService } from '../../services/auth.service';
 import { ToastService } from '../../services/toast.service';
+import { ToastType } from '../../models/fasten/toast';
 import { EventSourceComplete } from '../../models/events/event_source_complete';
 import { EventSourceSync } from '../../models/events/event_source_sync';
 
@@ -97,6 +98,22 @@ describe('MedicalSourcesConnectedComponent', () => {
     expect(component.status['src-3']).toBe('token');
     expect(toast.show).toHaveBeenCalled();
     expect(toast.show.calls.mostRecent().args[0].message).toContain('in the background');
+
+    sourceComplete$.next({ event_type: 'source_complete', source_id: 'src-3' } as EventSourceComplete);
+    expect(component.status['src-3']).toBeUndefined();
+  });
+
+  it('shows an informational toast and follows the existing sync after a 409', () => {
+    fastenApi.syncSource.and.returnValue(throwError(() => ({ status: 409 })));
+    const toast = TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>;
+
+    component.sourceSyncHandler({ id: 'src-3', brand_id: 'b3', display: 'Clinic' } as any);
+
+    expect(component.status['src-3']).toBe('token');
+    expect(toast.show).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+      type: ToastType.Info,
+      message: 'A sync is already running for Clinic.',
+    }));
 
     sourceComplete$.next({ event_type: 'source_complete', source_id: 'src-3' } as EventSourceComplete);
     expect(component.status['src-3']).toBeUndefined();
