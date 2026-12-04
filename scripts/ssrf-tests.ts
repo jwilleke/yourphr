@@ -11,6 +11,7 @@
  */
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { fakeHostTransport, fakeOrigin } from './lib/fake-hosts.js';
 import { isBlockedHostname, isBlockedIp, isMechanismDenied, validateUrl, REFUSAL } from '../src/http/ssrf.js';
 import { OutboundHttp } from '../src/http/index.js';
 
@@ -91,7 +92,9 @@ async function main(): Promise<void> {
   console.log('\nlive connections\n');
 
   // A real loopback server. The guard must refuse to reach it even though it is there and answering.
+  let targetHits = 0;
   const target = createServer((_req, res) => {
+    targetHits++;
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end('{"secret":"reached the internal service"}');
   });
@@ -115,16 +118,17 @@ async function main(): Promise<void> {
   await new Promise<void>((done) => redirector.listen(0, '127.0.0.1', done));
   const redirectPort = (redirector.address() as AddressInfo).port;
 
-  // allowInternal lets the FIRST hop through, so the refusal proves the redirect hop was judged on
-  // its own rather than inherited from the original URL.
-  const permissive = new OutboundHttp({ allowInternal: false });
+  // The first hop reaches the redirector by NAME through an injected transport (yourphr#899), so it gets
+  // past the guard honestly; the redirect it answers with is a loopback literal, judged on its own hop.
+  const viaTransport = new OutboundHttp({ transport: fakeHostTransport() });
   let redirectRefused = '';
   try {
-    await permissive.get(`http://127.0.0.1:${redirectPort}/`);
+    await viaTransport.get(`${fakeOrigin(redirectPort)}/`);
   } catch (err) {
     redirectRefused = (err as Error).message;
   }
   check('refuses a redirect toward an internal address', redirectRefused.includes(REFUSAL), redirectRefused || 'NOTHING THROWN');
+  check('the redirect target was never contacted', targetHits === 0, `${targetHits} request(s)`);
 
   // The obfuscated numeric form. WHICH layer refuses is platform-dependent — the BSD resolver
   // expands 2130706433 to 127.0.0.1 so the guard catches it, while glibc rejects the name outright

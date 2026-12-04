@@ -59,7 +59,7 @@ function makeGoInstance(root: string, options: { badRow?: boolean } = {}): strin
     platform_type TEXT, brand_logo_url TEXT, enabled INTEGER, client_id TEXT, client_secret TEXT, authorize_url_override TEXT,
     consent_policy TEXT, pre_connect_profile TEXT, deleted_at TEXT)`);
   db.prepare("INSERT INTO provider_catalog_entries VALUES ('c-1', 'Epic (Production)', 'production', 'https://fhir.example.org/r4', 'patient/*.read', 'epic', 'https://logo.example.org/e.png', 1, 'abc', 's3cret', '', 'required', 'auto', NULL)").run();
-  db.prepare("INSERT INTO provider_catalog_entries VALUES ('c-2', 'Local Sandbox', 'sandbox', 'http://127.0.0.1:9999/fhir', 'patient/*.read', 'fhir', '', 1, 'sb', '', '', 'skip', 'generic', NULL)").run();
+  db.prepare("INSERT INTO provider_catalog_entries VALUES ('c-2', 'Local Sandbox', 'sandbox', 'http://sandbox.test:9999/fhir', 'patient/*.read', 'fhir', '', 1, 'sb', '', '', 'skip', 'generic', NULL)").run();
   db.prepare("INSERT INTO provider_catalog_entries VALUES ('c-3', 'Retired', 'production', 'https://gone.example.org', 'patient/*.read', 'x', '', 0, '', '', '', 'required', 'auto', '2026-03-03')").run();
   db.prepare("INSERT INTO provider_catalog_entries VALUES ('c-4', 'Bad Env', 'staging', 'https://stage.example.org', 'patient/*.read', 'x', '', 1, '', '', '', 'required', 'auto', NULL)").run();
 
@@ -119,7 +119,7 @@ async function main(): Promise<void> {
   // --- the migration ---
   const goDb = openGoDatabase(goPath);
   const stores = await openStores(dataDir, {});
-  const report = await migrateFromGo(goDb, stores, { goDataDir: goRoot, allowInternalUrls: true });
+  const report = await migrateFromGo(goDb, stores, { goDataDir: goRoot });
   const asUser = (u: string) => ApiContext.system('test', u, stores.engine);
 
   check('users: both live accounts imported, the soft-deleted one left behind',
@@ -171,7 +171,7 @@ async function main(): Promise<void> {
     JSON.stringify(report.verify));
 
   // --- idempotent ---
-  const again = await migrateFromGo(goDb, stores, { goDataDir: goRoot, allowInternalUrls: true });
+  const again = await migrateFromGo(goDb, stores, { goDataDir: goRoot });
   check('re-run is one-way: nothing imported twice, nothing duplicated, still verified',
     again.ok && again.users.imported.length === 0 && again.users.skippedExisting.length === 2 && again.records.imported === 0 && again.records.skippedExisting === 7 &&
     again.catalog.imported.length === 0 && again.sources.imported.length === 0 && (await stores.sources.count()) === 2);
@@ -201,7 +201,7 @@ async function main(): Promise<void> {
   const badDb = openGoDatabase(badPath);
   mkdirSync(join(dir, 'spike-bad'));
   const badStores = await openStores(join(dir, 'spike-bad'), {});
-  const bad = await migrateFromGo(badDb, badStores, { goDataDir: badRoot, allowInternalUrls: true });
+  const bad = await migrateFromGo(badDb, badStores, { goDataDir: badRoot });
   check('TOOTH: resource_raw contradicting its row is REJECTED with the reason, not repaired',
     bad.records.rejectedTotal === 1 && bad.records.rejected[0]!.reason.includes('resourceType Condition') && bad.records.rejected[0]!.ref.endsWith('Observation/o-bad'));
   check('TOOTH: the rejected row fails verification — the gate does not pass a migration that left data behind',
@@ -213,7 +213,7 @@ async function main(): Promise<void> {
   const oneDb = openGoDatabase(goPath);
   mkdirSync(join(dir, 'spike-one'));
   const oneStores = await openStores(join(dir, 'spike-one'), {});
-  const one = await migrateFromGo(oneDb, oneStores, { onlyUser: 'pat', goDataDir: goRoot, allowInternalUrls: true });
+  const one = await migrateFromGo(oneDb, oneStores, { onlyUser: 'pat', goDataDir: goRoot });
   check('--user migrates and verifies one account only', one.ok && one.users.imported.join(',') === 'pat' && one.records.imported === 1 && one.sources.imported.length === 1 && one.verify.usersCompared.join(',') === 'pat');
   let unknown = '';
   try { await migrateFromGo(oneDb, oneStores, { onlyUser: 'nobody' }); } catch (err) { unknown = (err as Error).message; }

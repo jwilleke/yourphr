@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { registerDynamicClient } from '../src/dcr/index.js';
+import { fakeOrigin, fakeHostTransport } from './lib/fake-hosts.js';
 import { SqliteSourcesProvider } from '../src/app/providers/SqliteSourcesProvider.js';
 
 const results: { name: string; ok: boolean; detail: string }[] = [];
@@ -55,11 +56,14 @@ function startFakeRegistrar() {
   });
 }
 
+/** Reaches the fake registrar by name, through the injected transport (yourphr#899). */
+const transport = fakeHostTransport();
+
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'spike-dcr-'));
   const server = startFakeRegistrar();
   const base = await new Promise<string>((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(server.address() as { port: number }).port}`));
+    server.listen(0, '127.0.0.1', () => resolve(fakeOrigin((server.address() as { port: number }).port)));
   });
   const REDIRECTS = ['https://relay.example.org/callback'];
 
@@ -85,7 +89,7 @@ async function main(): Promise<void> {
   state.mode = 'happy';
   const client = await registerDynamicClient({
     registrationEndpoint: `${base}/register`, baseIsHttps: false, clientName: 'YourPHR spike',
-    redirectUris: REDIRECTS, initialAccessToken: 'initial-tok', allowInternal: true,
+    redirectUris: REDIRECTS, initialAccessToken: 'initial-tok', transport,
   });
   check('a registration yields the per-installation client_id', client.clientId === 'dyn-client-123');
   check('the initial access token authorized the registration (Epic pattern)', state.lastAuth === 'Bearer initial-tok');
@@ -106,21 +110,21 @@ async function main(): Promise<void> {
   state.mode = 'no-client-id';
   let noId = false;
   try {
-    await registerDynamicClient({ registrationEndpoint: `${base}/register`, baseIsHttps: false, clientName: 'x', redirectUris: REDIRECTS, allowInternal: true });
+    await registerDynamicClient({ registrationEndpoint: `${base}/register`, baseIsHttps: false, clientName: 'x', redirectUris: REDIRECTS, transport });
   } catch (err) { noId = (err as Error).message.includes('no client_id'); }
   check('a response without client_id is refused as not-a-registration', noId);
 
   state.mode = 'extra-redirect';
   let extra = false;
   try {
-    await registerDynamicClient({ registrationEndpoint: `${base}/register`, baseIsHttps: false, clientName: 'x', redirectUris: REDIRECTS, allowInternal: true });
+    await registerDynamicClient({ registrationEndpoint: `${base}/register`, baseIsHttps: false, clientName: 'x', redirectUris: REDIRECTS, transport });
   } catch (err) { extra = (err as Error).message.includes('code-steal'); }
   check('A REDIRECT URI WE NEVER REQUESTED REFUSES THE WHOLE REGISTRATION', extra);
 
   state.mode = 'echo-subset';
   const subset = await registerDynamicClient({
     registrationEndpoint: `${base}/register`, baseIsHttps: false, clientName: 'x',
-    redirectUris: [...REDIRECTS, 'https://relay.example.org/alt'], allowInternal: true,
+    redirectUris: [...REDIRECTS, 'https://relay.example.org/alt'], transport,
   });
   check('a server narrowing to a SUBSET of requested URIs is acceptable', subset.clientId === 'dyn-client-sub');
 

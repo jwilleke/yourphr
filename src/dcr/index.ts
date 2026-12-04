@@ -19,7 +19,7 @@
  *     rest of the registration would wire that theft in.
  */
 import { OutboundHttp } from '../http/index.js';
-import type { EgressPolicy } from '../http/index.js';
+import type { EgressPolicy, Transport } from '../http/index.js';
 import { validateDiscoveredEndpoint } from '../sources/index.js';
 
 export interface DcrRequest {
@@ -34,6 +34,8 @@ export interface DcrRequest {
   allowInternal?: boolean;
   /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
   policy?: EgressPolicy;
+  /** How a request is carried; a test passes one that reaches its fake server (yourphr#899). */
+  transport?: Transport;
 }
 
 export interface DynamicClient {
@@ -49,7 +51,7 @@ export async function registerDynamicClient(request: DcrRequest): Promise<Dynami
     'registration_endpoint', request.registrationEndpoint, request.baseIsHttps, request.allowInternal ?? false, request.policy
   );
 
-  const http = new OutboundHttp({ allowInternal: request.allowInternal, policy: request.policy });
+  const http = new OutboundHttp({ allowInternal: request.allowInternal, policy: request.policy, transport: request.transport });
   const response = await http.get(endpoint.href, {
     method: 'POST',
     json: {

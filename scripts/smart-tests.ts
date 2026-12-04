@@ -3,8 +3,8 @@
  * it must refuse? (yourphr#539)
  *
  * Driven by a fake SMART server on loopback, so it needs no network, no credentials and no patient
- * data, and therefore runs in CI on every push. Reaching loopback requires allowInternal, which is
- * the same test-only escape hatch the Go side has.
+ * data, and therefore runs in CI on every push. The client reaches it through a transport passed in
+ * code (scripts/lib/fake-hosts.ts), as ngdpbase's tests do; no setting turns the guard off.
  *
  *   npm run smart
  */
@@ -18,6 +18,10 @@ import {
   statesMatch,
   validateDiscoveredEndpoint,
 } from '../src/sources/index.js';
+import { fakeOrigin, fakeHostTransport } from './lib/fake-hosts.js';
+
+/** Reaches the fake server by name, through the injected transport (yourphr#899) — no switch on the guard. */
+const transport = fakeHostTransport();
 
 const results: { name: string; ok: boolean; detail: string }[] = [];
 function check(name: string, ok: boolean, detail = ''): void {
@@ -38,7 +42,7 @@ function startFakeProvider(options: FakeOptions = {}) {
   };
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const base = fakeOrigin((server.address() as AddressInfo).port);
 
     if (req.url === '/.well-known/smart-configuration') {
       const body = options.announce
@@ -81,7 +85,7 @@ function startFakeProvider(options: FakeOptions = {}) {
 
 function listen(server: ReturnType<typeof startFakeProvider>['server']): Promise<string> {
   return new Promise((done) =>
-    server.listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${(server.address() as AddressInfo).port}`))
+    server.listen(0, '127.0.0.1', () => done(fakeOrigin((server.address() as AddressInfo).port)))
   );
 }
 
@@ -111,7 +115,7 @@ async function main(): Promise<void> {
     clientId: 'spike-client',
     redirectUri: 'http://localhost:9999/callback',
     scopes: ['patient/*.read', 'offline_access'],
-    allowInternal: true,
+    transport,
   });
 
   const endpoints = await client.discover();
@@ -148,7 +152,7 @@ async function main(): Promise<void> {
     clientSecret: 'sh! secret',
     redirectUri: 'http://localhost:9999/callback',
     scopes: ['patient/*.read'],
-    allowInternal: true,
+    transport,
   });
   await confidential.exchangeCode(endpoints, 'code-abc', verifier);
   const header = provider.seen.authHeaders[2];
@@ -162,9 +166,8 @@ async function main(): Promise<void> {
 
   console.log('\nrefused discovery documents\n');
 
-  // Tested directly rather than through the fake server: reaching a loopback fake needs
-  // allowInternal, and that same flag switches off the very rules under test. Driving the pure
-  // function keeps the coverage real instead of vacuous.
+  // Tested directly rather than through the fake server: these are the pure rules, and a refusal
+  // is asserted without a socket at all.
   const refuses = (name: string, url: string, baseIsHttps: boolean): boolean => {
     try {
       validateDiscoveredEndpoint(name, url, baseIsHttps);
@@ -195,7 +198,7 @@ async function main(): Promise<void> {
     clientId: 'c',
     redirectUri: 'http://localhost/cb',
     scopes: [],
-    allowInternal: true,
+    transport,
   });
   let missing = '';
   try {

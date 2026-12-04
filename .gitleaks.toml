@@ -29,12 +29,13 @@ regex = '''(?i)\b(?:https?|wss?)://[a-z0-9][a-z0-9.-]*:[0-9]{2,5}\b'''
 keywords = ["://"]
 
 # Loopback (including *.localhost, which always resolves to the local machine)
-# and reserved example hosts name nothing real.
+# and reserved example/.test hosts name nothing real (RFC 6761).
 [[rules.allowlists]]
 regexTarget = "match"
 regexes = [
   '''(?i)://(?:(?:[a-z0-9-]+\.)*localhost|127\.0\.0\.1|0\.0\.0\.0):''',
   '''(?i)://(?:[a-z0-9-]+\.)*example\.(?:com|org|net):''',
+  '''(?i)://(?:[a-z0-9-]+\.)+test:''',
 ]
 
 # yourPHR's own false positives (2026-10-19, first scan): named one by one, never

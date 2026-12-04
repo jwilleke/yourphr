@@ -4,6 +4,7 @@
  * journeys so both test against the same, PHI-free provider.
  */
 import { createServer, type ServerResponse } from 'node:http';
+import { fakeOrigin } from './fake-hosts.js';
 
 export function startFakeProvider(token: string) {
   return createServer((req, res: ServerResponse) => {
@@ -52,9 +53,9 @@ export function startFakeProvider(token: string) {
 }
 
 
-/** Listen on a loopback port and return the base URL. */
+/** Listen on a loopback port and return the base URL the CLIENT uses: the fake host's name, which `fakeHostTransport` carries to the port (yourphr#899). */
 export function listenFake(server: ReturnType<typeof startFakeProvider>): Promise<string> {
   return new Promise<string>((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(server.address() as { port: number }).port}`));
+    server.listen(0, '127.0.0.1', () => resolve(fakeOrigin((server.address() as { port: number }).port)));
   });
 }

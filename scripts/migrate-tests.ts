@@ -16,6 +16,7 @@ import Database from 'better-sqlite3-multiple-ciphers';
 import { readGoSources, importLegacySources, resourceTypesFromScopes, WILDCARD_RESOURCE_TYPES } from '../src/migrate/index.js';
 import { bootSources } from './lib/boot-sources.js';
 import { SqliteFhirRepository } from '../src/SqliteFhirRepository.js';
+import { fakeOrigin } from './lib/fake-hosts.js';
 
 
 const results: { name: string; ok: boolean; detail: string }[] = [];
@@ -67,7 +68,7 @@ async function main(): Promise<void> {
   // --- the synthetic Go database, GORM shapes ---
   const fake = startFakeProvider();
   const base = await new Promise<string>((resolve) => {
-    fake.server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(fake.server.address() as { port: number }).port}`));
+    fake.server.listen(0, '127.0.0.1', () => resolve(fakeOrigin((fake.server.address() as { port: number }).port)));
   });
 
   const goDb = new Database(join(dir, 'go.db'));

@@ -10,7 +10,7 @@
  * exactly the way a hardcoded URL is not.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { OutboundHttp, validateUrl, type EgressPolicy, type GuardedResponse } from '../http/index.js';
+import { OutboundHttp, validateUrl, type EgressPolicy, type GuardedResponse, type Transport } from '../http/index.js';
 import { CLIENT_ASSERTION_TYPE, clientAssertion, type ClientKey } from './client-key.js';
 
 /**
@@ -35,6 +35,8 @@ export interface SmartConfig {
   allowInternal?: boolean;
   /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
   policy?: EgressPolicy;
+  /** How a request is carried; a test passes one that reaches its fake servers (yourphr#899). Never set outside tests. */
+  transport?: Transport;
 }
 
 export interface Endpoints {
@@ -123,7 +125,7 @@ export class SmartClient {
 
   constructor(config: SmartConfig) {
     this.config = config;
-    this.http = new OutboundHttp({ allowInternal: config.allowInternal, policy: config.policy });
+    this.http = new OutboundHttp({ allowInternal: config.allowInternal, policy: config.policy, transport: config.transport });
   }
 
   /** GET {base}/.well-known/smart-configuration */
