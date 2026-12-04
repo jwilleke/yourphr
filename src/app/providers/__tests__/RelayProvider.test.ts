@@ -73,7 +73,12 @@ describe('RelayProvider — resolution', () => {
   // yourphr#870: only the secret is environment-owned. The admin card must not point operators at
   // YOURPHR_RELAY_URL / YOURPHR_RELAY_PUBLIC_URL, which the app does not read.
   it('names a setting for each address and an environment variable only for the secret', async () => {
-    for (const custom of [{}, { 'yourphr.relay.url': 'https://relay.example.org' }, { 'yourphr.relay.public-url': 'https://relay.example.org', 'yourphr.relay.url': 'https://poll.example.org' }]) {
+    const cases: Record<string, string>[] = [
+      {},
+      { 'yourphr.relay.url': 'https://relay.example.org' },
+      { 'yourphr.relay.public-url': 'https://relay.example.org', 'yourphr.relay.url': 'https://poll.example.org' },
+    ];
+    for (const custom of cases) {
       const resolved = (await boot(custom)).resolved();
       expect(resolved.public_url).toMatchObject({ config_key: 'yourphr.relay.public-url' });
       expect(resolved.poll_url).toMatchObject({ config_key: 'yourphr.relay.url' });
