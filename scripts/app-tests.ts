@@ -517,15 +517,19 @@ async function main(): Promise<void> {
   check('the event stream opens as text/event-stream with a keep_alive frame in Go\'s framing',
     stream.headers.get('content-type') === 'text/event-stream' && first === 'event:message\ndata:{"event_type":"keep_alive"}\n\n');
   const synced = await fetch(`${base}/api/secure/source/source-1/sync`, { method: 'POST', ...authed(aliceToken) });
-  const syncBody = (await synced.json()) as { success: boolean; source: Src; data: number };
+  const syncBody = (await synced.json()) as { success: boolean; data: { syncing: boolean } };
   const frames = (await readFrame()) + (stream.body ? '' : '');
   const more = frames.includes('source_complete') ? frames : frames + (await readFrame());
-  check('a manual sync answers Go\'s {source, data} and the stream saw source_sync then source_complete',
-    synced.status === 200 && syncBody.source.id === 'source-1' && typeof syncBody.data === 'number'
+  check('a manual sync answers 202 at once (yourphr#916) and the stream saw source_sync then source_complete',
+    synced.status === 202 && syncBody.success === true && syncBody.data?.syncing === true
       && more.indexOf('"event_type":"source_sync"') !== -1 && more.indexOf('"event_type":"source_complete"') > more.indexOf('"event_type":"source_sync"'));
   streamAbort.abort();
   const aliceJobsAfter = (await (await fetch(`${base}/api/secure/jobs`, authed(aliceToken))).json()) as { data: Job[] };
   check('the manual sync is recorded as a job like a scheduled one', aliceJobsAfter.data.length === 2);
+  check('the manual sync leaves a personal completion notice',
+    app.engine.managers.notifications.getUserNotifications('alice').some((notice) =>
+      notice.level === 'success' && notice.title === 'Fake Regional Health synced'
+        && notice.link === '/sources' && notice.targetUsers.join(',') === 'alice'));
 
   const exported = await fetch(`${base}/api/secure/source/source-1/export`, authed(aliceToken));
   const bundle = (await exported.json()) as { resourceType: string; type: string; total: number; entry: unknown[] };
