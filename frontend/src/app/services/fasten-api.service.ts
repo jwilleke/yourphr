@@ -14,6 +14,7 @@ import {ClassifiedImmunization} from '../models/fasten/classified-immunization';
 import {DatabaseInfo, BackupResult, BackupSettings, DirListing, BackupDestinationTest, SearchIndexInfo} from '../models/fasten/database-info';
 import {AccountUser} from '../models/fasten/account-user';
 import {AccessEvent} from '../models/fasten/access-event';
+import {AccountSession} from '../models/fasten/account-session';
 import {ResourceListItem} from '../models/fasten/resource-list-item';
 import {ServerLogs} from '../models/fasten/server-logs';
 import {Source} from '../models/fasten/source';
@@ -249,6 +250,18 @@ export class FastenApiService {
   // stolen session, since session tokens are otherwise stateless.
   signOutEverywhere(): Observable<boolean> {
     return this._httpClient.post<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/account/sign-out-everywhere`, {})
+      .pipe(map((response: ResponseWrapper) => response.success));
+  }
+
+  // The person's own live sessions, newest first, the current one marked (yourphr#814).
+  getSessions(): Observable<AccountSession[]> {
+    return this._httpClient.get<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/account/sessions`)
+      .pipe(map((response: ResponseWrapper) => (response.data || []) as AccountSession[]));
+  }
+
+  // Ends one of the person's own sessions on the server (yourphr#814); its token is refused from then on.
+  endSession(id: string): Observable<boolean> {
+    return this._httpClient.delete<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/account/sessions/${encodeURIComponent(id)}`)
       .pipe(map((response: ResponseWrapper) => response.success));
   }
 

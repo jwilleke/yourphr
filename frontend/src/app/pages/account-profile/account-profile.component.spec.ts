@@ -20,10 +20,15 @@ describe('AccountProfileComponent', () => {
     api = jasmine.createSpyObj('FastenApiService', [
       'getCurrentUser', 'deleteAccount', 'getSummary', 'getResources', 'changePassword',
       'getLegalConsent', 'grantLegalConsent', 'revokeLegalConsent', 'signOutEverywhere',
-      'getAccessLog', 'trimAccessLog', 'setDateFormatPreference',
+      'getAccessLog', 'trimAccessLog', 'setDateFormatPreference', 'getSessions', 'endSession',
     ]);
     api.signOutEverywhere.and.returnValue(of(true));
     api.getAccessLog.and.returnValue(of([]));
+    api.getSessions.and.returnValue(of([
+      {id: 'sid-this', created_at: '2026-12-04T10:00:00.000Z', last_seen_at: '2026-12-04T11:00:00.000Z', expires_at: '2026-12-04T22:00:00.000Z', current: true},
+      {id: 'sid-other', created_at: '2026-12-03T10:00:00.000Z', last_seen_at: '2026-12-03T11:00:00.000Z', expires_at: '2026-12-04T22:00:00.000Z', current: false},
+    ]));
+    api.endSession.and.returnValue(of(true));
     // "Sign out everywhere" (#508) clears the local token after the server revokes it, so the
     // component now depends on AuthService. Stubbed rather than real — the real one wants an HTTP
     // client token that this TestBed does not provide.
@@ -141,6 +146,57 @@ describe('AccountProfileComponent', () => {
 
     expect(component.signOutError).toContain('could not sign out');
     expect(auth.Logout).not.toHaveBeenCalled();
+  });
+
+  // yourphr#814: one session can be ended without touching the others.
+  it('lists the signed-in sessions and marks this browser', () => {
+    expect(api.getSessions).toHaveBeenCalled();
+    expect(component.sessions.map((s) => s.id)).toEqual(['sid-this', 'sid-other']);
+    expect(component.sessions[0].current).toBeTrue();
+  });
+
+  it('shows one row per session, with "Sign out" on this browser and "End session" on the rest', () => {
+    fixture.detectChanges();
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="sessions-list"] li');
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('This browser');
+    expect(rows[0].querySelector('button')?.textContent?.trim()).toBe('Sign out');
+    expect(rows[1].querySelector('button')?.textContent?.trim()).toBe('End session');
+  });
+
+  it('ends another session and keeps this browser signed in', () => {
+    api.getSessions.calls.reset();
+    component.endSession(component.sessions[1]);
+
+    expect(api.endSession).toHaveBeenCalledWith('sid-other');
+    expect(api.getSessions).toHaveBeenCalledTimes(1);
+    expect(auth.Logout).not.toHaveBeenCalled();
+  });
+
+  it('signs this browser out when the current session is the one ended', async () => {
+    component.endSession(component.sessions[0]);
+    await Promise.resolve();
+
+    expect(api.endSession).toHaveBeenCalledWith('sid-this');
+    expect(auth.Logout).toHaveBeenCalled();
+  });
+
+  it('reports a failure to end a session rather than pretending it worked', () => {
+    api.endSession.and.returnValue(throwError(() => ({error: {error: 'no such session'}})));
+
+    component.endSession(component.sessions[1]);
+
+    expect(component.sessionsError).toContain('no such session');
+    expect(component.endingSessionId).toBe('');
+    expect(auth.Logout).not.toHaveBeenCalled();
+  });
+
+  it('says so when the sessions cannot be loaded', () => {
+    api.getSessions.and.returnValue(throwError(() => new Error('boom')));
+
+    component.loadSessions();
+
+    expect(component.sessionsError).toContain('Could not load');
   });
 
   it('falls back to the first two letters when there is only one name part', () => {
