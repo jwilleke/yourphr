@@ -5,6 +5,7 @@ import {
   CatalogEntry,
   displayUnit,
   formatStoneFromDecimal,
+  isSampleLevelRange,
   kgToWeightUnit,
   LOINC_BP_DIA,
   LOINC_BP_SYS,
@@ -24,13 +25,14 @@ const RANGE_MS: Record<Exclude<RangePreset, 'all'>, number> = {
   '90d': 90 * 24 * 60 * 60 * 1000,
 };
 
-const READING_IDS = new Set(['blood_pressure', 'body_mass', 'body_temperature', 'oxygen_saturation']);
+/** Spot readings stay as tables; weight and oxygen are charted with the other line metrics. */
+const READING_IDS = new Set(['blood_pressure', 'body_temperature']);
 
 export const SUMMARY_RANGE_DEFAULT: RangePreset = '30d';
 export const SAMPLE_PAGE_LIMIT = 5000;
 
 export type SummaryKind = 'band' | 'line' | 'bar' | 'sleep' | 'readings' | 'table';
-export type SummarySeriesMode = 'daily-stats' | 'day' | 'stages';
+export type SummarySeriesMode = 'daily-stats' | 'day' | 'stages' | 'points';
 
 export interface VisitSummaryPatient {
   name?: string
@@ -113,8 +115,9 @@ export interface VisitSummaryInput {
   csvFilename: string
 }
 
-export function summaryKind(def: MetricDef): SummaryKind {
-  if (def.id === 'heart_rate') return 'band';
+export function summaryKind(def: MetricDef, range?: RangePreset): SummaryKind {
+  // Heart rate uses a daily min–max band on longer windows; short windows plot raw samples.
+  if (def.id === 'heart_rate' && !isSampleLevelRange(range)) return 'band';
   if (READING_IDS.has(def.id)) return 'readings';
   if (def.viz === 'bar-daily') return 'bar';
   if (def.viz === 'sleep-stages') return 'sleep';
@@ -122,16 +125,19 @@ export function summaryKind(def: MetricDef): SummaryKind {
   return 'line';
 }
 
-export function summarySeriesMode(def: MetricDef): SummarySeriesMode | null {
-  const kind = summaryKind(def);
-  if (kind === 'band' || kind === 'line') return 'daily-stats';
+export function summarySeriesMode(def: MetricDef, range?: RangePreset): SummarySeriesMode | null {
+  const kind = summaryKind(def, range);
+  if (kind === 'band' || kind === 'line') return isSampleLevelRange(range) ? 'points' : 'daily-stats';
   if (kind === 'bar') return 'day';
   if (kind === 'sleep') return 'stages';
   return null;
 }
 
-export function seriesQueryFor(entry: CatalogEntry): {codes?: string[], vendorType?: string, mode: SummarySeriesMode} | null {
-  const mode = summarySeriesMode(entry.def);
+export function seriesQueryFor(
+  entry: CatalogEntry,
+  range?: RangePreset,
+): {codes?: string[], vendorType?: string, mode: SummarySeriesMode} | null {
+  const mode = summarySeriesMode(entry.def, range);
   if (!mode) return null;
   return {
     codes: entry.def.codes.length ? entry.def.codes : undefined,
@@ -257,8 +263,16 @@ export function assembleVisitSummary(input: VisitSummaryInput): VisitSummaryMode
   const devices = uniqueDevices(input.selected, input.samples);
   const glance: GlanceRow[] = [];
   const sections: VisitSummarySection[] = [];
+  const sampleLevel = isSampleLevelSummaryWindow(input.window);
   for (const entry of input.selected) {
-    const built = buildMetric(entry, days, input.seriesById[entry.id], samplesFor(entry, input.samples), input.weightUnit);
+    const built = buildMetric(
+      entry,
+      days,
+      input.seriesById[entry.id],
+      samplesFor(entry, input.samples),
+      input.weightUnit,
+      sampleLevel,
+    );
     glance.push(built.glance);
     sections.push(built.section);
   }
@@ -601,14 +615,20 @@ function renderSectionHtml(section: VisitSummarySection): string {
   return `<div class="metric-block"><div class="metric-head"><h3>${title}${spec}</h3>${latest}</div>${body}${stats}${quality}</div>`;
 }
 
+function isSampleLevelSummaryWindow(window: VisitSummaryWindow): boolean {
+  if (!window.start) return false;
+  return window.end.getTime() - window.start.getTime() <= RANGE_MS['5d'];
+}
+
 function buildMetric(
   entry: CatalogEntry,
   days: string[],
   series: HealthSeries | null | undefined,
   samples: HealthSample[],
   weightUnit: WeightUnit,
+  sampleLevel: boolean,
 ): {glance: GlanceRow, section: VisitSummarySection} {
-  const kind = summaryKind(entry.def);
+  const kind = summaryKind(entry.def, sampleLevel ? '5d' : '30d');
   const unit = displayUnit(entry.def, series?.unit || samples[0]?.unit, weightUnit);
   if (kind === 'readings') return buildReadings(entry, days, samples, unit, weightUnit);
   if (kind === 'table') return buildFallbackTable(entry, samples, unit);
@@ -617,7 +637,7 @@ function buildMetric(
   if (kind === 'sleep') return buildSleep(entry, days, data, unit);
   if (kind === 'bar') return buildBar(entry, days, data, unit);
   if (kind === 'band') return buildBand(entry, days, data, unit);
-  return buildLine(entry, days, data, unit, weightUnit);
+  return buildLine(entry, days, data, unit, weightUnit, sampleLevel);
 }
 
 function failedMetric(entry: CatalogEntry, unit: string): {glance: GlanceRow, section: VisitSummarySection} {
@@ -678,9 +698,10 @@ function buildBand(entry: CatalogEntry, days: string[], series: HealthSeries, un
   const lastAvg = lastNumber(avg);
   const lastLow = lastNumber(low);
   const lastHigh = lastNumber(high);
-  const periodLow = series.stats?.min;
-  const periodHigh = series.stats?.max;
-  const periodAvg = series.stats?.avg;
+  const derived = deriveSeriesStats(series);
+  const periodLow = derived?.min;
+  const periodHigh = derived?.max;
+  const periodAvg = derived?.avg;
   const daysRecorded = nums.length;
   const latest = periodLow != null && periodHigh != null
     ? `${formatPlain(periodLow)}–${formatPlain(periodHigh)}`
@@ -723,7 +744,12 @@ function buildLine(
   series: HealthSeries,
   unit: string,
   weightUnit: WeightUnit,
+  sampleLevel: boolean,
 ): {glance: GlanceRow, section: VisitSummarySection} {
+  const points = series.points || [];
+  if (points.length) {
+    return buildLineFromPoints(entry, days, series, points, unit, weightUnit, sampleLevel);
+  }
   const daily = (series.daily || []).map((bucket) => ({
     ...bucket,
     value: convertDisplayValue(bucket.value, entry.def, weightUnit),
@@ -734,7 +760,8 @@ function buildLine(
   const values = alignField(days, daily, 'value');
   const nums = values.filter((v): v is number => v != null);
   const last = lastNumber(values);
-  const stats = convertSeriesStats(series.stats, entry.def, weightUnit);
+  // Derive from the raw series (before display conversion), then convert once.
+  const stats = convertSeriesStats(deriveSeriesStats(series), entry.def, weightUnit);
   const med = median(nums);
   const lastDay = lastPresentDay(days, values);
   const daysRecorded = nums.length;
@@ -752,23 +779,130 @@ function buildLine(
     section: {
       id: entry.id,
       label: entry.def.label,
-      spec: specFor(entry.def, unit),
+      spec: specFor(entry.def, unit, sampleLevel),
       latestLabel: last != null
         ? `Latest <b>${escapeHtml(formatValue(last, entry.def, weightUnit))}</b>${lastDay ? ` · ${escapeHtml(formatShortDay(lastDay))}` : ''}`
         : '',
-      stats: [
-        stat('Min', stats?.min, entry.def, weightUnit),
-        {key: 'Median', value: med != null ? formatValue(med, entry.def, weightUnit) : '—'},
-        stat('Max', stats?.max, entry.def, weightUnit),
-        entry.id === 'heart_rate_variability_sdnn'
-          ? {key: 'Readings', value: (series.total || 0).toLocaleString()}
-          : {key: 'Days recorded', value: String(daysRecorded), extra: days.length ? `/ ${days.length}` : undefined},
-      ],
+      stats: lineStatRow(entry, stats, med, series.total || 0, daysRecorded, days.length, weightUnit, false),
       sampleCount: series.total || 0,
-      quality: qualityNote(entry, missingDays(days, values)),
+      quality: qualityNote(entry, missingDays(days, values), [], sampleLevel),
       chartSvg: lineChartSvg(values),
     },
   };
+}
+
+function buildLineFromPoints(
+  entry: CatalogEntry,
+  days: string[],
+  series: HealthSeries,
+  points: {t: string, v: number}[],
+  unit: string,
+  weightUnit: WeightUnit,
+  sampleLevel: boolean,
+): {glance: GlanceRow, section: VisitSummarySection} {
+  const values = points.map((point) => convertDisplayValue(point.v, entry.def, weightUnit));
+  const nums = values.filter((v): v is number => v != null);
+  if (!nums.length) return emptyMetric(entry, unit);
+  const stats = convertSeriesStats(deriveSeriesStats(series), entry.def, weightUnit)
+    || {
+      min: Math.min(...nums),
+      max: Math.max(...nums),
+      avg: nums.reduce((a, b) => a + b, 0) / nums.length,
+    };
+  const med = median(nums);
+  const last = nums[nums.length - 1];
+  const lastDay = points[points.length - 1]?.t.slice(0, 10);
+  const dailyPresence = presenceFromPoints(days, points);
+  const daysRecorded = countPresent(dailyPresence);
+  const latest = formatValue(last, entry.def, weightUnit);
+  return {
+    glance: {
+      id: entry.id,
+      label: entry.def.label,
+      unit,
+      latest,
+      periodAvg: stats.avg != null ? formatValue(stats.avg, entry.def, weightUnit) : '—',
+      sparkSvg: sparklineSvg(values),
+      sampling: samplingLabel(entry.id, series.total || values.length, daysRecorded, days.length),
+    },
+    section: {
+      id: entry.id,
+      label: entry.def.label,
+      spec: specFor(entry.def, unit, sampleLevel),
+      latestLabel: `Latest <b>${escapeHtml(latest)}</b>${lastDay ? ` · ${escapeHtml(formatShortDay(lastDay))}` : ''}`,
+      stats: lineStatRow(entry, stats, med, series.total || values.length, daysRecorded, days.length, weightUnit, true),
+      sampleCount: series.total || values.length,
+      quality: qualityNote(entry, missingDays(days, dailyPresence), [], sampleLevel),
+      chartSvg: lineChartSvg(values),
+    },
+  };
+}
+
+/** Prefer server stats; otherwise derive from daily buckets or raw points. */
+function deriveSeriesStats(series: HealthSeries): {min?: number, max?: number, avg?: number} | null {
+  if (series.stats && (series.stats.min != null || series.stats.max != null || series.stats.avg != null)) {
+    return series.stats;
+  }
+  const points = series.points || [];
+  if (points.length) {
+    const values = points.map((point) => point.v);
+    return {
+      min: Math.min(...values),
+      max: Math.max(...values),
+      avg: values.reduce((a, b) => a + b, 0) / values.length,
+    };
+  }
+  const daily = series.daily || [];
+  if (!daily.length) return null;
+  const lows = daily.map((bucket) => bucket.min ?? bucket.value);
+  const highs = daily.map((bucket) => bucket.max ?? bucket.value);
+  const avgs = daily.map((bucket) => bucket.value);
+  return {
+    min: Math.min(...lows),
+    max: Math.max(...highs),
+    avg: avgs.reduce((a, b) => a + b, 0) / avgs.length,
+  };
+}
+
+function lineStatRow(
+  entry: CatalogEntry,
+  stats: {min?: number, max?: number, avg?: number} | null,
+  med: number | undefined,
+  sampleCount: number,
+  daysRecorded: number,
+  daysInWindow: number,
+  weightUnit: WeightUnit,
+  fromPoints: boolean,
+): VisitSummaryStat[] {
+  if (entry.id === 'heart_rate') {
+    return [
+      stat('Period low', stats?.min),
+      stat('Avg', stats?.avg),
+      stat('Period high', stats?.max),
+      {key: 'Samples', value: sampleCount.toLocaleString()},
+    ];
+  }
+  const countStat = fromPoints
+    || entry.id === 'heart_rate_variability_sdnn'
+    || entry.id === 'oxygen_saturation'
+    || entry.id === 'body_mass'
+    ? {key: entry.id === 'heart_rate_variability_sdnn' ? 'Readings' : 'Samples', value: sampleCount.toLocaleString()}
+    : {key: 'Days recorded', value: String(daysRecorded), extra: daysInWindow ? `/ ${daysInWindow}` : undefined};
+  return [
+    stat('Min', stats?.min, entry.def, weightUnit),
+    {key: 'Median', value: med != null ? formatValue(med, entry.def, weightUnit) : '—'},
+    stat('Max', stats?.max, entry.def, weightUnit),
+    countStat,
+  ];
+}
+
+function presenceFromPoints(days: string[], points: {t: string, v: number}[]): (number | null)[] {
+  const byDay = new Set<string>();
+  for (const point of points) {
+    const day = point.t.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) byDay.add(day);
+  }
+  return days.map((day) => (byDay.has(day) ? 1 : null));
 }
 
 function buildBar(entry: CatalogEntry, days: string[], series: HealthSeries, unit: string): {glance: GlanceRow, section: VisitSummarySection} {
@@ -1023,6 +1157,10 @@ function collectRecordedDates(
     const series = seriesById[entry.id];
     for (const bucket of series?.daily || []) dates.add(bucket.date);
     for (const night of series?.nights || []) dates.add(night.date);
+    for (const point of series?.points || []) {
+      const day = point.t.slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) dates.add(day);
+    }
   }
   for (const sample of samples) {
     const day = sample.start_time.slice(0, 10);
@@ -1081,31 +1219,42 @@ function samplingLabel(id: string, sampleCount: number, daysRecorded: number, da
   return `Med · ${sampleCount} readings`;
 }
 
-function specFor(def: MetricDef, unit: string): string {
+function specFor(def: MetricDef, unit: string, sampleLevel = false): string {
   switch (def.id) {
-    case 'heart_rate': return `${unit} · daily range`;
-    case 'resting_heart_rate': return `${unit} · one value per day`;
+    case 'heart_rate':
+      return sampleLevel ? `${unit} · individual samples` : `${unit} · daily range`;
+    case 'resting_heart_rate':
+      return sampleLevel ? `${unit} · individual samples` : `${unit} · one value per day`;
     case 'heart_rate_variability_sdnn': return 'ms · SDNN';
     case 'step_count': return 'count · per day';
     case 'sleep_stage': return 'hours · by night';
     case 'blood_pressure': return 'mmHg · individual readings';
-    case 'body_mass':
-    case 'body_temperature':
     case 'oxygen_saturation':
+    case 'body_mass':
+      return sampleLevel ? `${unit} · individual samples` : `${unit} · daily`;
+    case 'body_temperature':
       return `${unit} · individual readings`;
     default:
       return unit ? `${unit}` : '';
   }
 }
 
-function qualityNote(entry: CatalogEntry, missing: string[], samples: HealthSample[] = []): string {
+function qualityNote(
+  entry: CatalogEntry,
+  missing: string[],
+  samples: HealthSample[] = [],
+  sampleLevel = false,
+): string {
   const gaps = namedGaps(missing);
   const device = samples.map((s) => s.device_name || s.source_name).find(Boolean)
     || entry.summaries.map((s) => s.device_name || s.source_name).find(Boolean);
   const watch = !!device && /watch/i.test(device);
   const notes: Record<string, string> = {
-    heart_rate: '<b>Band shows each day’s low-to-high range; line is the daily average.</b> Averages hide spikes, so the daily high and low are kept rather than smoothed away.'
-      + (watch ? ' Continuous optical sensor.' : ''),
+    heart_rate: sampleLevel
+      ? '<b>Each point is a recorded heart-rate sample in this window.</b>'
+        + (watch ? ' Continuous optical sensor.' : '')
+      : '<b>Band shows each day’s low-to-high range; line is the daily average.</b> Averages hide spikes, so the daily high and low are kept rather than smoothed away.'
+        + (watch ? ' Continuous optical sensor.' : ''),
     resting_heart_rate: watch
       ? '<b>Measured overnight by the watch.</b> Consumer-grade, generally tracks a clinical resting HR within a few bpm.'
       : '<b>A daily resting rate from a consumer device.</b> Generally tracks a clinical resting HR within a few bpm.',

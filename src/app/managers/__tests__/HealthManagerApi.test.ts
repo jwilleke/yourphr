@@ -596,8 +596,10 @@ describe('series', () => {
         { date: '2026-06-01', value: 80, min: 60, max: 100, n: 1 },
         { date: '2026-06-02', value: 70, min: 70, max: 70, n: 1 },
       ]);
+      expect(short.stats).toEqual({ min: 60, max: 100, avg: 75 });
       const long = await health.series(jim, { metricTypes: ['heart_rate'], mode: 'daily-stats', startAfter: '2026-06-01T00:00:00Z', startBefore: '2026-09-01T00:00:00Z' });
       expect(long.daily).toEqual([{ date: '2026-06-01', value: 75, n: 2 }]);
+      expect(long.stats).toEqual({ min: 60, max: 100, avg: 75 });
     });
   });
 
