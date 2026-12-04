@@ -13,7 +13,9 @@
  * - yourphr.health.device-intake.enabled is its own switch, off by default: a device key's upload
  *   is 403 and is not logged as an upload, while a signed-in session still uploads;
  * - a store failure during an upload answers 503 with a Retry-After header, logs its cause for the
- *   operator, and the same upload sent again succeeds (yourphr#991).
+ *   operator, and the same upload sent again succeeds (yourphr#991);
+ * - health turned on with no database key answers 503 with the boot reason, asks for no retry,
+ *   logs no upload, and creates no samples file.
  *
  * A harness rather than a vitest file for the reason scripts/agent-token-tests.ts gives:
  * `check:boundary` refuses `fetch` under src/. Synthetic values only.
@@ -27,6 +29,7 @@ import { TEST_DATABASE_KEY } from '../src/app/managers/__tests__/testDatabaseKey
 import { ApiContext } from '../src/framework/ApiContext.js';
 import { createYourPhrServer } from '../src/server.js';
 import { HEALTH_STORE_RETRY_AFTER_SECONDS } from '../src/app/managers/HealthManager.js';
+import { healthKeyRefusal } from '../src/app/health/key-required.js';
 import { appLog } from '../src/log/index.js';
 
 const results: { name: string; ok: boolean; detail: string }[] = [];
@@ -251,11 +254,44 @@ async function retryLater(): Promise<void> {
   }
 }
 
+async function healthOnWithoutDatabaseKey(): Promise<void> {
+  console.log('\n-- health switched on without a database key says why, and stores nothing (yourphr#991)');
+  const dir = mkdtempSync(join(tmpdir(), 'yourphr-health-nokey-'));
+  const h = await boot(dir, {
+    YOURPHR_DATABASE_ENCRYPTION_KEY: '',
+    YOURPHR_HEALTH_ENABLED: 'true',
+    YOURPHR_DEVICES_ENABLED: 'true',
+    YOURPHR_HEALTH_DEVICE_INTAKE_ENABLED: 'true',
+  });
+  try {
+    const session = await signIn(h.base);
+    const res = await call(h.base, session, '/api/secure/health/samples', 'POST', { samples: [step('s1')] });
+    const body = (await res.json()) as { success?: boolean; error?: string };
+    const why = healthKeyRefusal();
+    check('no key: 503', res.status === 503, String(res.status));
+    check('no key: success is false and the error is the boot reason', body.success === false && body.error === why, body.error ?? '');
+    check('no key: no Retry-After — the same upload cannot succeed until the key is set', res.headers.get('retry-after') === null);
+    const key = await deviceKey(h.base, session);
+    const posted = await call(h.base, key, '/api/secure/health/samples', 'POST', { samples: [step('d1')] });
+    const postedBody = (await posted.json()) as { error?: string };
+    check('no key: a device key gets the same reason', posted.status === 503 && postedBody.error === why, `${posted.status} ${postedBody.error ?? ''}`);
+    check('no key: sync-state says the same', (await call(h.base, key, '/api/secure/health/sync-state')).status === 503);
+    const log = JSON.stringify(await (await call(h.base, session, '/api/secure/account/access-log')).json());
+    check('no key: the refused upload is not logged as an upload', !log.includes('Health samples (add)'));
+    check('no key: no health manager and no samples file', !h.stores.engine.has('health')
+      && !existsSync(h.stores.engine.managers.configuration.getString('yourphr.phd-samples.location')));
+  } finally {
+    await h.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   await refusedWritesNothing();
   await deletionReachesSamples();
   await deviceIntakeSwitch();
   await retryLater();
+  await healthOnWithoutDatabaseKey();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   if (failed.length) process.exit(1);
