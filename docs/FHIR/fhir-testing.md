@@ -142,7 +142,7 @@ fallback is needed. If `.well-known` ever 404s, the OAuth URIs are also in `{bas
 - __Relay:__ `https://relay.nerdsbythehour.com` — `/callback` (open), `/pending` (shared-secret gated), `/healthz`, `/metrics` (in-cluster). Issue #50.
 - __Backend endpoints:__ `POST /api/secure/source/authorize`, `POST /api/secure/source/connect`. Issue #51.
 - __Frontend:__ Medical Sources → "Connect a SMART source (beta)". Issue #52.
-- __Config (env):__ `YOURPHR_RELAY_URL` (default `https://relay.nerdsbythehour.com`), `YOURPHR_RELAY_SECRET` (shared with the relay).
+- __Config (v3):__ settings `yourphr.relay.public-url` and `yourphr.relay.url` (Admin → Configuration; default `https://relay.nerdsbythehour.com`), and the environment secret `YOURPHR_RELAY_SECRET` (shared with the relay). `YOURPHR_RELAY_URL` was the Go stack's variable and is not read by v3 ([#870](https://github.com/jwilleke/yourphr/issues/870)).
 - __Design:__ [`../planning/smart-on-fhir/smart-on-fhir.md`](../planning/smart-on-fhir/smart-on-fhir.md), [`../planning/smart-on-fhir/oauth-gateway.md`](../planning/smart-on-fhir/oauth-gateway.md).
 - __Epic:__ #20. Veradigm integration: #53.
 
@@ -158,7 +158,7 @@ and `relay: timed out waiting for authorization code`. The relay *did* store the
 (`relay: stored authorization code for state=…`), but the backend never retrieved it.
 __Cause:__ the backend (in-cluster) was polling the relay's __public__ Cloudflare URL, which
 hairpins out to Cloudflare and back through the tunnel and times out.
-__Fix:__ set `YOURPHR_RELAY_URL=http://yourphr-relay.yourphr.svc.cluster.local:8080` on the app
+__Fix:__ (Go stack; on v3 set the `yourphr.relay.url` setting to `http://yourphr-relay.yourphr.svc.cluster.local:8080` instead) set `YOURPHR_RELAY_URL=http://yourphr-relay.yourphr.svc.cluster.local:8080` on the app
 Deployment so it polls the relay pod directly (mj-infra-flux#109). The provider `redirect_uri`
 stays the public `/callback`; only the backend *poll* moves in-cluster.
 

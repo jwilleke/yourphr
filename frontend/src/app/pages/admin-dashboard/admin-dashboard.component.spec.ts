@@ -12,9 +12,9 @@ const READY_RELAY: RelayConfig = {
   callback_url: 'https://relay.example.org/callback',
   configured: true,
   ready: true,
-  public_url: {value: 'https://relay.example.org', source: 'configured', config_key: 'relay.public_url', env_var: 'YOURPHR_RELAY_PUBLIC_URL'},
-  poll_url: {value: 'http://yourphr-relay.yourphr.svc:8080', source: 'configured', config_key: 'relay.url', env_var: 'YOURPHR_RELAY_URL'},
-  secret: {value: '', source: 'configured', config_key: 'relay.secret', env_var: 'YOURPHR_RELAY_SECRET'},
+  public_url: {value: 'https://relay.example.org', source: 'configured', config_key: 'yourphr.relay.public-url'},
+  poll_url: {value: 'http://yourphr-relay.yourphr.svc:8080', source: 'configured', config_key: 'yourphr.relay.url'},
+  secret: {value: '', source: 'configured', config_key: 'yourphr.relay.secret', env_var: 'YOURPHR_RELAY_SECRET'},
 };
 
 // Nothing configured: everything fell back to the project default and no secret is set.
@@ -22,9 +22,9 @@ const DEFAULTED_RELAY: RelayConfig = {
   callback_url: 'https://relay.nerdsbythehour.com/callback',
   configured: false,
   ready: false,
-  public_url: {value: 'https://relay.nerdsbythehour.com', source: 'default'},
-  poll_url: {value: 'https://relay.nerdsbythehour.com', source: 'default'},
-  secret: {value: '', source: 'unset', config_key: 'relay.secret', env_var: 'YOURPHR_RELAY_SECRET'},
+  public_url: {value: 'https://relay.nerdsbythehour.com', source: 'default', config_key: 'yourphr.relay.public-url'},
+  poll_url: {value: 'https://relay.nerdsbythehour.com', source: 'default', config_key: 'yourphr.relay.url'},
+  secret: {value: '', source: 'unset', config_key: 'yourphr.relay.secret', env_var: 'YOURPHR_RELAY_SECRET'},
 };
 
 const EMPTY_INSTANCE: InstanceSettings = {name: '', contact_email: '', contact_url: ''};
@@ -195,6 +195,20 @@ describe('AdminDashboardComponent', () => {
     const fixture = setup(DEFAULTED_RELAY);
     expandRelay(fixture);
     expect(fixture.nativeElement.textContent).toContain('YOURPHR_RELAY_SECRET');
+  });
+
+  // #870: the card sent operators to set YOURPHR_RELAY_URL / YOURPHR_RELAY_PUBLIC_URL, which v3 does not
+  // read. The addresses are settings, so the card names the setting; only the secret names a variable.
+  it('names the Configuration setting, not an environment variable, for the two relay addresses', () => {
+    const fixture = setup(READY_RELAY);
+    expandRelay(fixture);
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('yourphr.relay.public-url');
+    expect(text).toContain('yourphr.relay.url');
+    expect(text).toContain('Admin → Configuration');
+    expect(text).toContain('YOURPHR_RELAY_SECRET');
+    expect(text).not.toContain('YOURPHR_RELAY_URL');
+    expect(text).not.toContain('YOURPHR_RELAY_PUBLIC_URL');
   });
 
   it('collapses by default and toggles open and shut', () => {

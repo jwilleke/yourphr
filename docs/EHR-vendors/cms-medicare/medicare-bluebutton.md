@@ -65,8 +65,9 @@ Set on the app deployment (never commit secrets):
 YOURPHR_SANDBOX_BLUEBUTTON_CLIENT_ID=…
 YOURPHR_SANDBOX_BLUEBUTTON_CLIENT_SECRET=…
 # Plus relay — see Relay callback
-YOURPHR_RELAY_PUBLIC_URL=https://your-public-relay.example
 YOURPHR_RELAY_SECRET=…   # same secret as the relay process
+# The relay's public address is a setting, not a variable: Admin → Configuration →
+# yourphr.relay.public-url = https://your-public-relay.example  (YOURPHR_RELAY_PUBLIC_URL is not read in v3)
 ```
 
 On startup, YourPHR upserts __Medicare — Blue Button 2.0 (Sandbox)__ as `environment=sandbox`, enabled. Test from Admin → __Sandbox__, not patient Sources.
