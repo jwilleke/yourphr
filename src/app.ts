@@ -416,7 +416,7 @@ async function glossaryProviderFor(name: string, env: Record<string, string | un
   if (name === 'null') return new NullGlossaryProvider();
   if (name === 'medlineplus') {
     const { MedlinePlusGlossaryProvider } = await import('./app/providers/MedlinePlusGlossaryProvider.js');
-    return new MedlinePlusGlossaryProvider({ allowInternal: env['SPIKE_TEST_ALLOW_INTERNAL'] === '1', policy, transport });
+    return new MedlinePlusGlossaryProvider({ policy, transport });
   }
   throw new Error(`glossary.provider: unknown provider '${name}' (medlineplus or null)`);
 }
@@ -430,7 +430,7 @@ async function npiLookupFor(name: string, env: Record<string, string | undefined
   if (name === 'null') return new NullNpiLookupProvider();
   if (name === 'nlm') {
     const { NlmNpiLookupProvider } = await import('./app/providers/NlmNpiLookupProvider.js');
-    return new NlmNpiLookupProvider({ allowInternal: env['SPIKE_TEST_ALLOW_INTERNAL'] === '1', policy, transport });
+    return new NlmNpiLookupProvider({ policy, transport });
   }
   throw new Error(`lookups.npi.provider: unknown provider '${name}' (nlm or null)`);
 }
@@ -473,7 +473,7 @@ async function sourceClientFor(name: string, env: Record<string, string | undefi
   if (name === 'null') return new NullSourceClientProvider();
   if (name === 'smart') {
     const { SmartSourceClientProvider } = await import('./app/providers/SmartSourceClientProvider.js');
-    return new SmartSourceClientProvider({ allowInternal: env['SPIKE_TEST_ALLOW_INTERNAL'] === '1', policy, transport, clientKey });
+    return new SmartSourceClientProvider({ policy, transport, clientKey });
   }
   throw new Error(`sources.client.provider: unknown provider '${name}' (smart or null)`);
 }
@@ -655,7 +655,6 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   if (egress.malformed.length > 0) appLog.error(`egress policy: ${egress.malformed.length} range(s) are not valid CIDR and were ignored: ${egress.malformed.map((r) => `'${r}'`).join(', ')} — fix ${ALLOWED_RANGES_KEY} / ${DENIED_RANGES_KEY} on Admin -> Configuration`);
   const egressPolicy = egress.policy;
   const sourceClient = await sourceClientFor(config.getString('yourphr.sources.client.provider'), env, egressPolicy, options.transport, clientKey);
-  const allowInternal = env['SPIKE_TEST_ALLOW_INTERNAL'] === '1';
   // Upload converters (yourphr#735): C-CDA through the fhir-converter sidecar. Its settings are
   // read per call, so an operator setting the address on Admin -> Configuration needs no restart.
   const { CdaSidecarConverterProvider, CDA_SETTING_KEYS } = await import('./app/providers/CdaSidecarConverterProvider.js');
@@ -670,15 +669,14 @@ export async function openStores(dataDir: string, env: Record<string, string | u
     events,
     log: (line) => appLog.info(line),
     converters: [cdaConverter],
-    allowInternal,
   }));
   // 8. Catalog (yourphr#613): what the instance can connect to; connects through Sources and the same client.
   // The SMART OAuth relay (yourphr#700): derives redirect_uri and polls the authorization code
   // home, so provider connect completes without this instance being publicly reachable.
   const { RelayProvider } = await import('./app/providers/RelayProvider.js');
   const { OutboundHttp } = await import('./http/index.js');
-  const relay = new RelayProvider(engine, new OutboundHttp({ allowInternal, policy: egressPolicy, transport: options.transport }));
-  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(db), sourceClient, { allowInternal, policy: egressPolicy, log: (line) => appLog.warn(line), relay, clientKey }));
+  const relay = new RelayProvider(engine, new OutboundHttp({ policy: egressPolicy, transport: options.transport }));
+  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(db), sourceClient, { policy: egressPolicy, log: (line) => appLog.warn(line), relay, clientKey }));
   // The glossary (yourphr#640): plain-language explanations of coded values, cached locally.
   engine.register('glossary', new GlossaryManager(engine, await glossaryProviderFor(config.getString('yourphr.glossary.provider'), env, egressPolicy, options.transport), new SqliteGlossaryCache(db), (line) => appLog.info(line)));
   // Reference lookups for the patient's forms (yourphr#774), asked by the server, never the browser.

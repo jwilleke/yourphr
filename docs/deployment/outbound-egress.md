@@ -26,6 +26,6 @@ If your FHIR server is on your own network (for example `192.168.68.20`), open _
 - The settings are read once when the server starts: restart after changing them.
 - Nothing stops the server from starting over a mistake. An allowed range that reaches the "Never" rows is dropped and logged (`egress policy: …`); a malformed range is logged as an error and ignored.
 
-## What replaced `SPIKE_TEST_ALLOW_INTERNAL`
+## Upgrading from `SPIKE_TEST_ALLOW_INTERNAL`
 
-That variable switched the whole guard off. It is being retired ([#898](https://github.com/jwilleke/yourphr/issues/898)); a range opened above is the supported way to reach a LAN host, and loopback is never openable.
+That environment variable switched the whole guard off, loopback and cloud metadata included. It is gone ([#898](https://github.com/jwilleke/yourphr/issues/898)): setting it does nothing, and so does the `yourphr migrate --allow-internal` flag, which is now refused as an unknown flag. If you used it to reach a FHIR server on your LAN, open that one range as above instead. If you used it for a server on the same machine (loopback), there is no replacement by design: put the server behind a name that resolves to a private address and open that range.

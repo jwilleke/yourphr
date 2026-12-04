@@ -4,7 +4,7 @@
  *
  *   yourphr migrate --go <go.db> --data <data dir>
  *                   [--go-key <sqlcipher key>] [--go-data <go data root>]
- *                   [--user <account>] [--go-answers <go-ids.json>] [--allow-internal]
+ *                   [--user <account>] [--go-answers <go-ids.json>]
  *
  * --go        the Go database — a COPY taken under the maintenance freeze; opened read-only
  * --data      this stack's data root — the same directory the server is pointed at
@@ -13,8 +13,6 @@
  * --user      migrate one account only
  * --go-answers  TestShadowExport output for --user: the stronger verification, through Go's own
  *               read path rather than its tables
- * --allow-internal  accept catalog URLs the SSRF guard would refuse (loopback sandboxes). Never
- *                   against production.
  *
  * Exit 0 only when the verification agrees for every account and every resource type. Exit 1
  * otherwise — and the report says where. Re-running is safe: every step is one-way.
@@ -24,13 +22,13 @@ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import dotenv from 'dotenv';
 import { openStores } from '../app.js';
 import { formatReport, migrateFromGo, openGoDatabase } from '../migrate/tool.js';
-import { flag, has, unknownFlags } from './args.js';
+import { flag, unknownFlags } from './args.js';
 
 const VALUED = ['--go', '--data', '--go-key', '--go-data', '--user', '--go-answers'] as const;
-const VALUELESS = ['--allow-internal'] as const;
+const VALUELESS = [] as const;
 
 export const MIGRATE_USAGE =
-  'usage: yourphr migrate --go <go.db> --data <data dir> [--go-key <key>] [--go-data <dir>] [--user <account>] [--go-answers <file>] [--allow-internal]';
+  'usage: yourphr migrate --go <go.db> --data <data dir> [--go-key <key>] [--go-data <dir>] [--user <account>] [--go-answers <file>]';
 
 const EX_USAGE = 2;
 
@@ -81,7 +79,6 @@ export async function migrate(argv: string[]): Promise<number> {
     const report = await migrateFromGo(goDb, stores, {
       onlyUser,
       goDataDir: resolve(flag(argv, '--go-data') ?? dirname(goResolved)),
-      allowInternalUrls: has(argv, '--allow-internal'),
       goAnswers: answersPath && onlyUser ? { username: onlyUser, answers: JSON.parse(readFileSync(resolve(answersPath), 'utf8')) as Record<string, string[]> } : undefined,
       log: (line) => console.log(`-> ${line}`),
     });

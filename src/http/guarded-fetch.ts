@@ -53,11 +53,6 @@ export interface GuardedFetchOptions {
   maxBytes?: number;
   timeoutMs?: number;
   headers?: Record<string, string>;
-  /**
-   * Turns the guard OFF, loopback and cloud metadata included. Retired by yourphr#898 — accepted in
-   * this step only so the harnesses can move onto the injected transport first (yourphr#899).
-   */
-  allowInternal?: boolean;
   method?: 'GET' | 'POST';
   /** Sent form-encoded. Used by the OAuth token endpoint, which is why this exists at all. */
   form?: Record<string, string>;
@@ -100,12 +95,11 @@ export async function guardedFetch(target: string, options: GuardedFetchOptions 
   const maxBytes = options.maxBytes ?? DEFAULTS.maxBytes;
   const timeoutMs = options.timeoutMs ?? DEFAULTS.timeoutMs;
   const policy = options.policy ?? DEFAULT_EGRESS_POLICY;
-  const allowInternal = options.allowInternal ?? false;
   const transport = options.transport ?? nodeTransport;
 
   // keepAlive: false is load-bearing. A pooled connection skips resolution on reuse, so the guard would
   // run for the first request to a host and never again.
-  const agentOptions = allowInternal ? { keepAlive: false } : { lookup: guardedLookup(policy, options.resolver), keepAlive: false };
+  const agentOptions = { lookup: guardedLookup(policy, options.resolver), keepAlive: false };
   const agents = { http: new HttpAgent(agentOptions), https: new HttpsAgent(agentOptions) };
 
   const chain: string[] = [];
@@ -120,7 +114,7 @@ export async function guardedFetch(target: string, options: GuardedFetchOptions 
   const requestContentType = options.form ? 'application/x-www-form-urlencoded' : 'application/json';
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const checked = validateUrl(current, allowInternal || policy);
+    const checked = validateUrl(current, policy);
     if (!checked.ok) {
       throw new Error(checked.reason);
     }

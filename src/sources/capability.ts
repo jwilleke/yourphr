@@ -37,9 +37,9 @@ export interface SourceCapability {
 export async function readCapability(
   fhirBaseUrl: string,
   accessToken: string,
-  options: { allowInternal?: boolean; policy?: EgressPolicy; transport?: Transport; nowSeconds?: number } = {}
+  options: { policy?: EgressPolicy; transport?: Transport; nowSeconds?: number } = {}
 ): Promise<{ capability?: SourceCapability; reason: string }> {
-  const http = new OutboundHttp({ allowInternal: options.allowInternal, policy: options.policy, transport: options.transport });
+  const http = new OutboundHttp({ policy: options.policy, transport: options.transport });
   const url = `${fhirBaseUrl.replace(/\/$/, '')}/metadata`;
   let body: string;
   try {

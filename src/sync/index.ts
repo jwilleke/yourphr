@@ -28,8 +28,6 @@ export interface SyncOptions {
    * fails where sending nothing succeeds.
    */
   accessToken: string;
-  /** Tests only. Disables the SSRF guard so a loopback fake can be reached. */
-  allowInternal?: boolean;
   /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
   policy?: EgressPolicy;
   /** How a request is carried; a test passes one that reaches its fake servers (yourphr#899). */
@@ -37,7 +35,7 @@ export interface SyncOptions {
   /**
    * The caller's guarded HTTP capability (yourphr#760). `src/sources` never makes its own: handing
    * one in is what keeps `scripts/check-http-boundary.sh` meaningful, and is the shape an extracted
-   * package would require. One is built from `allowInternal` when a caller passes none.
+   * package would require. One is built from `policy` and `transport` when a caller passes none.
    */
   http?: OutboundHttp;
   /** Refused past this, rather than paging forever on a server that always returns a next link. */
