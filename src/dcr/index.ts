@@ -19,6 +19,7 @@
  *     rest of the registration would wire that theft in.
  */
 import { OutboundHttp } from '../http/index.js';
+import type { EgressPolicy } from '../http/index.js';
 import { validateDiscoveredEndpoint } from '../sources/index.js';
 
 export interface DcrRequest {
@@ -29,8 +30,10 @@ export interface DcrRequest {
   redirectUris: string[];
   /** Epic-style: the access token from the FIRST authorization authorizes the registration. */
   initialAccessToken?: string;
-  /** Tests only. */
+  /** Tests only. Retired by yourphr#898. */
   allowInternal?: boolean;
+  /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
+  policy?: EgressPolicy;
 }
 
 export interface DynamicClient {
@@ -43,10 +46,10 @@ export interface DynamicClient {
 export async function registerDynamicClient(request: DcrRequest): Promise<DynamicClient> {
   // Same gauntlet as the token endpoint — see the module header.
   const endpoint = validateDiscoveredEndpoint(
-    'registration_endpoint', request.registrationEndpoint, request.baseIsHttps, request.allowInternal ?? false
+    'registration_endpoint', request.registrationEndpoint, request.baseIsHttps, request.allowInternal ?? false, request.policy
   );
 
-  const http = new OutboundHttp({ allowInternal: request.allowInternal });
+  const http = new OutboundHttp({ allowInternal: request.allowInternal, policy: request.policy });
   const response = await http.get(endpoint.href, {
     method: 'POST',
     json: {

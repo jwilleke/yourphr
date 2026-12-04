@@ -10,7 +10,7 @@
  * exactly the way a hardcoded URL is not.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { OutboundHttp, validateUrl, type GuardedResponse } from '../http/index.js';
+import { OutboundHttp, validateUrl, type EgressPolicy, type GuardedResponse } from '../http/index.js';
 import { CLIENT_ASSERTION_TYPE, clientAssertion, type ClientKey } from './client-key.js';
 
 /**
@@ -31,8 +31,10 @@ export interface SmartConfig {
   clientKey?: ClientKey;
   redirectUri: string;
   scopes: string[];
-  /** Tests only — drives loopback servers. Disables the SSRF guard. */
+  /** Tests only — drives loopback servers. Disables the SSRF guard. Retired by yourphr#898. */
   allowInternal?: boolean;
+  /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
+  policy?: EgressPolicy;
 }
 
 export interface Endpoints {
@@ -75,9 +77,10 @@ export function validateDiscoveredEndpoint(
   name: string,
   raw: string,
   baseIsHttps: boolean,
-  allowInternal = false
+  allowInternal = false,
+  policy?: EgressPolicy
 ): URL {
-  const checked = validateUrl(raw, allowInternal);
+  const checked = validateUrl(raw, allowInternal || policy);
   if (!checked.ok) {
     throw new Error(`smart-configuration ${name} rejected: ${checked.reason}`);
   }
@@ -120,13 +123,13 @@ export class SmartClient {
 
   constructor(config: SmartConfig) {
     this.config = config;
-    this.http = new OutboundHttp({ allowInternal: config.allowInternal });
+    this.http = new OutboundHttp({ allowInternal: config.allowInternal, policy: config.policy });
   }
 
   /** GET {base}/.well-known/smart-configuration */
   async discover(): Promise<Endpoints> {
     const base = this.config.fhirBaseUrl.replace(/\/+$/, '');
-    const checkedBase = validateUrl(base, this.config.allowInternal ?? false);
+    const checkedBase = validateUrl(base, this.config.allowInternal || this.config.policy);
     if (!checkedBase.ok) {
       throw new Error(`FHIR base URL rejected: ${checkedBase.reason}`);
     }
@@ -152,8 +155,8 @@ export class SmartClient {
     const baseIsHttps = checkedBase.url.protocol === 'https:';
     const allowInternal = this.config.allowInternal ?? false;
     return {
-      authorization: validateDiscoveredEndpoint('authorization_endpoint', authorization, baseIsHttps, allowInternal).href,
-      token: validateDiscoveredEndpoint('token_endpoint', token, baseIsHttps, allowInternal).href,
+      authorization: validateDiscoveredEndpoint('authorization_endpoint', authorization, baseIsHttps, allowInternal, this.config.policy).href,
+      token: validateDiscoveredEndpoint('token_endpoint', token, baseIsHttps, allowInternal, this.config.policy).href,
     };
   }
 

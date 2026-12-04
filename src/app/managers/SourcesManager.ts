@@ -98,7 +98,7 @@ export interface SourcesOptions {
    * per-category fan-out multiplies the searches a single type makes.
    */
   maxPagesPerSync?: number;
-  /** Tests only — lets a loopback fake serve `/metadata`; the SSRF guard stays on everywhere else. */
+  /** Tests only — lets a loopback fake serve `/metadata`; the SSRF guard stays on everywhere else. Retired by yourphr#898. */
   allowInternal?: boolean;
   log?: (line: string) => void;
   events?: EventBus;

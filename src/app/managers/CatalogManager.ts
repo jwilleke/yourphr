@@ -19,7 +19,7 @@
 import { BaseManager, type BackupData } from '../../framework/BaseManager.js';
 import type { Engine } from '../../framework/Engine.js';
 import { ApiError, type ApiContext } from '../../framework/ApiContext.js';
-import { validateUrl } from '../../http/index.js';
+import { validateUrl, type EgressPolicy } from '../../http/index.js';
 import { type BaseCatalogProvider, type CatalogEntry, type CatalogFields, type ProviderEnvironment } from '../providers/BaseCatalogProvider.js';
 import { type BaseSourceClientProvider, SourceClientError } from '../providers/BaseSourceClientProvider.js';
 import { catalogEntryShape, connectableShape, connectionPolicy, normalizeConsentPolicy, normalizePreConnectProfile, normalizeTokenAuthMethod } from '../../catalog/index.js';
@@ -66,6 +66,8 @@ export interface CatalogImportReport {
 export interface CatalogOptions {
   /** Tests only — lets loopback fakes into the catalog (the SSRF guard stays on for everything else). */
   allowInternal?: boolean;
+  /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
+  policy?: EgressPolicy;
   log?: (line: string) => void;
   /** The SMART OAuth relay (yourphr#700). Absent = no relay: callers must supply redirect_uri and code. */
   relay?: RelayProvider;
@@ -115,7 +117,7 @@ export class CatalogManager extends BaseManager {
   private checkUrls(fields: Pick<CatalogFields, 'fhirBaseUrl' | 'authorizeUrlOverride' | 'environment'>, allowInternal = this.options.allowInternal ?? false): void {
     for (const [field, value] of [['fhirBaseUrl', fields.fhirBaseUrl], ['authorizeUrlOverride', fields.authorizeUrlOverride]] as const) {
       if (value === '' && field === 'authorizeUrlOverride') continue;
-      const checked = validateUrl(value, allowInternal);
+      const checked = validateUrl(value, allowInternal || this.options.policy);
       if (!checked.ok) throw new ApiError(400, `${field} rejected: ${checked.reason}`);
       if (fields.environment === 'production' && checked.url.protocol !== 'https:') throw new ApiError(400, `${field} must be https for a production provider`);
     }
