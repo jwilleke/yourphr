@@ -325,7 +325,9 @@
                       <td><span class="badge" [ngClass]="sourceBadgeClass(cfg.public_url)">{{ sourceLabel(cfg.public_url) }}</span></td>
                       <td>@if (cfg.public_url.env_var) {
                         <code>{{ cfg.public_url.env_var }}</code>
-                        }@if (!cfg.public_url.env_var) {
+                        }@if (!cfg.public_url.env_var && cfg.public_url.config_key) {
+                        <code>{{ cfg.public_url.config_key }}</code><br><small class="tx-gray-500">Admin → Configuration</small>
+                        }@if (!cfg.public_url.env_var && !cfg.public_url.config_key) {
                         <span class="tx-gray-500">—</span>
                       }</td>
                     </tr>
@@ -335,7 +337,9 @@
                       <td><span class="badge" [ngClass]="sourceBadgeClass(cfg.poll_url)">{{ sourceLabel(cfg.poll_url) }}</span></td>
                       <td>@if (cfg.poll_url.env_var) {
                         <code>{{ cfg.poll_url.env_var }}</code>
-                        }@if (!cfg.poll_url.env_var) {
+                        }@if (!cfg.poll_url.env_var && cfg.poll_url.config_key) {
+                        <code>{{ cfg.poll_url.config_key }}</code><br><small class="tx-gray-500">Admin → Configuration</small>
+                        }@if (!cfg.poll_url.env_var && !cfg.poll_url.config_key) {
                         <span class="tx-gray-500">—</span>
                       }</td>
                     </tr>

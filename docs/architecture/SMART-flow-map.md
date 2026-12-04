@@ -183,6 +183,8 @@ Same exchange / patient-id / `CreateSource` / background sync sequence as catalo
 
 ### Backend client (`backend/pkg/relay`)
 
+> __Go stack, historical.__ In v3 (`src/app/providers/RelayProvider.ts`) the two addresses are the settings `yourphr.relay.public-url` and `yourphr.relay.url` on Admin → Configuration; `YOURPHR_RELAY_URL` and `YOURPHR_RELAY_PUBLIC_URL` are not read. Only the secret is an environment variable, `YOURPHR_RELAY_SECRET` ([#870](https://github.com/jwilleke/yourphr/issues/870)).
+
 | Symbol | Value / rule |
 |---|---|
 | `DefaultBaseURL` | `https://relay.nerdsbythehour.com` |

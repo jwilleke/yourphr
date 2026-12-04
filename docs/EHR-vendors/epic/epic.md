@@ -79,9 +79,10 @@ Everything yourPHR syncs from Epic qualifies in R4 except `MedicationStatement` 
   YourPHR never holds a shared credential.
 - After login, Epic redirects the browser to a __public relay__ that only
   bounces the short-lived authorization `code` (never tokens). The default is
-  `https://relay.nerdsbythehour.com`; override with `YOURPHR_RELAY_PUBLIC_URL`
-  (the origin the provider redirects to) plus `YOURPHR_RELAY_URL` /
-  `YOURPHR_RELAY_SECRET` (where the backend polls). No frontend rebuild is
+  `https://relay.nerdsbythehour.com`; override with the `yourphr.relay.public-url`
+  setting (the origin the provider redirects to) and `yourphr.relay.url` (where
+  the backend polls) on Admin → Configuration. Either way the shared secret
+  `YOURPHR_RELAY_SECRET` must be set, or no connect completes (#870). No frontend rebuild is
   needed — see [`../../relay/README.md`](../../../relay/README.md).
 - The redirect URI registered with Epic must __exactly__ match the relay
   callback: `https://relay.nerdsbythehour.com/callback` (or your own relay's
@@ -167,7 +168,7 @@ is the supported verification path.
 - __`redirect_uri` mismatch / invalid redirect at Epic.__ The URI registered in
   Step 1 must match the relay callback __character-for-character__, including
   scheme and path. Confirm whether your instance uses the default relay or a
-  self-hosted one (`YOURPHR_RELAY_URL`).
+  self-hosted one (`yourphr.relay.public-url`; the admin dashboard's relay card shows the effective callback).
 - __"Connection failed … complete the login and try again."__ The backend polls
   the relay for the code (login wait is configurable; default is minutes, not
   30s). If login took longer, retry __Connect__ after finishing the Epic login.
