@@ -811,11 +811,44 @@ async function main(): Promise<void> {
 
   const logsBefore = await adminJson('/api/secure/admin/logs');
   const badLevel = await adminJson('/api/secure/admin/log-level', { method: 'PUT', body: JSON.stringify({ level: 'loud' }) });
-  const debugLevel = await adminJson('/api/secure/admin/log-level', { method: 'PUT', body: JSON.stringify({ level: 'debug' }) });
+  const debugLevel = await adminJson('/api/secure/admin/log-level?sample-query', {
+    method: 'PUT', headers: { 'x-test-marker': 'sample-header' }, body: JSON.stringify({ level: 'debug', marker: 'sample-body' }),
+  });
   const logsAfter = await adminJson('/api/secure/admin/logs');
   check('the Logs page: level, the selectable levels, recent lines; a level change applies at once and is itself logged',
     logsBefore.body.data['level'] === 'info' && logsBefore.body.data['valid_levels'].length === 4 && badLevel.status === 400 && debugLevel.body.data['level'] === 'debug'
       && logsAfter.body.data['level'] === 'debug' && logsAfter.body.data['lines'].some((l: string) => l.includes('log level')));
+  const requestLogs = appLog.recent().filter((line) => line.includes('http: PUT /api/secure/admin/log-level'));
+  check('the completion log records the method, path, status and duration without the query, headers or body',
+    requestLogs.filter((line) => /http: PUT \/api\/secure\/admin\/log-level 200 \d+ms$/.test(line)).length === 1
+      && requestLogs.every((line) => !/sample-query|sample-header|sample-body/.test(line)));
+
+  {
+    const records = app.engine.managers.records;
+    const countsByType = records.countsByType;
+    const summaryCompletion = /http: GET \/api\/secure\/summary 200 \d+ms$/;
+    const previousCompletion = appLog.recent().findLast((line) => summaryCompletion.test(line));
+    let slowStatus: number;
+    app.config.set('yourphr.web.request-log.level', 'off');
+    app.config.set('yourphr.web.request-log.slow-ms', 5);
+    records.countsByType = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return countsByType.apply(records, args);
+    };
+    try {
+      const response = await fetch(`${base}/api/secure/summary?slow-check-query`, authed(adminToken));
+      slowStatus = response.status;
+      await response.text();
+    } finally {
+      records.countsByType = countsByType;
+      app.config.clear('yourphr.web.request-log.level');
+      app.config.clear('yourphr.web.request-log.slow-ms');
+    }
+    const summaryLogs = appLog.recent().filter((line) => line.includes('http: GET /api/secure/summary'));
+    check('the slow request warns while the normal line is switched off',
+      slowStatus === 200 && /^\S+ WARN  http: GET \/api\/secure\/summary took \d+ms$/.test(summaryLogs.at(-1) ?? '')
+        && summaryLogs.findLast((line) => summaryCompletion.test(line)) === previousCompletion);
+  }
 
   const cfg = await adminJson('/api/secure/admin/config');
   const entries = cfg.body.data['entries'] as { key: string; value: unknown; masked: boolean; source: string; public: boolean; from_env: boolean; env_var: string; default: unknown }[];
@@ -1221,9 +1254,11 @@ async function main(): Promise<void> {
     records.searchIndex = real;
     const body = (await r.json()) as { error: string; error_id?: string };
     const logged = appLog.recent().some((l) => body.error_id !== undefined && l.includes(`[${body.error_id}]`) && l.includes('no such table'));
+    const correlated = appLog.recent().some((line) => body.error_id !== undefined
+      && line.includes('http: GET /api/secure/admin/database/search-index 500 ') && line.endsWith(`[${body.error_id}]`));
     check('an unexpected failure answers 500 with a generic message and an id — never the raw error — and the log line carries that id with the detail',
-      r.status === 500 && typeof body.error_id === 'string' && body.error.includes(body.error_id) && !body.error.includes('records.db') && logged,
-      `${r.status} ${JSON.stringify(body)} logged=${logged}`);
+      r.status === 500 && typeof body.error_id === 'string' && body.error.includes(body.error_id) && !body.error.includes('records.db') && logged && correlated,
+      `${r.status} ${JSON.stringify(body)} logged=${logged} correlated=${correlated}`);
   }
 
   // --- maintenance mode (yourphr#714) ---
