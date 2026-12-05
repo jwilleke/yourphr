@@ -72,6 +72,64 @@ describe('reading a C-CDA document', () => {
     expect(byType(got.resources, 'Immunization')).toHaveLength(1);
   });
 
+  describe('the Discharge Medications section', () => {
+    const entry = (ext: string, code: string, name: string) => `
+          <entry typeCode="DRIV">
+            <substanceAdministration classCode="SBADM" moodCode="EVN">
+              <templateId root="2.16.840.1.113883.10.20.22.4.16" extension="2014-06-09"/>
+              <id root="2.16.840.1.113883.19.5.99999.14" extension="${ext}"/>
+              <statusCode code="active"/>
+              <effectiveTime xsi:type="IVL_TS"><low value="20240110"/></effectiveTime>
+              <doseQuantity value="1"/>
+              <consumable>
+                <manufacturedProduct classCode="MANU">
+                  <templateId root="2.16.840.1.113883.10.20.22.4.23" extension="2014-06-09"/>
+                  <manufacturedMaterial>
+                    <code code="${code}" codeSystem="2.16.840.1.113883.6.88" displayName="${name}"/>
+                  </manufacturedMaterial>
+                </manufacturedProduct>
+              </consumable>
+            </substanceAdministration>
+          </entry>`;
+    const section = (entries: string) => `
+      <component>
+        <section>
+          <templateId root="2.16.840.1.113883.10.20.22.2.11.1"/>
+          <code code="10183-2" codeSystem="2.16.840.1.113883.6.1" displayName="Hospital discharge medications"/>
+          <title>Discharge Medications</title>
+          <text><list><item>Metformin 500 mg tablet</item><item>Atorvastatin 20 mg tablet</item></list></text>${entries}
+        </section>
+      </component>`;
+    const withDischarge = (entries: string) => CCD.replace('</structuredBody>', `${section(entries)}\n    </structuredBody>`);
+    const TWO = entry('dmed-1', '861007', 'metformin 500 MG Oral Tablet') + entry('dmed-2', '617310', 'atorvastatin 20 MG Oral Tablet');
+
+    it('reads each entry as a medication record, with no "not converted" note', () => {
+      const got = ok(withDischarge(TWO));
+      expect(got.partial).toBeUndefined();
+      expect(identified(got.resources, 'dmed-1')?.resourceType).toBe('MedicationRequest');
+      expect(identified(got.resources, 'dmed-2')?.resourceType).toBe('MedicationRequest');
+      expect(byType(got.resources, 'MedicationRequest')).toHaveLength(3);
+    });
+
+    it('gives the same ids every time, and one record for an entry in both sections', () => {
+      const xml = withDischarge(TWO);
+      expect(ok(xml).resources.map((r) => r.id)).toEqual(ok(xml).resources.map((r) => r.id));
+      // The same entry (same id root and extension) as the Medications section's lisinopril.
+      const again = entry('med-1', '314076', 'lisinopril 10 MG Oral Tablet').replace('99999.14', '99999.12');
+      const both = withDischarge(again + entry('dmed-2', '617310', 'atorvastatin 20 MG Oral Tablet'));
+      const meds = byType(ok(both).resources, 'MedicationRequest');
+      expect(meds.filter((r) => JSON.stringify(r.identifier ?? []).includes('"value":"med-1"'))).toHaveLength(1);
+      expect(meds).toHaveLength(2);
+    });
+
+    it('still says so for a section that stays unsupported', () => {
+      const odd = withDischarge(TWO).replace('<templateId root="2.16.840.1.113883.10.20.22.2.5.1" extension="2015-08-01"/>', '<templateId root="2.16.840.1.113883.10.20.22.2.999"/>');
+      const got = ok(odd);
+      expect(got.partial).toMatch(/2\.16\.840\.1\.113883\.10\.20\.22\.2\.999/);
+      expect(identified(got.resources, 'dmed-1')).toBeDefined();
+    });
+  });
+
   it('never echoes the document in a reason', () => {
     const got = readCcda('<ClinicalDocument xmlns="urn:hl7-org:v3"><name>Alex Synthetic</nam');
     expect(got.ok).toBe(false);
