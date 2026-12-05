@@ -38,6 +38,10 @@ In order, inside `createYourPhrServer`:
 
 A route added anywhere below step 7 inherits all of it. Do not add a route above step 3 unless it is meant to be public.
 
+When the response finishes, the server logs the method, URL pathname, status, and elapsed time. Unexpected 500 responses include the same error ID shown to the caller. Query strings, headers, and bodies are excluded from the completion log. Set `yourphr.web.request-log.level` to control the regular completion lines, or to `off` to suppress them. Slow requests still warn at `yourphr.web.request-log.slow-ms` (default 1,000 ms). Successful event streams are exempt from the slow-request warning.
+
+When the event loop recovers from a timer delay of at least one second, the server logs a stall warning with a sample of the requests still in flight. Open event-stream subscriptions are excluded from that sample once the stream is established.
+
 ## How to add a route
 
 1. Put the behaviour in a manager method that takes `ctx: ApiContext` and checks its own permission.

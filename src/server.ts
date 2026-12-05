@@ -20,7 +20,8 @@
 import type { JwkSet } from './sources/client-key.js';
 import { accessCategoryFor, consentNow, consentStatus, writeCategoryFor } from './account/index.js';
 import { healthKeyRefusal } from './app/health/key-required.js';
-import { appLog, VALID_LEVELS } from './log/index.js';
+import { appLog, VALID_LEVELS, type LogLevel } from './log/index.js';
+import { RequestStalls } from './log/request-stalls.js';
 import { randomUUID } from 'node:crypto';
 import {createServer, IncomingMessage, ServerResponse} from 'node:http';
 import { applySecurityHeaders, reportOnlyForWebDir } from './security-headers.js';
@@ -429,14 +430,46 @@ export function createYourPhrServer(options: ServerOptions) {
 
   // Hashed once from the index.html this server serves (yourphr#813) — the file does not change under it.
   const reportOnly = reportOnlyForWebDir(options.webDir);
-  return createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  const stalls = new RequestStalls((message) => appLog.warn(message));
+  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const started = performance.now();
+    const method = req.method ?? '-';
+    const inFlight = { method, path: '[invalid path]' };
+    const endTracking = () => stalls.end(inFlight);
+    stalls.begin(inFlight);
+    let errorId: string | undefined;
+    let requestLogLevel: LogLevel | 'off' = 'info';
+    let slowRequestMs = 1000;
+    res.once('finish', () => {
+      endTracking();
+      const elapsed = performance.now() - started;
+      const duration = Math.round(elapsed);
+      const { path } = inFlight;
+      const request = `${method} ${path}`;
+      if (requestLogLevel !== 'off') {
+        appLog.log(requestLogLevel, `http: ${request} ${res.statusCode} ${duration}ms${errorId ? ` [${errorId}]` : ''}`);
+      }
+      // The lifetime of an open event stream measures the subscription, not request latency.
+      const eventStream = path === '/api/secure/events/stream' && res.statusCode === 200;
+      if (elapsed >= slowRequestMs && !eventStream) {
+        appLog.warn(`http: ${request} took ${duration}ms`);
+      }
+    });
+    res.once('close', endTracking);
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
+      inFlight.path = url.pathname;
       const engine = await engineReady;
       // yourphr#314: the manager can exist with health OFF, only so account deletion reaches a sample
       // file left from when it was on. The routes exist only while health is on.
       const healthOn = (): boolean => engine.has('health') && engine.managers.health.enabled;
       const web = engine.has('configuration') ? engine.managers.configuration : undefined;
+      if (web) {
+        const level = web.getString('yourphr.web.request-log.level').trim().toLowerCase();
+        if (level === 'off' || VALID_LEVELS.includes(level as LogLevel)) requestLogLevel = level as LogLevel | 'off';
+        const threshold = web.getInt('yourphr.web.request-log.slow-ms');
+        if (Number.isFinite(threshold) && threshold > 0) slowRequestMs = threshold;
+      }
       applySecurityHeaders(res, url.pathname, {
         connectSrc: web ? web.getStringList('yourphr.web.csp.connect-src') : [],
         hsts: web ? web.getBool('yourphr.web.hsts.enabled') : false,
@@ -1356,6 +1389,7 @@ export function createYourPhrServer(options: ServerOptions) {
           // an idle connection survives a proxy; the subscription ends when the client goes away.
           res.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no'});
           res.write(sseFrame({event_type: 'keep_alive'}));
+          endTracking();
           const unsubscribe = src.events.subscribe(sessionUser, (event) => res.write(sseFrame(event)));
           const keepAlive = setInterval(() => res.write(sseFrame({event_type: 'keep_alive'})), 15_000);
           const close = (): void => { clearInterval(keepAlive); unsubscribe(); res.end(); };
@@ -2068,9 +2102,14 @@ export function createYourPhrServer(options: ServerOptions) {
         send(res, 400, {success: false, error: 'malformed path'});
         return;
       }
-      send(res, 500, serverFailure(err, req.method ?? '', (req.url ?? '/').split('?')[0] ?? '/'));
+      const failure = serverFailure(err, method, inFlight.path);
+      errorId = failure.error_id;
+      send(res, 500, failure);
     }
   });
+  server.on('listening', () => stalls.start());
+  server.on('close', () => stalls.stop());
+  return server;
 }
 
 /**
