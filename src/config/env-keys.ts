@@ -60,6 +60,10 @@ export const FALLBACK_ENV_KEYS: EnvKeyMap = {
   'yourphr.smart.client-key.private-key-file': 'YOURPHR_SMART_PRIVATE_KEY_FILE',
   'yourphr.smart.client-key.alg': 'YOURPHR_SMART_KEY_ALG',
   'yourphr.smart.client-key.kid': 'YOURPHR_SMART_KEY_ID',
+  'yourphr.smart.client-key.nonprod.private-key': 'YOURPHR_SMART_NONPROD_PRIVATE_KEY',
+  'yourphr.smart.client-key.nonprod.private-key-file': 'YOURPHR_SMART_NONPROD_PRIVATE_KEY_FILE',
+  'yourphr.smart.client-key.nonprod.alg': 'YOURPHR_SMART_NONPROD_KEY_ALG',
+  'yourphr.smart.client-key.nonprod.kid': 'YOURPHR_SMART_NONPROD_KEY_ID',
 };
 
 export interface PropertyDescription {

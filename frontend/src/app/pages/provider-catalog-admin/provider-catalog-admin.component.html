@@ -72,8 +72,8 @@
           }
           @if (usesJwks) {
             <div class="col-md-12 form-group mg-b-15">
-              <p class="tx-13 mg-b-5">This entry signs its token requests with the instance's SMART client key. The private key is set by the operator in the server's environment (<code>YOURPHR_SMART_PRIVATE_KEY</code> or <code>YOURPHR_SMART_PRIVATE_KEY_FILE</code>) and is never entered or shown here.</p>
-              <p class="tx-13 mg-b-0">JWK Set URL to give the EHR: <code>{{ jwksUrl }}</code> <small class="tx-gray-500">(if a login proxy sits in front of this app, that one URL must be reachable without signing in)</small></p>
+              <p class="tx-13 mg-b-5">This entry signs its token requests with the instance's SMART client key. The private key is set by the operator in the server's environment (<code>YOURPHR_SMART_PRIVATE_KEY</code> or <code>YOURPHR_SMART_PRIVATE_KEY_FILE</code>; a Sandbox entry uses the separate <code>YOURPHR_SMART_NONPROD_PRIVATE_KEY</code> or <code>…_FILE</code> when set) and is never entered or shown here.</p>
+              <p class="tx-13 mg-b-0">JWK Set URL to give the EHR: <code>{{ jwksUrl }}</code> <small class="tx-gray-500">(if a login proxy sits in front of this app, that URL must be reachable without signing in)</small></p>
             </div>
           }
         </div>

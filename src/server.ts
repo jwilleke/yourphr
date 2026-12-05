@@ -17,7 +17,7 @@
  * does not hold. That is the finding; the cost is real but bounded, and it is far smaller than
  * rewriting 76.8k lines of Angular.
  */
-import type { JwkSet } from './sources/client-key.js';
+import { JWKS_NONPROD_PATH, JWKS_PATH, type JwkSet } from './sources/client-key.js';
 import { accessCategoryFor, consentNow, consentStatus, writeCategoryFor } from './account/index.js';
 import { healthKeyRefusal } from './app/health/key-required.js';
 import { appLog, VALID_LEVELS } from './log/index.js';
@@ -110,6 +110,11 @@ export interface ServerOptions {
    * /.well-known/jwks.json. Absent when no key is configured: that path then answers 404.
    */
   jwks?: JwkSet;
+  /**
+   * The public JWK Set of the optional NON-PRODUCTION key, served at /.well-known/jwks-nonprod.json.
+   * Epic requires a different JWK Set URL for non-production and production. Absent = 404.
+   */
+  jwksNonProd?: JwkSet;
 }
 
 /**
@@ -468,14 +473,17 @@ export function createYourPhrServer(options: ServerOptions) {
       // GET /.well-known/jwks.json — the JWK Set URL an EHR fetches to verify this instance's
       // private_key_jwt client assertions (yourphr#1050). The app serves it itself, the same on
       // bare metal, Docker and Kubernetes, with no session: an authorization server cannot sign in.
-      // Public keys only. A login proxy in front of the app must let this ONE path through
+      // Public keys only. A login proxy in front of the app must let these paths through (only the ones registered with the EHR)
       // (docs/deployment/smart-client-key.md); nothing else under /.well-known is served here.
-      if (url.pathname === '/.well-known/jwks.json' && req.method === 'GET') {
-        if (!options.jwks) {
-          send(res, 404, {error: 'no SMART client key is configured on this instance'});
+      // /.well-known/jwks-nonprod.json is the same for the optional non-production key (Epic wants a
+      // different URL, and key, for non-production). The production URL never moves.
+      if ((url.pathname === JWKS_PATH || url.pathname === JWKS_NONPROD_PATH) && req.method === 'GET') {
+        const jwks = url.pathname === JWKS_PATH ? options.jwks : options.jwksNonProd;
+        if (!jwks) {
+          send(res, 404, {error: url.pathname === JWKS_PATH ? 'no SMART client key is configured on this instance' : 'no SMART non-production client key is configured on this instance'});
           return;
         }
-        const encoded = JSON.stringify(options.jwks);
+        const encoded = JSON.stringify(jwks);
         // SMART asks for a Cache-Control header; an hour keeps a key rotation visible the same day.
         res.writeHead(200, {'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(encoded), 'Cache-Control': 'public, max-age=3600'});
         res.end(encoded);

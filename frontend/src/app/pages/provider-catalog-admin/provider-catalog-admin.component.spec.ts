@@ -76,4 +76,14 @@ describe('ProviderCatalogAdminComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('/.well-known/jwks.json');
     expect(fixture.nativeElement.querySelector('#pc-client-secret')).toBeNull();
   });
+
+  // Epic requires a different JWK Set URL for non-production and production (#1050).
+  it('a Sandbox JWKS entry shows the non-production JWK Set URL, a Production one the production URL', () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne((r) => r.url.endsWith('/secure/provider-catalog')).flush({ success: true, data: [] });
+    component.editEntry({ id: '1', display: 'Epic Org', environment: 'sandbox', api_endpoint_base_url: 'https://fhir.example.org/r4', scopes: 's', client_id: 'cid', token_endpoint_auth_method: 'private_key_jwt', enabled: true });
+    expect(component.jwksUrl.endsWith('/.well-known/jwks-nonprod.json')).toBeTrue();
+    component.form.environment = 'production';
+    expect(component.jwksUrl.endsWith('/.well-known/jwks.json')).toBeTrue();
+  });
 });

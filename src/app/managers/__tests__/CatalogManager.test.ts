@@ -49,7 +49,10 @@ class ScriptedClient extends BaseSourceClientProvider {
   refreshSecrets: (string | undefined)[] = [];
   /** The token auth method each refresh was handed (yourphr#1050). */
   refreshMethods: (string | undefined)[] = [];
-  async refresh(source: ConnectedSource, now: number, clientSecret?: string, tokenAuthMethod?: string): Promise<RefreshedTokens> {
+  /** The catalog entry's environment each refresh was handed (yourphr#1050): it picks the signing key. */
+  refreshEnvironments: (string | undefined)[] = [];
+  async refresh(source: ConnectedSource, now: number, clientSecret?: string, tokenAuthMethod?: string, environment?: string): Promise<RefreshedTokens> {
+    this.refreshEnvironments.push(environment);
     this.refreshSecrets.push(clientSecret);
     this.refreshMethods.push(tokenAuthMethod);
     return { accessToken: 'fresh', refreshToken: 'rotated', expiresAt: now + 3600, tokenUrl: source.tokenUrl || 'https://idp.example.org/token', scope: '' };
@@ -358,10 +361,32 @@ describe('an entry can authenticate with the instance key instead of a secret (y
     await catalog.create(admin, JWKS_BODY);
     await catalog.authorize(alice, '1', { redirect_uri: 'https://app/cb' });
     expect(client.apps[0]).toMatchObject({ tokenAuthMethod: 'private_key_jwt', clientSecret: '' });
-    expect(await catalog.refreshAuthFor(alice, { fhirBaseUrl: 'https://fhir.example.org/r4', clientId: 'cid' })).toEqual({ clientSecret: '', tokenAuthMethod: 'private_key_jwt' });
+    expect(await catalog.refreshAuthFor(alice, { fhirBaseUrl: 'https://fhir.example.org/r4', clientId: 'cid' })).toEqual({ clientSecret: '', tokenAuthMethod: 'private_key_jwt', environment: 'production' });
     await engine.managers.sources.add(alice, { userId: 'alice', display: 'Epic Org', fhirBaseUrl: 'https://fhir.example.org/r4', tokenUrl: 'https://idp.example.org/token', clientId: 'cid', patient: 'p1', resourceTypes: ['Condition'], accessToken: 'old', refreshToken: 'r1', expiresAt: 0 });
     await engine.managers.sources.pass(1_000_000);
     expect(client.refreshMethods).toEqual(['private_key_jwt']);
+    expect(client.refreshEnvironments).toEqual(['production']);
+  });
+
+  it('a sandbox entry hands its environment on, so it can sign with the non-production key', async () => {
+    await catalog.create(admin, { ...JWKS_BODY, environment: 'sandbox' });
+    await catalog.authorize(admin, '1', { redirect_uri: 'https://app/cb' }).catch(() => undefined);
+    expect(await catalog.refreshAuthFor(alice, { fhirBaseUrl: 'https://fhir.example.org/r4', clientId: 'cid' })).toMatchObject({ tokenAuthMethod: 'private_key_jwt', environment: 'sandbox' });
+  });
+
+  it('publishes the non-production key separately, and never the production one under it', async () => {
+    const { generateKeyPairSync } = await import('node:crypto');
+    const { loadClientKey } = await import('../../../sources/client-key.js');
+    const mk = () => loadClientKey(generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString());
+    const prod = mk();
+    const nonProd = mk();
+    expect(catalog.publicJwksNonProd()).toBeUndefined();
+    const onlyProd = new CatalogManager(engine, provider, client, { clientKey: prod });
+    expect(onlyProd.publicJwksNonProd()).toBeUndefined();
+    const both = new CatalogManager(engine, provider, client, { clientKey: prod, nonProdClientKey: nonProd });
+    expect(both.publicJwks()!.keys[0]!.kid).toBe(prod.kid);
+    expect(both.publicJwksNonProd()!.keys[0]!.kid).toBe(nonProd.kid);
+    expect(Object.keys(both.publicJwksNonProd()!.keys[0]!).sort()).toEqual(['alg', 'e', 'kid', 'kty', 'n', 'use']);
   });
 
   it('publicJwks is undefined with no key configured, and the public half only with one', async () => {
