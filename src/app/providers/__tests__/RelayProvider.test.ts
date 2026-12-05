@@ -23,7 +23,7 @@ async function boot(custom: Record<string, string> = {}, env: Record<string, str
   const engine = new Engine();
   engine.register('configuration', new ConfigurationManager(engine, new FakeConfigProvider(custom), { env })).register('policy', new PolicyManager(engine));
   await engine.initialize();
-  // The SSRF guard is ON (no allowInternal). The fake relay is a loopback server, so every spec that
+  // The SSRF guard is ON (it has no off switch). The fake relay is a loopback server, so every spec that
   // reaches it proves an operator-set relay on a private address is polled (yourphr#749).
   return new RelayProvider(engine, http, { sleep: async () => undefined });
 }
@@ -68,6 +68,24 @@ describe('RelayProvider — resolution', () => {
       poll_url: { value: 'https://relay.example.org/', source: 'configured', config_key: 'yourphr.relay.url' },
     });
     expect(JSON.stringify(resolved)).not.toContain('s3cret');
+  });
+
+  // yourphr#870: only the secret is environment-owned. The admin card must not point operators at
+  // YOURPHR_RELAY_URL / YOURPHR_RELAY_PUBLIC_URL, which the app does not read.
+  it('names a setting for each address and an environment variable only for the secret', async () => {
+    const cases: Record<string, string>[] = [
+      {},
+      { 'yourphr.relay.url': 'https://relay.example.org' },
+      { 'yourphr.relay.public-url': 'https://relay.example.org', 'yourphr.relay.url': 'https://poll.example.org' },
+    ];
+    for (const custom of cases) {
+      const resolved = (await boot(custom)).resolved();
+      expect(resolved.public_url).toMatchObject({ config_key: 'yourphr.relay.public-url' });
+      expect(resolved.poll_url).toMatchObject({ config_key: 'yourphr.relay.url' });
+      expect(resolved.public_url).not.toHaveProperty('env_var');
+      expect(resolved.poll_url).not.toHaveProperty('env_var');
+      expect(resolved.secret).toMatchObject({ config_key: 'yourphr.relay.secret', env_var: 'YOURPHR_RELAY_SECRET' });
+    }
   });
 
   it('both set: each labeled configured, callback from the public one', async () => {

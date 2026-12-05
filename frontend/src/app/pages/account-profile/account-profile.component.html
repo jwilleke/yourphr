@@ -180,6 +180,42 @@
                       your session, this ends it.
                     </p>
                   </form>
+                  <!-- Signed-in sessions (yourphr#814): the server holds a record per session, so one can be ended
+                  without touching the others. The shared demo account cannot end sessions. -->
+                  <hr class="mg-y-20">
+                  <h6 class="tx-13 tx-semibold mg-b-5">Where you are signed in</h6>
+                  <p class="tx-gray-500 tx-13 mg-b-10">
+                    Each browser or device you have signed in on. End one you no longer use or trust; the rest stay
+                    signed in.
+                  </p>
+                  @if (sessionsError) {
+                    <div class="alert alert-danger tx-13">{{ sessionsError }}</div>
+                  }
+                  @if (sessionsLoading) {
+                    <p class="tx-13 tx-gray-500 mg-b-10">Loading…</p>
+                  } @else if (sessions.length === 0 && !sessionsError) {
+                    <p class="tx-13 tx-gray-500 mg-b-10">No active sessions to show.</p>
+                  } @else {
+                    <ul class="list-unstyled tx-13 mg-b-10" data-testid="sessions-list">
+                      @for (s of sessions; track s.id) {
+                        <li class="d-flex align-items-center justify-content-between mg-b-8">
+                          <span>
+                            @if (s.current) {
+                              <span class="badge bg-success mg-r-5">This browser</span>
+                            }
+                            Signed in {{ s.created_at | date:'medium' }}
+                            <span class="tx-gray-500">&middot; last active {{ s.last_seen_at | date:'medium' }}</span>
+                          </span>
+                          <button type="button" class="btn btn-outline-danger btn-sm mg-l-10"
+                            [disabled]="endingSessionId !== '' || user?.demo_account"
+                            [title]="user?.demo_account ? 'Disabled in the public demo — the account is shared' : ''"
+                            (click)="endSession(s)">
+                            {{ s.current ? 'Sign out' : 'End session' }}
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  }
                   <!-- Sign out everywhere (#508). Separate from the password form on purpose: it is
                   useful WITHOUT changing a password (a laptop left signed in at a clinic), and it
                   signs THIS browser out too, which the confirm step makes explicit. -->

@@ -18,9 +18,9 @@ export type RelayValueSource =
 export interface RelayResolvedValue {
   value: string;
   source: RelayValueSource;
-  // Where the value WOULD be set. Absent when the value is a built-in default, since there is no
-  // key to point at. Naming both forms is deliberate: the backend cannot reliably tell config.yaml
-  // from an environment variable, so claiming one would be a guess.
+  // Where the value is set: the Admin -> Configuration key, always present for the two addresses.
+  // env_var is present ONLY for a value the environment owns (the shared secret). The addresses
+  // carry none: v3 reads them from Configuration and ignores YOURPHR_RELAY_URL / _PUBLIC_URL (#870).
   config_key?: string;
   env_var?: string;
 }

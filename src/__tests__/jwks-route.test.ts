@@ -10,9 +10,11 @@ import { createYourPhrServer } from '../server.js';
 import { Engine } from '../framework/Engine.js';
 import { loadClientKey, publicJwks } from '../sources/client-key.js';
 import { OutboundHttp } from '../http/index.js';
+import { fakeHostTransport, fakeOrigin } from '../../scripts/lib/fake-hosts.js';
 
-// Loopback only, through the guarded client like every other request in src (scripts/check-http-boundary.sh).
-const http = new OutboundHttp({ allowInternal: true });
+// Through the guarded client like every other request in src (scripts/check-http-boundary.sh); the server is a
+// `.test` name reached by a transport passed in code (yourphr#899), not a loopback the guard was told to allow.
+const http = new OutboundHttp({ transport: fakeHostTransport() });
 
 let server: Server | undefined;
 afterEach(async () => { if (server) await new Promise<void>((r) => server!.close(() => r())); server = undefined; });
@@ -20,7 +22,7 @@ afterEach(async () => { if (server) await new Promise<void>((r) => server!.close
 async function serve(jwks?: ReturnType<typeof publicJwks>): Promise<string> {
   server = createYourPhrServer({ engine: new Engine(), auth: {}, jwks });
   await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
-  return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  return fakeOrigin((server.address() as { port: number }).port);
 }
 
 describe('/.well-known/jwks.json', () => {

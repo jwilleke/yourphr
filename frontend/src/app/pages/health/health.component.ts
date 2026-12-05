@@ -396,11 +396,11 @@ export class HealthComponent implements OnInit, OnDestroy {
     const now = new Date();
     const window = visitSummaryWindow(this.summaryRange, now);
     const selected = this.entries.filter((entry) => this.summaryChecks[entry.id]);
-    const chartEntries = selected.filter((entry) => seriesQueryFor(entry));
+    const chartEntries = selected.filter((entry) => seriesQueryFor(entry, this.summaryRange));
     forkJoin({
       patient: this.fastenApi.getResources('Patient').pipe(catchError(() => of([] as ResourceFhir[]))),
       series: chartEntries.length
-        ? forkJoin(chartEntries.map((entry) => this.loadSummarySeries(entry, window).pipe(
+        ? forkJoin(chartEntries.map((entry) => this.loadSummarySeries(entry, window, this.summaryRange).pipe(
           map((series) => [entry.id, series] as const),
         )))
         : of([] as readonly [string, HealthSeries | null][]),
@@ -436,8 +436,12 @@ export class HealthComponent implements OnInit, OnDestroy {
     });
   }
 
-  private loadSummarySeries(entry: CatalogEntry, window: VisitSummaryWindow): Observable<HealthSeries | null> {
-    const query = seriesQueryFor(entry);
+  private loadSummarySeries(
+    entry: CatalogEntry,
+    window: VisitSummaryWindow,
+    range: RangePreset,
+  ): Observable<HealthSeries | null> {
+    const query = seriesQueryFor(entry, range);
     if (!query) return of(null);
     const bounds: {startAfter?: string, startBefore?: string} = {};
     if (window.startAfter) bounds.startAfter = window.startAfter;
@@ -446,6 +450,7 @@ export class HealthComponent implements OnInit, OnDestroy {
       codes: query.codes,
       vendorType: query.vendorType,
       mode: query.mode,
+      maxPoints: query.mode === 'points' ? SAMPLE_SERIES_MAX_POINTS : undefined,
       ...bounds,
     }).pipe(catchError(() => of(null)));
   }
@@ -905,10 +910,7 @@ function defaultChartOptions(
             if (unit === 'st') {
               return `${ctx.dataset.label}: ${formatStoneFromDecimal(value)}`;
             }
-            const formatted = (unit === 'hours' || unit === 'kg' || unit === 'lbs')
-              ? value.toFixed(1)
-              : String(value);
-            return `${ctx.dataset.label}: ${formatted}${suffix}`;
+            return `${ctx.dataset.label}: ${value.toFixed(1)}${suffix}`;
           },
           footer: (items) => {
             if (!stacked || unit !== 'hours' || !items.length) return '';

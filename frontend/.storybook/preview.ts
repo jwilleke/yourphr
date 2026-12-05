@@ -1,16 +1,26 @@
 import type { Preview } from "@storybook/angular";
+import { applicationConfig } from "@storybook/angular";
 import { setCompodocJson } from "@storybook/addon-docs/angular";
+import { HttpClient, provideHttpClient } from "@angular/common/http";
+import { provideRouter } from "@angular/router";
+import { Chart, registerables } from "chart.js";
 import docJson from "../documentation.json";
-import {applicationConfig} from "@storybook/angular";
-import {importProvidersFrom} from "@angular/core";
-import {HttpClientModule} from "@angular/common/http";
-setCompodocJson(docJson);
+import { HTTP_CLIENT_TOKEN } from "../src/app/dependency-injection";
 
-// see: https://github.com/storybookjs/storybook/issues/21942#issuecomment-1516177565
+setCompodocJson(docJson);
+Chart.register(...registerables);
+
 const decorators = [
-  // applicationConfig({
-  //   providers: [importProvidersFrom(HttpClientModule)]
-  // })
+  applicationConfig({
+    providers: [
+      provideRouter([]),
+      provideHttpClient(),
+      {
+        provide: HTTP_CLIENT_TOKEN,
+        useClass: HttpClient,
+      },
+    ],
+  }),
 ];
 
 const preview: Preview = {

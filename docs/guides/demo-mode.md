@@ -73,7 +73,7 @@ The role makes the account able to look. The request guard (below) is what makes
 | [`services/auth.service.ts`](../../frontend/src/app/services/auth.service.ts) | `DemoSignin()` / `DemoAdminSignin()`: post an empty body. |
 | [`services/auth-interceptor.service.ts`](../../frontend/src/app/services/auth-interceptor.service.ts) | Turns a 403 with `code: demo_account_restricted` into a toast instead of a silent failure. |
 | [`components/header/`](../../frontend/src/app/components/header/) | The "Read-only demo" banner, from `demo_admin_session`. |
-| [`pages/medical-sources/`](../../frontend/src/app/pages/medical-sources/), [`pages/account-profile/`](../../frontend/src/app/pages/account-profile/account-profile.component.html), [`pages/settings/`](../../frontend/src/app/pages/settings/settings.component.html) | Disable connect, upload, password change, sign-out-everywhere and email for the demo account, from `demo_account`. |
+| [`pages/medical-sources/`](../../frontend/src/app/pages/medical-sources/), [`pages/account-profile/`](../../frontend/src/app/pages/account-profile/account-profile.component.html), [`pages/settings/`](../../frontend/src/app/pages/settings/settings.component.html) | Disable connect, upload, password change, sign-out-everywhere, ending a single session and email for the demo account, from `demo_account`. |
 | [`pages/admin-config/`](../../frontend/src/app/pages/admin-config/admin-config.component.html) | Explains why the demo admin cannot open Configuration. |
 
 ### Build and deployment

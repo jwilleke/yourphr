@@ -251,6 +251,31 @@ describe('HealthComponent', () => {
     expect(component.summaryBuilding).toBeFalse();
   }));
 
+  it('requests raw heart-rate points for a 5-day visit summary', fakeAsync(() => {
+    spyOn(URL, 'createObjectURL').and.returnValue('blob:test');
+    spyOn(HTMLAnchorElement.prototype, 'click');
+    mockApi.getHealthSeries.calls.reset();
+    mockApi.getHealthSeries.and.returnValue(of({
+      metric_type: 'heart_rate',
+      unit: 'count/min',
+      total: 2,
+      downsampled: false,
+      points: [
+        {t: '2026-08-24T10:00:00Z', v: 70},
+        {t: '2026-08-25T11:00:00Z', v: 80},
+      ],
+      stats: {min: 70, max: 80, avg: 75},
+    }));
+    component.summaryChecks = {heart_rate: true, blood_pressure: false};
+    component.summaryRange = '5d';
+    component.confirmVisitSummary();
+    const query = mockApi.getHealthSeries.calls.mostRecent().args[0];
+    expect(query?.mode).toBe('points');
+    expect(query?.maxPoints).toBe(2000);
+    tick(300);
+    expect(component.summaryBuilding).toBeFalse();
+  }));
+
   it('loads blood pressure for the summary as samples, not a series chart', fakeAsync(() => {
     spyOn(URL, 'createObjectURL').and.returnValue('blob:test');
     spyOn(HTMLAnchorElement.prototype, 'click');
@@ -424,6 +449,13 @@ describe('HealthComponent', () => {
     expect(data[1].y).toBe(98.5);
     expect(component.seriesStats?.min).toBe(97);
     expect(component.seriesStats?.max).toBe(98.5);
+  });
+
+  it('rounds chart tooltip values to one decimal place', () => {
+    const label = component.chartOptions?.plugins?.tooltip?.callbacks?.label as
+      ((ctx: {parsed: {y: number}, dataset: {label?: string}}) => string) | undefined;
+    expect(label?.({parsed: {y: 74.23}, dataset: {label: 'Heart Rate'}}))
+      .toBe('Heart Rate: 74.2 bpm');
   });
 
   it('spaces sparse samples across the selected time window', () => {

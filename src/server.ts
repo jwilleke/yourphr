@@ -19,6 +19,7 @@
  */
 import type { JwkSet } from './sources/client-key.js';
 import { accessCategoryFor, consentNow, consentStatus, writeCategoryFor } from './account/index.js';
+import { healthKeyRefusal } from './app/health/key-required.js';
 import { appLog, VALID_LEVELS } from './log/index.js';
 import { randomUUID } from 'node:crypto';
 import {createServer, IncomingMessage, ServerResponse} from 'node:http';
@@ -365,6 +366,16 @@ function csvQuery(url: URL, name: string): string[] {
   const raw = url.searchParams.get(name);
   if (!raw) return [];
   return raw.split(',').map((s) => s.trim()).filter((s) => s !== '');
+}
+
+/**
+ * Health was asked for, and refused because the database key is empty (yourphr#991).
+ * Distinct from the switch being off, which leaves the routes absent.
+ */
+function healthRefusedForMissingKey(engine: Engine): boolean {
+  if (!engine.has('configuration')) return false;
+  const config = engine.managers.configuration;
+  return config.getBool('yourphr.health.enabled') && config.getString('yourphr.database.encryption.key') === '';
 }
 
 export function createYourPhrServer(options: ServerOptions) {
@@ -750,6 +761,15 @@ export function createYourPhrServer(options: ServerOptions) {
       if (auth && engine.has('audit') && req.method === 'GET') {
         const category = accessCategoryFor(url.pathname);
         if (category) await engine.managers.audit.record(ctx, category);
+      }
+      // Health was turned on, but the database key is empty, so health never started (yourphr#991).
+      // The boot log already said why. A paired phone only sees this response, and "not found" does
+      // not say it. Said here, before an upload is logged or stamped, because nothing is stored.
+      // No Retry-After: sending the same batch again cannot succeed until the key is set and the
+      // server is restarted. With the health switch itself off, these routes stay absent (404).
+      if (auth && url.pathname.startsWith('/api/secure/health/') && !healthOn() && healthRefusedForMissingKey(engine)) {
+        send(res, 503, {success: false, error: healthKeyRefusal()});
+        return;
       }
       // Device uploads (yourphr#314) are a second switch, yourphr.health.device-intake.enabled, off by
       // default. Off, a device key's sample POST is refused here — before it is logged as an upload
@@ -1383,14 +1403,17 @@ export function createYourPhrServer(options: ServerOptions) {
             return;
           }
           if (action === 'sync' && req.method === 'POST') {
-            let result: { source: unknown; data: unknown } | undefined;
-            try {
-              result = await src.syncNow(ctx, id);
-            } catch (err) {
-              send(res, 500, serverFailure(err, req.method ?? '', url.pathname));
+            // Set and walk away (yourphr#916): 202 at once; the notice and SSE stream say when it is done.
+            const started = await src.startSync(ctx, id);
+            if (started === 'not_found') {
+              notFound();
               return;
             }
-            result === undefined ? notFound() : send(res, 200, {success: true, source: result.source, data: result.data});
+            if (started === 'busy') {
+              send(res, 409, {success: false, error: 'A sync is already running for this source.'});
+              return;
+            }
+            send(res, 202, {success: true, data: {syncing: true}});
             return;
           }
           if (action === 'disconnect' && req.method === 'POST') {

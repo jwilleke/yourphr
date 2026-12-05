@@ -15,6 +15,7 @@ import { bootSources } from './lib/boot-sources.js';
 import { SqliteFhirRepository } from '../src/SqliteFhirRepository.js';
 import { legibleProvenance } from '../src/provenance/index.js';
 import { ApiContext } from '../src/framework/ApiContext.js';
+import { fakeOrigin } from './lib/fake-hosts.js';
 
 
 const results: { name: string; ok: boolean; detail: string }[] = [];
@@ -57,7 +58,7 @@ async function main(): Promise<void> {
 
   const server = startFakeProvider('tok');
   const base = await new Promise<string>((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(server.address() as { port: number }).port}`));
+    server.listen(0, '127.0.0.1', () => resolve(fakeOrigin((server.address() as { port: number }).port)));
   });
 
   const source = await sources.add(ctxFor('alice'), {

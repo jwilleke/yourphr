@@ -15,6 +15,7 @@ import { JobsManager } from '../../src/framework/managers/JobsManager.js';
 import { SqliteJobsProvider } from '../../src/framework/providers/SqliteJobsProvider.js';
 import { SourcesManager } from '../../src/app/managers/SourcesManager.js';
 import { SqliteSourcesProvider } from '../../src/app/providers/SqliteSourcesProvider.js';
+import { fakeHostTransport } from './fake-hosts.js';
 import { SmartSourceClientProvider } from '../../src/app/providers/SmartSourceClientProvider.js';
 import { CatalogManager } from '../../src/app/managers/CatalogManager.js';
 import { SqliteCatalogProvider } from '../../src/app/providers/SqliteCatalogProvider.js';
@@ -35,14 +36,14 @@ export interface SourcesHarness {
 
 export async function bootSources(appDb: InstanceType<typeof Database>, recordsFile: string, options: { maxPages?: number; log?: (line: string) => void } = {}): Promise<SourcesHarness> {
   const engine = new Engine();
-  const client = new SmartSourceClientProvider({ allowInternal: true });
+  const client = new SmartSourceClientProvider({ transport: fakeHostTransport() });
   engine.register('configuration', new ConfigurationManager(engine, new FileConfigProvider(dirname(recordsFile))));
   engine.register('records', new RecordsManager(engine, new SqliteRecordsProvider(recordsFile, undefined)));
   engine.register('jobs', new JobsManager(engine, new SqliteJobsProvider(appDb)));
   engine.register('sources', new SourcesManager(engine, new SqliteSourcesProvider(appDb), client, { maxPages: options.maxPages ?? 10, log: options.log }));
   engine.register('users', new UsersManager(engine, new SqliteUsersProvider(appDb), new PasswordAuthProvider()));
-  // The SSRF rule stays ON for catalog writes; a harness passes allowInternal per entry.
-  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(appDb), client, { allowInternal: false, log: options.log }));
+  // The SSRF rule stays ON for catalog writes; the fakes are named `.test` hosts, which it accepts.
+  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(appDb), client, { log: options.log }));
   await engine.initialize();
   const { records, jobs, sources, catalog } = engine.managers;
   records.sourceDisplay = (id) => sources.displayOf(id);

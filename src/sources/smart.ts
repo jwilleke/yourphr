@@ -10,7 +10,7 @@
  * exactly the way a hardcoded URL is not.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { OutboundHttp, validateUrl, type GuardedResponse } from '../http/index.js';
+import { OutboundHttp, validateUrl, type EgressPolicy, type GuardedResponse, type Transport } from '../http/index.js';
 import { CLIENT_ASSERTION_TYPE, clientAssertion, type ClientKey } from './client-key.js';
 
 /**
@@ -31,8 +31,10 @@ export interface SmartConfig {
   clientKey?: ClientKey;
   redirectUri: string;
   scopes: string[];
-  /** Tests only — drives loopback servers. Disables the SSRF guard. */
-  allowInternal?: boolean;
+  /** The operator's egress policy (yourphr#897). Absent: the built-in defaults. */
+  policy?: EgressPolicy;
+  /** How a request is carried; a test passes one that reaches its fake servers (yourphr#899). Never set outside tests. */
+  transport?: Transport;
 }
 
 export interface Endpoints {
@@ -75,13 +77,13 @@ export function validateDiscoveredEndpoint(
   name: string,
   raw: string,
   baseIsHttps: boolean,
-  allowInternal = false
+  policy?: EgressPolicy
 ): URL {
-  const checked = validateUrl(raw, allowInternal);
+  const checked = validateUrl(raw, policy);
   if (!checked.ok) {
     throw new Error(`smart-configuration ${name} rejected: ${checked.reason}`);
   }
-  if (baseIsHttps && checked.url.protocol !== 'https:' && !allowInternal) {
+  if (baseIsHttps && checked.url.protocol !== 'https:') {
     throw new Error(
       `smart-configuration ${name} is ${checked.url.protocol}// while the FHIR base is https — refusing to downgrade`
     );
@@ -120,13 +122,13 @@ export class SmartClient {
 
   constructor(config: SmartConfig) {
     this.config = config;
-    this.http = new OutboundHttp({ allowInternal: config.allowInternal });
+    this.http = new OutboundHttp({ policy: config.policy, transport: config.transport });
   }
 
   /** GET {base}/.well-known/smart-configuration */
   async discover(): Promise<Endpoints> {
     const base = this.config.fhirBaseUrl.replace(/\/+$/, '');
-    const checkedBase = validateUrl(base, this.config.allowInternal ?? false);
+    const checkedBase = validateUrl(base, this.config.policy);
     if (!checkedBase.ok) {
       throw new Error(`FHIR base URL rejected: ${checkedBase.reason}`);
     }
@@ -150,10 +152,9 @@ export class SmartClient {
     }
 
     const baseIsHttps = checkedBase.url.protocol === 'https:';
-    const allowInternal = this.config.allowInternal ?? false;
     return {
-      authorization: validateDiscoveredEndpoint('authorization_endpoint', authorization, baseIsHttps, allowInternal).href,
-      token: validateDiscoveredEndpoint('token_endpoint', token, baseIsHttps, allowInternal).href,
+      authorization: validateDiscoveredEndpoint('authorization_endpoint', authorization, baseIsHttps, this.config.policy).href,
+      token: validateDiscoveredEndpoint('token_endpoint', token, baseIsHttps, this.config.policy).href,
     };
   }
 

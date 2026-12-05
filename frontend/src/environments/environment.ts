@@ -21,6 +21,6 @@ export const environment = {
   fasten_api_endpoint_base: '/api',
 
   // NOTE: the SMART OAuth relay is deliberately NOT configured here. redirect_uri is derived by the
-  // backend at runtime (relay.public_url / YOURPHR_RELAY_PUBLIC_URL), so a self-hosted relay needs
+  // backend at runtime (the yourphr.relay.public-url setting), so a self-hosted relay needs
   // no frontend rebuild (#399).
 };

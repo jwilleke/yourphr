@@ -27,6 +27,7 @@ import { addColumnWithDefault, type Migration } from './framework/providers/sqli
 import { AgentTokensManager } from './framework/managers/AgentTokensManager.js';
 import { SqliteAgentTokensProvider } from './framework/providers/SqliteAgentTokensProvider.js';
 import { HealthManager } from './app/managers/HealthManager.js';
+import { healthKeyRefusal } from './app/health/key-required.js';
 import { SqlitePhdSamplesProvider } from './app/providers/SqlitePhdSamplesProvider.js';
 import { DatabaseManager } from './framework/managers/DatabaseManager.js';
 import { SqliteDatabaseProvider } from './framework/providers/SqliteDatabaseProvider.js';
@@ -40,6 +41,9 @@ import { CatalogManager, type CatalogWrite } from './app/managers/CatalogManager
 import { SqliteCatalogProvider } from './app/providers/SqliteCatalogProvider.js';
 import { Engine } from './framework/Engine.js';
 import { ConfigurationManager } from './framework/ConfigurationManager.js';
+import { ALLOWED_RANGES_KEY, DENIED_RANGES_KEY, resolveEgressPolicy } from './http/egressPolicy.js';
+import type { Transport } from './http/guarded-fetch.js';
+import type { EgressPolicy } from './http/ssrf.js';
 import { MAINTENANCE_ENABLED_KEY, SettingsManager, coerceToShippedType } from './framework/managers/SettingsManager.js';
 import { BackgroundJobManager } from './framework/managers/BackgroundJobManager.js';
 import { PolicyManager } from './framework/managers/PolicyManager.js';
@@ -408,11 +412,11 @@ function auditProviderFor(name: string, db: InstanceType<typeof Database>): Sqli
  * nothing and serves only what is already cached. Optional capability with an inert default —
  * a dynamic import, so an instance bound to 'null' never loads the URL-fetching path at all.
  */
-async function glossaryProviderFor(name: string, env: Record<string, string | undefined>): Promise<BaseGlossaryProvider> {
+async function glossaryProviderFor(name: string, env: Record<string, string | undefined>, policy: EgressPolicy, transport?: Transport): Promise<BaseGlossaryProvider> {
   if (name === 'null') return new NullGlossaryProvider();
   if (name === 'medlineplus') {
     const { MedlinePlusGlossaryProvider } = await import('./app/providers/MedlinePlusGlossaryProvider.js');
-    return new MedlinePlusGlossaryProvider({ allowInternal: env['SPIKE_TEST_ALLOW_INTERNAL'] === '1' });
+    return new MedlinePlusGlossaryProvider({ policy, transport });
   }
   throw new Error(`glossary.provider: unknown provider '${name}' (medlineplus or null)`);
 }
@@ -422,11 +426,11 @@ async function glossaryProviderFor(name: string, env: Record<string, string | un
  * (the shipped default) loads nothing and the practitioner form is plain text. A dynamic import,
  * as for the glossary, so an instance bound to 'null' never loads the fetching path.
  */
-async function npiLookupFor(name: string, env: Record<string, string | undefined>): Promise<BaseNpiLookupProvider> {
+async function npiLookupFor(name: string, env: Record<string, string | undefined>, policy: EgressPolicy, transport?: Transport): Promise<BaseNpiLookupProvider> {
   if (name === 'null') return new NullNpiLookupProvider();
   if (name === 'nlm') {
     const { NlmNpiLookupProvider } = await import('./app/providers/NlmNpiLookupProvider.js');
-    return new NlmNpiLookupProvider({ allowInternal: env['SPIKE_TEST_ALLOW_INTERNAL'] === '1' });
+    return new NlmNpiLookupProvider({ policy, transport });
   }
   throw new Error(`lookups.npi.provider: unknown provider '${name}' (nlm or null)`);
 }
@@ -465,11 +469,11 @@ export function smartClientKeyFrom(config: Pick<ConfigurationManager, 'getString
 }
 
 /** The source-client provider configuration names: 'smart' loads the SMART client; 'null' loads nothing; anything else refuses to boot. */
-async function sourceClientFor(name: string, env: Record<string, string | undefined>, clientKey?: ClientKey): Promise<BaseSourceClientProvider> {
+async function sourceClientFor(name: string, env: Record<string, string | undefined>, policy: EgressPolicy, transport?: Transport, clientKey?: ClientKey): Promise<BaseSourceClientProvider> {
   if (name === 'null') return new NullSourceClientProvider();
   if (name === 'smart') {
     const { SmartSourceClientProvider } = await import('./app/providers/SmartSourceClientProvider.js');
-    return new SmartSourceClientProvider({ allowInternal: env['SPIKE_TEST_ALLOW_INTERNAL'] === '1', clientKey });
+    return new SmartSourceClientProvider({ policy, transport, clientKey });
   }
   throw new Error(`sources.client.provider: unknown provider '${name}' (smart or null)`);
 }
@@ -488,11 +492,17 @@ async function sourceClientFor(name: string, env: Record<string, string | undefi
 export function healthAllowed(wanted: boolean, databaseKey: string, log: (line: string) => void): boolean {
   if (!wanted) return false;
   if (databaseKey !== '') return true;
-  log(`yourphr.health.enabled is on, but ${envNameFor('yourphr.database.encryption.key')} is not set — health stays off, because wearable readings are never stored unlocked (yourphr#991). Set the key and restart to turn it on.`);
+  log(healthKeyRefusal());
   return false;
 }
 
-export async function openStores(dataDir: string, env: Record<string, string | undefined> = process.env, options: { startup?: boolean } = {}): Promise<Stores> {
+/**
+ * `options.transport` (yourphr#899) is a TEST SEAM: how outbound requests are carried, so a harness can
+ * reach its fake servers by name without any switch on the guard. It is a parameter only a caller in code
+ * can pass — nothing in configuration or the environment selects it, and the shipped entry points
+ * (`src/server`, the CLI tools) never do.
+ */
+export async function openStores(dataDir: string, env: Record<string, string | undefined> = process.env, options: { startup?: boolean; transport?: Transport } = {}): Promise<Stores> {
   // 1. Config — everything below reads it, so the engine and its first manager come first.
   // The configuration capability is the BOOTSTRAP LAYER (yourphr#621): the one capability NOT
   // selected by configuration, because it is what reads configuration. The composition root picks
@@ -637,8 +647,14 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   // The SMART client key (yourphr#1050): optional, instance configuration only; its public half is /.well-known/jwks.json.
   const clientKey = smartClientKeyFrom(config, (line) => appLog.error(line));
   if (clientKey) appLog.info(`SMART client key: ${clientKey.alg}, kid ${clientKey.kid} — public JWK Set served at /.well-known/jwks.json`);
-  const sourceClient = await sourceClientFor(config.getString('yourphr.sources.client.provider'), env, clientKey);
-  const allowInternal = env['SPIKE_TEST_ALLOW_INTERNAL'] === '1';
+  // The outbound guard's operator policy (yourphr#897), resolved ONCE here and handed to everything that
+  // fetches. A contradiction is a log line and never stops the boot; a malformed range is said loudly,
+  // because a dropped DENY fails open.
+  const egress = resolveEgressPolicy((key) => config.getStringList(key));
+  for (const conflict of egress.conflicts) appLog.warn(`egress policy: ${conflict}`);
+  if (egress.malformed.length > 0) appLog.error(`egress policy: ${egress.malformed.length} range(s) are not valid CIDR and were ignored: ${egress.malformed.map((r) => `'${r}'`).join(', ')} — fix ${ALLOWED_RANGES_KEY} / ${DENIED_RANGES_KEY} on Admin -> Configuration`);
+  const egressPolicy = egress.policy;
+  const sourceClient = await sourceClientFor(config.getString('yourphr.sources.client.provider'), env, egressPolicy, options.transport, clientKey);
   // Upload converters (yourphr#735): C-CDA through the fhir-converter sidecar. Its settings are
   // read per call, so an operator setting the address on Admin -> Configuration needs no restart.
   const { CdaSidecarConverterProvider, CDA_SETTING_KEYS } = await import('./app/providers/CdaSidecarConverterProvider.js');
@@ -653,19 +669,18 @@ export async function openStores(dataDir: string, env: Record<string, string | u
     events,
     log: (line) => appLog.info(line),
     converters: [cdaConverter],
-    allowInternal,
   }));
   // 8. Catalog (yourphr#613): what the instance can connect to; connects through Sources and the same client.
   // The SMART OAuth relay (yourphr#700): derives redirect_uri and polls the authorization code
   // home, so provider connect completes without this instance being publicly reachable.
   const { RelayProvider } = await import('./app/providers/RelayProvider.js');
   const { OutboundHttp } = await import('./http/index.js');
-  const relay = new RelayProvider(engine, new OutboundHttp({ allowInternal }));
-  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(db), sourceClient, { allowInternal, log: (line) => appLog.warn(line), relay, clientKey }));
+  const relay = new RelayProvider(engine, new OutboundHttp({ policy: egressPolicy, transport: options.transport }));
+  engine.register('catalog', new CatalogManager(engine, new SqliteCatalogProvider(db), sourceClient, { policy: egressPolicy, log: (line) => appLog.warn(line), relay, clientKey }));
   // The glossary (yourphr#640): plain-language explanations of coded values, cached locally.
-  engine.register('glossary', new GlossaryManager(engine, await glossaryProviderFor(config.getString('yourphr.glossary.provider'), env), new SqliteGlossaryCache(db), (line) => appLog.info(line)));
+  engine.register('glossary', new GlossaryManager(engine, await glossaryProviderFor(config.getString('yourphr.glossary.provider'), env, egressPolicy, options.transport), new SqliteGlossaryCache(db), (line) => appLog.info(line)));
   // Reference lookups for the patient's forms (yourphr#774), asked by the server, never the browser.
-  engine.register('lookups', new LookupsManager(engine, await npiLookupFor(config.getString('yourphr.lookups.npi.provider'), env), (line) => appLog.info(line)));
+  engine.register('lookups', new LookupsManager(engine, await npiLookupFor(config.getString('yourphr.lookups.npi.provider'), env, egressPolicy, options.transport), (line) => appLog.info(line)));
   // Demo mode (yourphr#643): inert unless this instance opted in. Registered always, so the
   // connect guard is a manager call rather than an `if` at every door that could forget one.
   engine.register('demo', new DemoManager(engine, (line) => appLog.info(line)));
@@ -714,8 +729,8 @@ export interface App {
   close: () => Promise<void>;
 }
 
-export async function assembleApp(dataDir: string, options: { seeds?: CatalogWrite[]; env?: Record<string, string | undefined>; workerIntervalMs?: number; webDir?: string; version?: string } = {}): Promise<App> {
-  const stores = await openStores(dataDir, options.env ?? process.env, { startup: true });
+export async function assembleApp(dataDir: string, options: { seeds?: CatalogWrite[]; env?: Record<string, string | undefined>; workerIntervalMs?: number; webDir?: string; version?: string; transport?: Transport } = {}): Promise<App> {
+  const stores = await openStores(dataDir, options.env ?? process.env, { startup: true, transport: options.transport });
   const { config, users, sessions, catalog, sources, audit, backups, engine, records, events } = stores;
   /** The worker and the migration tool act for an account as a named system principal. */
   const systemCtx = (name: string, username: string): ApiContext => ApiContext.system(name, username, engine);

@@ -26,6 +26,7 @@ This page covers running and configuring an instance. The rest of the deployment
 | [Configuration model](#configuration-model) (this page) | Precedence (shipped defaults < `.env` < `.env_custom` < Admin → Configuration < `YOURPHR_*`), the env mapping, and the full key reference. |
 | [Sandbox provider credentials](#sandbox-provider-credentials) (this page) | The optional `YOURPHR_SANDBOX_*` one-click sandbox catalog ([#291](https://github.com/jwilleke/yourphr/issues/291)) — env-only, works on any deployment. |
 | [`smart-client-key.md`](smart-client-key.md) | The instance's SMART client key for `private_key_jwt` ([#1050](https://github.com/jwilleke/yourphr/issues/1050)): `YOURPHR_SMART_PRIVATE_KEY` / `YOURPHR_SMART_PRIVATE_KEY_FILE`, the public JWK Set at `/.well-known/jwks.json`, what a login proxy in front must allow, and Epic's JWK Set URL / JWKS choices. |
+| [`outbound-egress.md`](outbound-egress.md) | Which addresses the server may connect to when it fetches a provider's URL, and how to open one LAN range for a FHIR server at home (`yourphr.security.egress.allowed-ranges`, [#897](https://github.com/jwilleke/yourphr/issues/897)). |
 | [OAuth relay (self-hosting)](#oauth-relay-self-hosting) (this page) | Self-host the public SMART redirect relay ([#20](https://github.com/jwilleke/yourphr/issues/20)) — Docker or k8s; only needed for live provider sync. |
 | [`upgrading-v2-to-v3.md`](upgrading-v2-to-v3.md) | Go (v2) → TypeScript (v3) for anyone self-hosting who is __not__ on Kubernetes: stop v2, migrate a read-only copy, start v3, and how to go back. The rollback works because v2's data is never written to. |
 | [`cutover-runbook.md`](../archive/cutover-runbook.md) | The Go → TypeScript cut-over ([#588](https://github.com/jwilleke/yourphr/issues/588)): freeze, copy, migrate, verify, swap the Ingress, Go kept warm as the rollback, the stop rule, and the rehearsal the runbook is not done without. |
@@ -401,7 +402,7 @@ For the sandboxes themselves and how to exercise them, see [`../testing-sandboxe
 
 Live SMART-on-FHIR sync ([EPIC #20](https://github.com/jwilleke/yourphr/issues/20)) needs a small public __OAuth relay__ to catch the provider's redirect. After you authorize at the provider, it redirects the __browser__ to `…/callback?code&state`; the relay stores `{state → code}` in memory (short TTL) and the YourPHR instance polls `…/pending?state=` (shared-secret gated) to retrieve the code and finish the token exchange itself. __The relay never sees tokens, and manual record upload needs no relay at all__ — this is only for live provider sync.
 
-__The app ships with no relay configured__ (the Go stack defaulted to the project's relay; v3 does not), and until one is set every provider connect fails with "no SMART relay is configured". Configure all three, each in its proper home ([How values reach each implementation](#how-values-reach-each-implementation)):
+__The app ships with no usable relay.__ With neither address set, v3 falls back to the project's dev relay (`relay.nerdsbythehour.com`), but without the shared secret that relay was given, no connect can complete: every provider connect fails with "no SMART relay is configured" ([#870](https://github.com/jwilleke/yourphr/issues/870)). Set all three, each in its proper home ([How values reach each implementation](#how-values-reach-each-implementation)):
 
 | What | Where | Example (the project relay) |
 |---|---|---|
@@ -452,21 +453,21 @@ A ready-to-adapt manifest (Secret + Deployment + Service + Ingress, with the for
 
 ### Point the app at it
 
-Set both on the YourPHR app (same `YOURPHR_*` env contract as the rest of this page):
+Two settings and one secret, each in its own home (the table above):
 
-```
-YOURPHR_RELAY_URL=https://relay.example.org      # default: https://relay.nerdsbythehour.com
-YOURPHR_RELAY_SECRET=<the same secret the relay was given>
-```
+- In __Admin → Configuration__ set `yourphr.relay.public-url` to the relay's public origin (for example `https://relay.example.org`). If the app reaches the relay by a different address, such as a cluster-internal one, also set `yourphr.relay.url`; it defaults to the public one.
+- In the environment (`.env`, or a Kubernetes Secret via `envFrom:`) set `YOURPHR_RELAY_SECRET` to the same secret the relay was given.
 
-If `YOURPHR_RELAY_SECRET` is unset, the app simply doesn't use a relay (it falls back to a directly-supplied auth code) — so a manual-upload-only instance needs neither var.
+__`YOURPHR_RELAY_URL` and `YOURPHR_RELAY_PUBLIC_URL` are not read by v3__ (they were the Go stack's variables); setting them changes nothing. The Admin dashboard's relay card shows the effective values, where each came from and whether the relay answers.
+
+If `YOURPHR_RELAY_SECRET` is unset, a provider connect is refused with "no SMART relay is configured", and the server logs one warning at startup when the catalog has enabled SMART providers. A manual-upload-only instance needs none of this.
 
 ## Importing records
 
 - __FHIR JSON / NDJSON__ — uploaded directly, no extra services.
 - __PDF / DICOM / image__ — uploaded as viewable documents, no extra services ([#255](https://github.com/jwilleke/yourphr/issues/255)).
 - __C-CDA / CCD__ — requires the optional __Metriport fhir-converter sidecar__ (`cda_converter.*`); see [`FHIR/fhir-converter-local.md`](../FHIR/fhir-converter-local.md).
-- __Live provider sync (SMART on FHIR)__ — connect a provider with your own `client_id` (bring-your-own). This is the one feature with an external touch point: an __OAuth relay__ catches the provider's redirect. The default is the project's demo relay (`relay.nerdsbythehour.com`); a self-hoster can point at their own with `YOURPHR_RELAY_URL`. __Manual upload needs no relay.__ Worked example with exact settings: [`medicare-bluebutton.md`](../EHR-vendors/cms-medicare/medicare-bluebutton.md).
+- __Live provider sync (SMART on FHIR)__ — connect a provider with your own `client_id` (bring-your-own). This is the one feature with an external touch point: an __OAuth relay__ catches the provider's redirect. A self-hoster points the app at their own with the `yourphr.relay.public-url` setting plus the `YOURPHR_RELAY_SECRET` secret ([OAuth relay](#oauth-relay-self-hosting)). __Manual upload needs no relay.__ Worked example with exact settings: [`medicare-bluebutton.md`](../EHR-vendors/cms-medicare/medicare-bluebutton.md).
 
 ## See also
 

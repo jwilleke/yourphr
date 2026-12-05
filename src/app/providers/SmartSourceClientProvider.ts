@@ -5,13 +5,14 @@ import {
   type ClientKey, type Endpoints, type SmartConfig, type SourceCapability,
 } from '../../sources/index.js';
 import { BaseSourceClientProvider, SourceClientError, type AuthorizationResult, type AuthorizationStart, type FetchReport, type RefreshedTokens, type SmartApp } from './BaseSourceClientProvider.js';
+import type { EgressPolicy, Transport } from '../../http/index.js';
 import type { ConnectedSource } from './BaseSourcesProvider.js';
 import type { RecordsWriter } from './BaseRecordsProvider.js';
 
 export class SmartSourceClientProvider extends BaseSourceClientProvider {
   readonly name = 'smart';
   /** `clientKey` is the instance's SMART client key (yourphr#1050), when one is configured. */
-  constructor(private readonly options: { allowInternal?: boolean; clientKey?: ClientKey } = {}) { super(); }
+  constructor(private readonly options: { policy?: EgressPolicy; transport?: Transport; clientKey?: ClientKey } = {}) { super(); }
 
   /** How the token request authenticates: the instance key for a private_key_jwt entry, else the secret rule. */
   private auth(clientSecret: string | undefined, tokenAuthMethod: string | undefined): Pick<SmartConfig, 'clientSecret' | 'tokenAuthMethod' | 'clientKey'> {
@@ -21,7 +22,7 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
   }
 
   private clientFor(app: SmartApp, redirectUri: string): SmartClient {
-    return new SmartClient({ fhirBaseUrl: app.fhirBaseUrl, clientId: app.clientId, ...this.auth(app.clientSecret, app.tokenAuthMethod), redirectUri, scopes: app.scopes, allowInternal: this.options.allowInternal });
+    return new SmartClient({ fhirBaseUrl: app.fhirBaseUrl, clientId: app.clientId, ...this.auth(app.clientSecret, app.tokenAuthMethod), redirectUri, scopes: app.scopes, policy: this.options.policy, transport: this.options.transport });
   }
 
   private async discover(client: SmartClient, app: SmartApp): Promise<Endpoints> {
@@ -65,7 +66,7 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
   }
 
   async refresh(source: ConnectedSource, nowSeconds: number, clientSecret?: string, tokenAuthMethod?: string): Promise<RefreshedTokens> {
-    const client = new SmartClient({ fhirBaseUrl: source.fhirBaseUrl, clientId: source.clientId, ...this.auth(clientSecret, tokenAuthMethod), redirectUri: 'unused-for-refresh', scopes: [], allowInternal: this.options.allowInternal });
+    const client = new SmartClient({ fhirBaseUrl: source.fhirBaseUrl, clientId: source.clientId, ...this.auth(clientSecret, tokenAuthMethod), redirectUri: 'unused-for-refresh', scopes: [], policy: this.options.policy, transport: this.options.transport });
     // A migrated source arrives without a token endpoint (Go re-discovered every time, yourphr#584): discover once.
     const tokenUrl = source.tokenUrl === '' ? (await client.discover()).token : source.tokenUrl;
     const endpoints: Endpoints = { authorization: 'unused-for-refresh', token: tokenUrl };
@@ -80,7 +81,7 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
   }
 
   async readCapability(source: ConnectedSource, accessToken: string, nowSeconds: number): Promise<{ capability?: SourceCapability; reason: string }> {
-    return readCapability(source.fhirBaseUrl, accessToken, { allowInternal: this.options.allowInternal, nowSeconds });
+    return readCapability(source.fhirBaseUrl, accessToken, { policy: this.options.policy, transport: this.options.transport, nowSeconds });
   }
 
   /**
@@ -90,7 +91,7 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
    */
   async fetchEverything(source: ConnectedSource, accessToken: string, writer: RecordsWriter, maxPages: number): Promise<FetchReport> {
     const url = `${source.fhirBaseUrl}/Patient/${encodeURIComponent(source.patient)}/$everything?_count=100`;
-    const r = await syncFrom(url, { writer, accessToken, maxPages, allowInternal: this.options.allowInternal });
+    const r = await syncFrom(url, { writer, accessToken, maxPages, policy: this.options.policy, transport: this.options.transport });
     return { received: r.received, created: r.created, updated: r.updated, unchanged: r.unchanged, pages: r.pages, truncated: r.truncated };
   }
 
@@ -99,13 +100,13 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
     // Patient is READ by id, never searched: `Patient?patient=` names a parameter Patient does not
     // have, and Epic refuses it (yourphr#753; Go read it by id too).
     if (resourceType === 'Patient') {
-      const one = await syncResource(`${source.fhirBaseUrl}/Patient/${patient}`, { writer, accessToken, allowInternal: this.options.allowInternal });
+      const one = await syncResource(`${source.fhirBaseUrl}/Patient/${patient}`, { writer, accessToken, policy: this.options.policy, transport: this.options.transport });
       return { received: one.received, created: one.created, updated: one.updated, unchanged: one.unchanged, pages: one.pages };
     }
 
     const search = async (params: Record<string, string>): Promise<FetchReport> => {
       const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-      const r = await syncFrom(`${source.fhirBaseUrl}/${resourceType}?${query}&_count=100`, { writer, accessToken, maxPages, allowInternal: this.options.allowInternal });
+      const r = await syncFrom(`${source.fhirBaseUrl}/${resourceType}?${query}&_count=100`, { writer, accessToken, maxPages, policy: this.options.policy, transport: this.options.transport });
       return { received: r.received, created: r.created, updated: r.updated, unchanged: r.unchanged, pages: r.pages, truncated: r.truncated };
     };
 

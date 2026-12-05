@@ -101,14 +101,17 @@ export class RelayProvider {
     const configuredPoll = this.key(POLL_URL_KEY);
     const secretSet = this.key(SECRET_KEY) !== '';
 
+    // Only the secret is environment-owned. The two addresses are ordinary settings (Admin -> Configuration),
+    // so they carry config_key and never an env_var: naming YOURPHR_RELAY_URL / YOURPHR_RELAY_PUBLIC_URL
+    // here sent operators to set variables v3 does not read (yourphr#870).
     const public_url: ResolvedValue = configuredPublic !== ''
-      ? { value: configuredPublic, source: 'configured', config_key: PUBLIC_URL_KEY, env_var: 'YOURPHR_RELAY_PUBLIC_URL' }
+      ? { value: configuredPublic, source: 'configured', config_key: PUBLIC_URL_KEY }
       : configuredPoll !== ''
-        ? { value: configuredPoll, source: 'inherited', config_key: PUBLIC_URL_KEY, env_var: 'YOURPHR_RELAY_PUBLIC_URL' }
-        : { value: DEFAULT_PUBLIC_RELAY, source: 'default' };
+        ? { value: configuredPoll, source: 'inherited', config_key: PUBLIC_URL_KEY }
+        : { value: DEFAULT_PUBLIC_RELAY, source: 'default', config_key: PUBLIC_URL_KEY };
     const poll_url: ResolvedValue = configuredPoll !== ''
-      ? { value: configuredPoll, source: 'configured', config_key: POLL_URL_KEY, env_var: 'YOURPHR_RELAY_URL' }
-      : { value: public_url.value, source: public_url.source === 'default' ? 'default' : 'inherited', ...(public_url.source === 'default' ? {} : { config_key: POLL_URL_KEY, env_var: 'YOURPHR_RELAY_URL' }) };
+      ? { value: configuredPoll, source: 'configured', config_key: POLL_URL_KEY }
+      : { value: public_url.value, source: public_url.source === 'default' ? 'default' : 'inherited', config_key: POLL_URL_KEY };
 
     return {
       callback_url: `${public_url.value.replace(/\/+$/, '')}/callback`,

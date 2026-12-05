@@ -139,7 +139,7 @@ export interface CatalogImportReport {
 }
 
 /** One-way by display name through the Catalog door, as the migration principal; an operator's existing entry is never touched. */
-export async function importLegacyCatalog(catalog: CatalogManager, ctx: ApiContext, entries: LegacyCatalogEntry[], options: { allowInternal?: boolean } = {}): Promise<CatalogImportReport> {
+export async function importLegacyCatalog(catalog: CatalogManager, ctx: ApiContext, entries: LegacyCatalogEntry[]): Promise<CatalogImportReport> {
   const writes: CatalogWrite[] = entries.map((e) => ({
     display: e.display,
     environment: e.environment as CatalogWrite['environment'],
@@ -154,7 +154,7 @@ export async function importLegacyCatalog(catalog: CatalogManager, ctx: ApiConte
     consentPolicy: e.consentPolicy,
     preConnectProfile: e.preConnectProfile,
   }));
-  return { ...(await catalog.importLegacy(ctx, writes, { allowInternal: options.allowInternal })), notCarried: CATALOG_FIELDS_NOT_CARRIED };
+  return { ...(await catalog.importLegacy(ctx, writes)), notCarried: CATALOG_FIELDS_NOT_CARRIED };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -514,8 +514,6 @@ export interface MigrationOptions {
   onlyUser?: string;
   /** The Go instance's data root — where config/app-custom-config.json lives. */
   goDataDir?: string;
-  /** Accept catalog URLs the SSRF guard would refuse (loopback sandboxes). Never in production. */
-  allowInternalUrls?: boolean;
   /** TestShadowExport output for one account, for the stronger verification. */
   goAnswers?: { username: string; answers: Record<string, string[]> };
   log?: (line: string) => void;
@@ -550,7 +548,7 @@ export async function migrateFromGo(goDb: GoDb, stores: Stores, options: Migrati
 
   const migrationCtx = ApiContext.system('migration', 'migration', stores.engine);
   log('catalog');
-  const catalog = await importLegacyCatalog(stores.catalog, migrationCtx, readGoCatalog(goDb), { allowInternal: options.allowInternalUrls });
+  const catalog = await importLegacyCatalog(stores.catalog, migrationCtx, readGoCatalog(goDb));
 
   log('sources');
   const sources = await importLegacySources(stores.sources, migrationCtx, readGoSources(goDb).filter((s) => selected.has(s.username)));

@@ -30,7 +30,7 @@ All writes go through `RecordsManager` (directly, or through the writer `Records
 | --- | --- | --- |
 | File upload: a Bundle (`urn:uuid:` references rewritten to `Type/id`), a `List` with `contained` resources, a single resource, or NDJSON; a portal's zip (IHE XDM) | `src/upload/index.ts`, `src/upload/zip.ts`, `SourcesManager.startUpload` | `POST /api/secure/source/manual` |
 | C-CDA (XML), converted to a FHIR Bundle first by the converter sidecar (`yourphr.cda-converter.*`) | `CdaSidecarConverterProvider` | the same upload route; see [import/c-cda.md](../import/c-cda.md) |
-| SMART on FHIR sync from a catalog provider | `src/sources/` (fetch, query plan, US Core search), `src/sync/index.ts` (store), `SourcesManager.syncNow`, `SmartSourceClientProvider` | `POST /api/secure/provider-catalog/:id/authorize` and `…/connect`, `POST /api/secure/source/:id/sync` |
+| SMART on FHIR sync from a catalog provider | `src/sources/` (fetch, query plan, US Core search), `src/sync/index.ts` (store), `SourcesManager.startSync`, `SmartSourceClientProvider` | `POST /api/secure/provider-catalog/:id/authorize` and `…/connect`, `POST /api/secure/source/:id/sync` |
 | A record the patient types (a home vital, an allergy, a medication) | `src/patient-entry/`, `RecordsManager.savePatientRecord` | `POST /api/secure/resource/patient-entry` |
 | A connected device's daily and spot Observations | `HealthManager`, `RecordsManager.saveDeviceRecord` | `POST /api/secure/health/samples`; see [devices-developer-guide.md](devices-developer-guide.md) |
 | A Go v1/v2 instance | `src/migrate/` | `yourphr migrate` |

@@ -5,6 +5,7 @@ import {AuthService} from '../../services/auth.service';
 import {FastenApiService} from '../../services/fasten-api.service';
 import {AccountUser} from '../../models/fasten/account-user';
 import {AccessEvent} from '../../models/fasten/access-event';
+import {AccountSession} from '../../models/fasten/account-session';
 import {LegalConsentStatus} from '../../models/fasten/legal-consent';
 import {DateFormatPreferenceService} from '../../services/date-format-preference.service';
 import {DATE_FORMAT_OPTIONS, DEFAULT_DATE_FORMAT, formatSourceDate} from '../../../lib/utils/source-date-format';
@@ -36,6 +37,13 @@ export class AccountProfileComponent implements OnInit {
   confirmingTrim = false;
   trimming = false;
   trimResult = '';
+
+  // Signed-in sessions (yourphr#814): the server keeps one record per session, so each can be ended alone.
+  sessions: AccountSession[] = [];
+  sessionsLoading = false;
+  sessionsError = '';
+  /** The id of the session being ended, so only its button spins. */
+  endingSessionId = '';
 
   // Legal consent (#427)
   legalConsent: LegalConsentStatus | null = null;
@@ -83,6 +91,44 @@ export class AccountProfileComponent implements OnInit {
     });
     this.loadLegalConsent();
     this.loadAccessLog();
+    this.loadSessions();
+  }
+
+  loadSessions(): void {
+    this.sessionsLoading = true;
+    this.sessionsError = '';
+    this.fastenApi.getSessions().subscribe({
+      next: (sessions) => {
+        this.sessions = sessions || [];
+        this.sessionsLoading = false;
+      },
+      error: () => {
+        this.sessionsError = 'Could not load your signed-in sessions.';
+        this.sessionsLoading = false;
+      },
+    });
+  }
+
+  // Ends one session on the server. Ending the one this browser is using is a sign-out, so it goes the
+  // same way as "Sign out everywhere": clear the local token and show the sign-in page. Ending another
+  // leaves this browser signed in and refreshes the list.
+  endSession(session: AccountSession): void {
+    this.sessionsError = '';
+    this.endingSessionId = session.id;
+    this.fastenApi.endSession(session.id).subscribe({
+      next: () => {
+        this.endingSessionId = '';
+        if (session.current) {
+          this.authService.Logout().finally(() => this.router.navigateByUrl('/auth/signin'));
+          return;
+        }
+        this.loadSessions();
+      },
+      error: (err) => {
+        this.endingSessionId = '';
+        this.sessionsError = err?.error?.error || 'Could not end that session. Please try again.';
+      },
+    });
   }
 
   /** A sample source value as cards would show it with the format picked in the select (not yet saved). */

@@ -18,6 +18,7 @@ import { SqliteGlossaryCache } from '../src/app/providers/SqliteGlossaryCache.js
 import { assembleApp, sourceShape } from '../src/app.js';
 import { ApiContext } from '../src/framework/ApiContext.js';
 import { appLog } from '../src/log/index.js';
+import { fakeHostTransport, fakeOrigin } from './lib/fake-hosts.js';
 
 // The shared reporter scrubs credential-shaped text out of `detail` before it is printed or kept
 // (yourphr#682). `detail` is free text and this harness holds live session tokens; CodeQL flagged
@@ -29,7 +30,7 @@ async function main(): Promise<void> {
 
   const fake = startFakeProvider('tok');
   const fakeBase = await new Promise<string>((resolve) => {
-    fake.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(fake.address() as { port: number }).port}`));
+    fake.listen(0, '127.0.0.1', () => resolve(fakeOrigin((fake.address() as { port: number }).port)));
   });
 
   // Boot: env carries bootstrap + secrets ONLY (the #472 split, enforced by the config module).
@@ -42,8 +43,9 @@ async function main(): Promise<void> {
       YOURPHR_BACKUP_ENCRYPTION_KEY: 'travelling-copy-key',
       // yourphr#815: a persisted session key — what start guarantees in production.
       YOURPHR_SESSION_SECRET: 'harness-session-key',
-      SPIKE_TEST_ALLOW_INTERNAL: '1',
     },
+    // The fake provider is reached by name through a transport passed in code (yourphr#899): no switch on the guard.
+    transport: fakeHostTransport(),
     seeds: [
       { display: 'Seeded Sandbox', environment: 'sandbox', fhirBaseUrl: 'https://fhir.example.org/r4', scopes: 's', clientId: 'seed-cid' },
       { display: 'Seeded Production', environment: 'production', fhirBaseUrl: 'https://fhir.example.org/r4', scopes: 's', clientId: 'prod-cid', enabled: true },
@@ -515,15 +517,19 @@ async function main(): Promise<void> {
   check('the event stream opens as text/event-stream with a keep_alive frame in Go\'s framing',
     stream.headers.get('content-type') === 'text/event-stream' && first === 'event:message\ndata:{"event_type":"keep_alive"}\n\n');
   const synced = await fetch(`${base}/api/secure/source/source-1/sync`, { method: 'POST', ...authed(aliceToken) });
-  const syncBody = (await synced.json()) as { success: boolean; source: Src; data: number };
+  const syncBody = (await synced.json()) as { success: boolean; data: { syncing: boolean } };
   const frames = (await readFrame()) + (stream.body ? '' : '');
   const more = frames.includes('source_complete') ? frames : frames + (await readFrame());
-  check('a manual sync answers Go\'s {source, data} and the stream saw source_sync then source_complete',
-    synced.status === 200 && syncBody.source.id === 'source-1' && typeof syncBody.data === 'number'
+  check('a manual sync answers 202 at once (yourphr#916) and the stream saw source_sync then source_complete',
+    synced.status === 202 && syncBody.success === true && syncBody.data?.syncing === true
       && more.indexOf('"event_type":"source_sync"') !== -1 && more.indexOf('"event_type":"source_complete"') > more.indexOf('"event_type":"source_sync"'));
   streamAbort.abort();
   const aliceJobsAfter = (await (await fetch(`${base}/api/secure/jobs`, authed(aliceToken))).json()) as { data: Job[] };
   check('the manual sync is recorded as a job like a scheduled one', aliceJobsAfter.data.length === 2);
+  check('the manual sync leaves a personal completion notice',
+    app.engine.managers.notifications.getUserNotifications('alice').some((notice) =>
+      notice.level === 'success' && notice.title === 'Fake Regional Health synced'
+        && notice.link === '/sources' && notice.targetUsers.join(',') === 'alice'));
 
   const exported = await fetch(`${base}/api/secure/source/source-1/export`, authed(aliceToken));
   const bundle = (await exported.json()) as { resourceType: string; type: string; total: number; entry: unknown[] };
@@ -1242,7 +1248,7 @@ async function main(): Promise<void> {
 
     // Survives a restart: the switch is persisted configuration, not process memory.
     await app.close();
-    const again = await assembleApp(dir, { version: '9.9.9-harness', env: { YOURPHR_DATABASE_ENCRYPTION_KEY: 'at-rest-key', YOURPHR_BACKUP_ENCRYPTION_KEY: 'travelling-copy-key', YOURPHR_SESSION_SECRET: 'harness-session-key', SPIKE_TEST_ALLOW_INTERNAL: '1' } });
+    const again = await assembleApp(dir, { version: '9.9.9-harness', env: { YOURPHR_DATABASE_ENCRYPTION_KEY: 'at-rest-key', YOURPHR_BACKUP_ENCRYPTION_KEY: 'travelling-copy-key', YOURPHR_SESSION_SECRET: 'harness-session-key' }, transport: fakeHostTransport() });
     const againBase = await new Promise<string>((resolve) => {
       again.server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(again.server.address() as { port: number }).port}`));
     });
@@ -1268,7 +1274,7 @@ async function main(): Promise<void> {
   // --- a staged restore is applied on the next start (yourphr#602) ---
   {
     const rDir = mkdtempSync(join(tmpdir(), 'spike-app-restore-'));
-    const env = { YOURPHR_DATABASE_ENCRYPTION_KEY: 'k1', YOURPHR_BACKUP_ENCRYPTION_KEY: 'bk', SPIKE_TEST_ALLOW_INTERNAL: '1' };
+    const env = { YOURPHR_DATABASE_ENCRYPTION_KEY: 'k1', YOURPHR_BACKUP_ENCRYPTION_KEY: 'bk' };
     const a = await assembleApp(rDir, { env });
     await a.users.createUser(ApiContext.system('harness', 'admin', a.engine), 'keeper', 'keepers-long-enough-password');
     const rBase = await new Promise<string>((resolve) => { a.server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(a.server.address() as { port: number }).port}`)); });
@@ -1301,7 +1307,7 @@ async function main(): Promise<void> {
     old.exec(`CREATE TABLE connected_sources (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, display TEXT NOT NULL, fhir_base_url TEXT NOT NULL, token_url TEXT NOT NULL, client_id TEXT NOT NULL, patient TEXT NOT NULL, resource_types TEXT NOT NULL, access_token TEXT NOT NULL, refresh_token TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL DEFAULT 0, last_sync_at INTEGER NOT NULL DEFAULT 0)`);
     old.prepare("INSERT INTO connected_sources (user_id, display, fhir_base_url, token_url, client_id, patient, resource_types, access_token) VALUES ('pat', 'Old Source', 'https://x.example.org', '', 'c', 'p', 'Condition', 't')").run();
     old.close();
-    const upgraded = await assembleApp(oldDir, { env: { SPIKE_TEST_ALLOW_INTERNAL: '1' } });
+    const upgraded = await assembleApp(oldDir);
     check('a pre-role database boots, and bootstrap does not run (the table was populated)', !upgraded.bootstrapPasswordFile);
     check('the account named admin — the admin until now — is recorded as one', (await upgraded.users.roleOf('admin')) === 'admin');
     check('every other pre-existing account is a user', (await upgraded.users.roleOf('pat')) === 'user');
@@ -1312,20 +1318,40 @@ async function main(): Promise<void> {
     rmSync(oldDir, { recursive: true, force: true });
   }
 
+  // The shipped app refuses loopback and cloud metadata WHATEVER the configuration says (yourphr#899), and opens
+  // exactly the LAN range an operator names (yourphr#897). No transport is passed: this is the app as shipped.
+  {
+    const eDir = mkdtempSync(join(tmpdir(), 'spike-app-egress-'));
+    mkdirSync(join(eDir, 'config'), { recursive: true });
+    writeFileSync(join(eDir, 'config', 'app-custom-config.json'), JSON.stringify({ 'yourphr.security.egress.allowed-ranges': ['0.0.0.0/0', '127.0.0.0/8', '169.254.0.0/16', '192.168.68.0/24'] }));
+    const shipped = await assembleApp(eDir);
+    const sysE = ApiContext.system('harness', 'admin', shipped.engine);
+    const entry = (display: string, fhirBaseUrl: string) => ({ display, environment: 'sandbox' as const, fhirBaseUrl, scopes: 's', clientId: 'cid', enabled: true });
+    const tryAdd = async (display: string, url: string): Promise<boolean> => {
+      try { await shipped.catalog.createEntry(sysE, entry(display, url)); return true; } catch { return false; }
+    };
+    check('the shipped app refuses a loopback and a metadata provider URL even with them listed as allowed',
+      !(await tryAdd('Loop', 'http://127.0.0.1:8080/fhir')) && !(await tryAdd('Meta', 'http://169.254.169.254/fhir')) && !(await tryAdd('Zero', 'http://0.0.0.0/fhir')));
+    check('the same configuration opens the named LAN range, and only it',
+      (await tryAdd('Home', 'http://192.168.68.20/fhir')) && !(await tryAdd('Elsewhere', 'http://10.0.0.5/fhir')));
+    await shipped.close();
+    rmSync(eDir, { recursive: true, force: true });
+  }
+
   // Storage roots (yourphr#626): one volume collapses both roots, two volumes put the archive on
   // the slow one while the databases stay on the fast one. That the databases must not sit on a
   // NETWORK filesystem is real but is not enforced here — see yourphr#628 for the check that stats
   // the resolved path rather than trusting what a root was labelled.
   {
     const fastDir = mkdtempSync(join(tmpdir(), 'spike-fast-'));
-    const oneVolume = await assembleApp(fastDir, { env: { SPIKE_TEST_ALLOW_INTERNAL: '1' } });
+    const oneVolume = await assembleApp(fastDir);
     check('one volume: both databases and the backup destination compose off the single root',
       oneVolume.config.getString('yourphr.database.location') === join(fastDir, 'spike.db')
         && oneVolume.config.getString('yourphr.records.location') === join(fastDir, 'records.db')
         && oneVolume.config.getString('yourphr.backup.destination') === join(fastDir, 'backups'));
     await oneVolume.close();
 
-    const twoVolume = await assembleApp(fastDir, { env: { YOURPHR_SLOW_STORAGE: '/mnt/nas', SPIKE_TEST_ALLOW_INTERNAL: '1' } });
+    const twoVolume = await assembleApp(fastDir, { env: { YOURPHR_SLOW_STORAGE: '/mnt/nas' }, transport: fakeHostTransport() });
     check('two volumes: the archive follows the slow root, the databases stay on the fast one',
       twoVolume.config.getString('yourphr.backup.destination') === '/mnt/nas/backups'
         && twoVolume.config.getString('yourphr.database.location') === join(fastDir, 'spike.db'));

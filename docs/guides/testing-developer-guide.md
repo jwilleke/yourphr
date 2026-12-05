@@ -1,7 +1,7 @@
 ---
 name: Testing developer guide
 description: What to run and what to write — Vitest unit tests beside the code, the integration harnesses in scripts/, the boundary checks, Playwright journeys, and the CI that runs them
-dateModified: 2026-11-30
+dateModified: 2026-12-02
 category: guides
 relatedModules: [vitest.config.ts, scripts, e2e, server-ci.yaml]
 ---
@@ -17,6 +17,7 @@ What to run before you push, and where a new test goes. Write the failing test f
 - A regression test written with a fix is run once with the fix reverted and seen to fail.
 - A security or audit door is tested by its refusal (401, 403, the refused write), not only by its success.
 - Unit tests use in-memory fakes of a manager's provider interface; provider tests use a temp file. Never point a test at a live data directory.
+- A test that needs a fake HTTP server (a FHIR provider, the NPI registry, a token endpoint) gives it a name under `.test` and reaches it through a transport __passed in code__ ([#899](https://github.com/jwilleke/yourphr/issues/899)): `fakeOrigin(port)` returns `http://fake.test:<port>` and `fakeHostTransport()` (both in `scripts/lib/fake-hosts.ts`) carries that name to `127.0.0.1:<port>`. Pass the transport to `assembleApp` / `openStores` (`transport:`), or to the provider, `OutboundHttp`, `syncFrom`, `readCapability` or `SmartClient` under test. The outbound guard stays fully on: loopback is never openable, so no test reaches it *through* the guard, and nothing in configuration or the environment selects the test transport. There is no switch to reach for instead ([#898](https://github.com/jwilleke/yourphr/issues/898)): `SPIKE_TEST_ALLOW_INTERNAL` and `allowInternal` no longer exist.
 - `npm run typecheck` (`tsconfig.json`: `src`, `scripts`, `e2e`) and `npm run build` (`tsconfig.build.json`: `src` only, tests excluded) read different configs and can disagree. Run both.
 
 ## The layers

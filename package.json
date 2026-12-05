@@ -1,6 +1,6 @@
 {
   "name": "yourphr",
-  "version": "3.24.0",
+  "version": "3.25.0",
   "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
@@ -82,6 +82,7 @@
     "better-sqlite3-multiple-ciphers": "^13.0.3",
     "dotenv": "^17.4.2",
     "fhirpath": "^5.1.1",
+    "ipaddr.js": "^2.5.0",
     "markdown-it": "^15.0.3",
     "nodemailer": "^10.3.1"
   },

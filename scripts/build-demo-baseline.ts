@@ -40,6 +40,7 @@ import Database from 'better-sqlite3-multiple-ciphers';
 import { assembleApp } from '../src/app.js';
 import { ApiContext } from '../src/framework/ApiContext.js';
 import { BASELINE_APP, BASELINE_RECORDS, baselineIsPresent } from '../src/app/providers/demo-reset.js';
+import { fakeHostTransport, fakeOrigin } from './lib/fake-hosts.js';
 
 
 const argv = process.argv.slice(2);
@@ -53,14 +54,15 @@ async function main(): Promise<void> {
   if (made.status !== 0) throw new Error(`baseline: could not generate the corpus: ${made.stderr}`);
   const fake = corpusProvider(corpus, 'tok');
   const fakeBase = await new Promise<string>((resolve_) => {
-    fake.listen(0, '127.0.0.1', () => resolve_(`http://127.0.0.1:${(fake.address() as { port: number }).port}`));
+    fake.listen(0, '127.0.0.1', () => resolve_(fakeOrigin((fake.address() as { port: number }).port)));
   });
 
   // A baseline is PLAINTEXT by necessity: it ships in a public image, and the reset refuses to
   // install it over an encrypted instance precisely because there would be no key to write it with.
   const app = await assembleApp(dir, {
     version: 'baseline',
-    env: { YOURPHR_DATABASE_ENCRYPTION_KEY: '', YOURPHR_BACKUP_ENCRYPTION_KEY: 'unused-by-this-build', SPIKE_TEST_ALLOW_INTERNAL: '1' },
+    env: { YOURPHR_DATABASE_ENCRYPTION_KEY: '', YOURPHR_BACKUP_ENCRYPTION_KEY: 'unused-by-this-build' },
+    transport: fakeHostTransport(), // the fake provider is reached by name (yourphr#899)
   });
 
   const demoUser = 'demo';
