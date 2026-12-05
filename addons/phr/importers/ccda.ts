@@ -57,6 +57,7 @@ export function readCcda(xml: string): CcdaResult {
     return { ok: false, reason: 'C-CDA, but not well-formed XML' };
   }
   dropUnzonedTimes(ccda);
+  readDischargeMedicationsAsMedications(ccda);
   let bundle: { entry?: { resource?: unknown }[] };
   let partial: string | undefined;
   try {
@@ -77,6 +78,31 @@ export function readCcda(xml: string): CcdaResult {
   if (resources.length === 0) return { ok: false, reason: 'C-CDA, but no records in it' };
   if (!ccda.effectiveTime?.some((t) => typeof t['@_value'] === 'string' && t['@_value'] !== '')) markUndated(resources);
   return { ok: true, resources: withStableIds(resources, patientIdOf(ccda, xml)), ...(partial ? { partial } : {}) };
+}
+
+const MEDICATIONS_SECTION = '2.16.840.1.113883.10.20.22.2.1.1';
+const DISCHARGE_MEDICATIONS_SECTION = '2.16.840.1.113883.10.20.22.2.11.1';
+
+/**
+ * Medplum has no mapping for the Discharge Medications section and picks a
+ * section's mapping by its template id. Its entries are the same medication
+ * activities as the Medications section's, so that section is read under the
+ * Medications template id (yourphr#1092). An entry in both sections with the
+ * same id is one record; one with no id and the same content stays two.
+ */
+function readDischargeMedicationsAsMedications(ccda: Ccda): void {
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (!node || typeof node !== 'object') return;
+    const obj = node as Record<string, unknown>;
+    if (Array.isArray(obj.templateId)) {
+      for (const t of obj.templateId as Record<string, unknown>[]) {
+        if (t['@_root'] === DISCHARGE_MEDICATIONS_SECTION) t['@_root'] = MEDICATIONS_SECTION;
+      }
+    }
+    for (const [k, v] of Object.entries(obj)) if (!k.startsWith('@_')) walk(v);
+  };
+  walk(ccda.component);
 }
 
 /** The elements that carry a point in time (HL7 TS) as `value`. */
