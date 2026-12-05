@@ -121,13 +121,40 @@ describe('importing a file through PhrManager', () => {
     expect(await phr.read(caller('alice'), 'Observation', GLUCOSE)).toBeUndefined();
   });
 
-  it('skips records with no id, and keeps a same-id record from another source as its own record (#784)', async () => {
+  it('keeps a same-id record from another source as its own record (#784)', async () => {
     await phr.write(caller('alice'), glucose(70), 'epic');
-    const report = await importFiles(phr, caller('alice'), {
-      'a.json': JSON.stringify(bundle(glucose(112), { resourceType: 'Observation', code: { text: 'no id' } }))
-    });
-    expect(report).toEqual({ created: 1, updated: 0, unchanged: 0, skipped: 1, conflicts: 0 });
+    const report = await importFiles(phr, caller('alice'), { 'a.json': JSON.stringify(bundle(glucose(112))) });
+    expect(report).toEqual({ created: 1, updated: 0, unchanged: 0, skipped: 0, conflicts: 0 });
     expect((await phr.read(caller('alice'), 'Observation', 'obs-glucose'))?.resource.valueQuantity).toEqual({ value: 70, unit: 'mg/dL' });
     expect((await phr.read(caller('alice'), 'Observation', GLUCOSE))?.resource.valueQuantity).toEqual({ value: 112, unit: 'mg/dL' });
+  });
+
+  describe('records with no id (#1091)', () => {
+    const COLLECTION = 'https://fhir.example.test/api/Observation/steps/synthetic-guid/';
+    const steps = (day: string, count: number) => ({ resourceType: 'Observation', status: 'final', code: { text: 'Number of steps in 24 hour Measured' }, effectiveDateTime: day, valueQuantity: { value: count, unit: 'steps' } });
+    const stepsBundle = () => ({
+      resourceType: 'Bundle', type: 'collection',
+      entry: [steps('2026-01-01', 4000), steps('2026-01-02', 5200), steps('2026-01-03', 6100)].map((resource) => ({ fullUrl: COLLECTION, resource }))
+    });
+    const stored = async () => (await phr.list(caller('alice'), 'Observation')).length;
+
+    it('keeps every one when they share a fullUrl and differ in content', async () => {
+      const report = await importFiles(phr, caller('alice'), { 'steps.json': JSON.stringify(stepsBundle()) });
+      expect(report).toEqual({ created: 3, updated: 0, unchanged: 0, skipped: 0, conflicts: 0 });
+      expect(await stored()).toBe(3);
+    });
+
+    it('importing the same file again reports unchanged and adds nothing', async () => {
+      await importFiles(phr, caller('alice'), { 'steps.json': JSON.stringify(stepsBundle()) });
+      const again = await importFiles(phr, caller('alice'), { 'steps.json': JSON.stringify(stepsBundle()) });
+      expect(again).toEqual({ created: 0, updated: 0, unchanged: 3, skipped: 0, conflicts: 0 });
+      expect(await stored()).toBe(3);
+    });
+
+    it('keeps two identical records in one file as two records', async () => {
+      const report = await importFiles(phr, caller('alice'), { 'a.json': JSON.stringify(bundle(steps('2026-01-01', 1), steps('2026-01-01', 1))) });
+      expect(report.created).toBe(2);
+      expect(await stored()).toBe(2);
+    });
   });
 });
