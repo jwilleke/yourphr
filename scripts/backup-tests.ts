@@ -86,12 +86,21 @@ async function main(): Promise<void> {
   check('a later backup carries later writes (the copy tracks the live db)', after.total === 26, `${after.total}/26; staged tables ${staged2.tables}`);
   restored2.db.close();
 
-  // --- plaintext source still gets an ENCRYPTED backup ---
+  // --- plaintext source still gets an ENCRYPTED backup that restores under SQLCipher ---
+  // (regression: without cipher='sqlcipher' before ATTACH, the archive used sqleet and restore failed)
   const plainRepo = await seededRepo(join(dir, 'plain.db'));
   const b3 = backupDatabase(plainRepo, { destination: join(dir, 'plain-backups'), backupKey: BACKUP_KEY });
   const plainBytes = readFileSync(b3.file);
   check('a PLAINTEXT database still produces a ciphertext backup — the travelling copy is the risk',
     !plainBytes.includes(MARKER) && !plainBytes.subarray(0, 16).includes('SQLite format 3'));
+  const plainTargetKey = 'encrypt-after-cleartext-backup';
+  const stagedPlain = stageRestore(b3.file, BACKUP_KEY, join(dir, 'staged-from-plain.db'), plainTargetKey);
+  check('a backup of a plaintext database restores under SQLCipher (cleartext → set DB key path)',
+    stagedPlain.tables > 0, `${stagedPlain.tables} tables`);
+  const fromPlain = new SqliteFhirRepository({ file: join(dir, 'staged-from-plain.db'), userId: 'backup-user', key: plainTargetKey });
+  const plainBack = await fromPlain.search({ resourceType: 'Condition', count: 100, total: 'accurate' });
+  check('and every record from the plaintext source survives that restore', plainBack.total === 25, `${plainBack.total}/25`);
+  fromPlain.db.close();
   plainRepo.db.close();
 
   // --- retention ---
