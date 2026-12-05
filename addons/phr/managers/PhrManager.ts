@@ -20,6 +20,7 @@
  * act for Mom within her grant, and the audit names Jim as the actor.
  */
 import type { ActorContext, AddonHost, AuditEvent, Decision, PermissionSubject } from '@jwilleke/ngdpbase-types';
+import { createHash } from 'node:crypto';
 import { PhrRecordStore, StoreError, type OwnerHandle, type StoredRecord } from './PhrRecordStore.js';
 import type { PhrFileData } from '../importers/shims.js';
 import { localiseRecords } from './localIds.js';
@@ -282,14 +283,16 @@ export class PhrManager {
 
   /**
    * Write one file's records for the handle's owner: phr's own id for each
-   * and a Provenance keeping the original (yourphr#784). Records without an
-   * id are skipped; a conflicting one is counted, never overwritten.
+   * and a Provenance keeping the original (yourphr#784). A record with no id
+   * gets one derived from its content and fullUrl (yourphr#1091); only a
+   * record with no resourceType is skipped. A conflicting one is counted,
+   * never overwritten.
    */
   private writeFile(h: OwnerHandle, file: PhrFileData, sourceId: string): FileImportReport {
     const report: FileImportReport = { created: 0, updated: 0, unchanged: 0, skipped: file.skippedEntries, conflicts: 0 };
-    const withIds = file.resources.map((r) => typeof r.id === 'string' && r.id !== '');
-    const kept = file.resources.filter((_r, i) => withIds[i]);
-    const keptUrls = file.fullUrls?.filter((_u, i) => withIds[i]);
+    const typed = file.resources.map((r) => typeof r.resourceType === 'string' && r.resourceType !== '');
+    const kept = withContentIds(file.resources.filter((_r, i) => typed[i]), file.fullUrls?.filter((_u, i) => typed[i]));
+    const keptUrls = file.fullUrls?.filter((_u, i) => typed[i]);
     report.skipped += file.resources.length - kept.length;
     const local = localiseRecords(kept, keptUrls, `urn:yourphr:source:${sourceId}`);
     for (const [i, resource] of local.resources.entries()) {
@@ -309,4 +312,33 @@ export class PhrManager {
     const target = { owner, resourceType, id };
     return this.access(caller, 'phr-delete', target, (h) => h.remove(resourceType, id));
   }
+}
+
+const contentHash = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 24);
+
+/** A value as JSON with object keys sorted, so the same content always reads the same. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    return `{${Object.keys(obj).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * Give each record with no id a stable one: a hash of its content and fullUrl.
+ * A fullUrl can be shared by many records (a collection URL), so it only
+ * seeds the hash. Identical records in one file stay separate records, the
+ * nth copy hashing with n.
+ */
+function withContentIds(resources: Record<string, unknown>[], fullUrls: readonly (string | undefined)[] | undefined): Record<string, unknown>[] {
+  const seen = new Map<string, number>();
+  return resources.map((r, i) => {
+    if (typeof r.id === 'string' && r.id !== '') return r;
+    const seed = `${String(r.resourceType)}\u0000${fullUrls?.[i] ?? ''}\u0000${canonicalJson(r)}`;
+    const n = (seen.get(seed) ?? 0) + 1;
+    seen.set(seed, n);
+    return { ...r, id: `c${contentHash(n === 1 ? seed : `${seed}\u0000${n}`)}` };
+  });
 }
