@@ -82,6 +82,7 @@ export function readCcda(xml: string): CcdaResult {
 
 const MEDICATIONS_SECTION = '2.16.840.1.113883.10.20.22.2.1.1';
 const DISCHARGE_MEDICATIONS_SECTION = '2.16.840.1.113883.10.20.22.2.11.1';
+const DISCHARGE_MEDICATION_ACT = '2.16.840.1.113883.10.20.22.4.35';
 
 /**
  * Medplum has no mapping for the Discharge Medications section and picks a
@@ -89,6 +90,9 @@ const DISCHARGE_MEDICATIONS_SECTION = '2.16.840.1.113883.10.20.22.2.11.1';
  * activities as the Medications section's, so that section is read under the
  * Medications template id (yourphr#1092). An entry in both sections with the
  * same id is one record; one with no id and the same content stays two.
+ * Each entry there is a Discharge Medication act wrapping the administration,
+ * and the Medications mapping reads only the administration, so the act is
+ * unwrapped to it (yourphr#1103).
  */
 function readDischargeMedicationsAsMedications(ccda: Ccda): void {
   const walk = (node: unknown): void => {
@@ -97,12 +101,25 @@ function readDischargeMedicationsAsMedications(ccda: Ccda): void {
     const obj = node as Record<string, unknown>;
     if (Array.isArray(obj.templateId)) {
       for (const t of obj.templateId as Record<string, unknown>[]) {
-        if (t['@_root'] === DISCHARGE_MEDICATIONS_SECTION) t['@_root'] = MEDICATIONS_SECTION;
+        if (t['@_root'] === DISCHARGE_MEDICATIONS_SECTION) { t['@_root'] = MEDICATIONS_SECTION; unwrapDischargeActs(obj); }
       }
     }
     for (const [k, v] of Object.entries(obj)) if (!k.startsWith('@_')) walk(v);
   };
   walk(ccda.component);
+}
+
+/** Replace each Discharge Medication act entry in a section by the administrations nested in it. */
+function unwrapDischargeActs(section: Record<string, unknown>): void {
+  if (!Array.isArray(section.entry)) return;
+  section.entry = (section.entry as Record<string, unknown>[]).map((entry) => {
+    const [act] = Array.isArray(entry.act) ? (entry.act as Record<string, unknown>[]) : [];
+    const isDischargeAct = Array.isArray(act?.templateId) && (act.templateId as Record<string, unknown>[]).some((t) => t['@_root'] === DISCHARGE_MEDICATION_ACT);
+    if (!isDischargeAct) return entry;
+    const nested = (Array.isArray(act.entryRelationship) ? (act.entryRelationship as Record<string, unknown>[]) : [])
+      .flatMap((r) => (Array.isArray(r.substanceAdministration) ? (r.substanceAdministration as unknown[]) : []));
+    return nested.length > 0 ? { ...entry, act: undefined, substanceAdministration: nested } : entry;
+  });
 }
 
 /** The elements that carry a point in time (HL7 TS) as `value`. */

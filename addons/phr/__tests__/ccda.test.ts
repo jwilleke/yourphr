@@ -114,6 +114,28 @@ describe('reading a C-CDA document', () => {
       expect(byType(got.resources, 'MedicationRequest')).toHaveLength(3);
     });
 
+    const WRAP_ACT = '2.16.840.1.113883.10.20.22.4.35';
+    const wrapped = (ext: string, code: string, name: string) => entry(ext, code, name)
+      .replace('<substanceAdministration', `<act classCode="ACT" moodCode="EVN">
+              <templateId root="${WRAP_ACT}" extension="2014-06-09"/>
+              <id root="2.16.840.1.113883.19.5.99999.15" extension="${ext}-act"/>
+              <code code="75311-1" codeSystem="2.16.840.1.113883.6.1" displayName="Discharge medication"/>
+              <statusCode code="completed"/>
+              <entryRelationship typeCode="SUBJ">
+            <substanceAdministration`)
+      .replace('</substanceAdministration>', `</substanceAdministration>
+              </entryRelationship>
+            </act>`);
+    const WRAPPED_TWO = wrapped('dmed-1', '861007', 'metformin 500 MG Oral Tablet') + wrapped('dmed-2', '617310', 'atorvastatin 20 MG Oral Tablet');
+
+    it('reads an entry wrapped in a Discharge Medication act, with no "not converted" note', () => {
+      const got = ok(withDischarge(WRAPPED_TWO));
+      expect(got.partial).toBeUndefined();
+      expect(drug(got.resources, 'metformin')).toHaveLength(1);
+      expect(drug(got.resources, 'atorvastatin')).toHaveLength(1);
+      expect(byType(got.resources, 'MedicationRequest')).toHaveLength(3);
+    });
+
     it('gives the same ids every time', () => {
       const xml = withDischarge(TWO);
       expect(ok(xml).resources.map((r) => r.id)).toEqual(ok(xml).resources.map((r) => r.id));
