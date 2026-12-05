@@ -6,15 +6,15 @@ Issue: [#1094](https://github.com/jwilleke/yourphr/issues/1094), part of epic [#
 
 Checked on 2026-12-05 before designing:
 
-- **docs/** in this repo: `docs/your-phr-dashboard/*` is the legacy (Angular) dashboard's design, which this design reuses. Nothing else designs a dashboard for the `phr` add-on. `git grep` for `dashboard` under `addons/phr/` finds only the Admin dashboard card in `index.ts`.
-- **Pull requests** (`gh pr list --state all`, yourphr and ngdpbase): only [#1096](https://github.com/jwilleke/yourphr/pull/1096), the requirements doc this design sits on. Nothing else builds a phr dashboard or a source filter.
-- **Issues**, open and closed, in jwilleke/yourphr and jwilleke/ngdpbase: only #1093, #1094 and #1095 cover the dashboard. Two open issues touch what a "source" is, and this design is meant to fit them, not replace them:
+- __docs/__ in this repo: `docs/your-phr-dashboard/*` is the legacy (Angular) dashboard's design, which this design reuses. Nothing else designs a dashboard for the `phr` add-on. `git grep` for `dashboard` under `addons/phr/` finds only the Admin dashboard card in `index.ts`.
+- __Pull requests__ (`gh pr list --state all`, yourphr and ngdpbase): only [#1096](https://github.com/jwilleke/yourphr/pull/1096), the requirements doc this design sits on. Nothing else builds a phr dashboard or a source filter.
+- __Issues__, open and closed, in jwilleke/yourphr and jwilleke/ngdpbase: only #1093, #1094 and #1095 cover the dashboard. Two open issues touch what a "source" is, and this design is meant to fit them, not replace them:
   - [#1069](https://github.com/jwilleke/yourphr/issues/1069) treats a provider export as one source and dedupes a zip against its extracted folder. Option A below follows that: a provider's export lands under one origin.
   - [#939](https://github.com/jwilleke/yourphr/issues/939) is the "my records folder" source, which is upload-only by Jim's decision of 2026-10-19. It is where the single `folder` source id comes from.
   - Also related, but not overlapping: [#938](https://github.com/jwilleke/yourphr/issues/938) (duplicates across sources), [#908](https://github.com/jwilleke/yourphr/issues/908) (the legacy dashboard scanned the whole table) and [#784](https://github.com/jwilleke/yourphr/issues/784) (phr ids and Provenance).
-- **ngdpbase**: no core API lets an add-on save a per-user preference other than its on/off switch. `AddonHost` has only `setEnabledForPerson` (`src/utils/addonHost.ts`). That is why the source switches are kept in phr.db (see Sources).
+- __ngdpbase__: no core API lets an add-on save a per-user preference other than its on/off switch. `AddonHost` has only `setEnabledForPerson` (`src/utils/addonHost.ts`). That is why the source switches are kept in phr.db (see Sources).
 
-**The legacy widget list.** The requirements quote 12 widgets from `docs/your-phr-dashboard/README.md`. That list describes the Go-era `default.json`, which left the tree with the Go stack. The live page is drawn from `DEFAULT_TILES` in `frontend/src/app/pages/dashboard/dashboard.component.ts`, which has 11 tiles. The page hides the Health tile when health is off on the site, which leaves 10. That matches Jim's "10", so this design takes its list from that code, not from the README.
+__The legacy widget list.__ The requirements quote 12 widgets from `docs/your-phr-dashboard/README.md`. That list describes the Go-era `default.json`, which left the tree with the Go stack. The live page is drawn from `DEFAULT_TILES` in `frontend/src/app/pages/dashboard/dashboard.component.ts`, which has 11 tiles. The page hides the Health tile when health is off on the site, which leaves 10. That matches Jim's "10", so this design takes its list from that code, not from the README.
 
 ## Data flow
 
@@ -80,7 +80,7 @@ flowchart LR
 
 ### Where it lives
 
-The dashboard replaces what `[{PhrRecords}]` draws on the existing **My Health Records** page (`addons/phr/pages/my-health-records.md`). Keeping that page means three things stay as they are:
+The dashboard replaces what `[{PhrRecords}]` draws on the existing __My Health Records__ page (`addons/phr/pages/my-health-records.md`). Keeping that page means three things stay as they are:
 
 - `PHR_CONSENT.paths` in `index.ts`, so a new terms version is still asked there;
 - the Admin dashboard card link;
@@ -100,11 +100,11 @@ The `record` value is checked against `^[A-Z][A-Za-z]+/[A-Za-z0-9\-.]{1,64}$` be
 
 ### Layout, top to bottom
 
-1. **Search.** The "Find in your records" box and its results stay as they are today (requirement 11). Results honour the source switches.
-2. **Your sources**: one line per source, with its record count and an on/off switch (see Sources). Hidden until a person has records from more than one source.
-3. **Newest records**: the 10 newest, as today.
-4. **The sections**, in the live page's order. Each shows a heading, a count ("12 medications"), its first 5 rows, and "See all 12" when there are more. An empty section says so in one line and guesses nothing (requirement 6).
-5. **Everything else**: every record no section above takes (requirement 9). It is always last and never hidden.
+1. __Search.__ The "Find in your records" box and its results stay as they are today (requirement 11). Results honour the source switches.
+2. __Your sources__: one line per source, with its record count and an on/off switch (see Sources). Hidden until a person has records from more than one source.
+3. __Newest records__: the 10 newest, as today.
+4. __The sections__, in the live page's order. Each shows a heading, a count ("12 medications"), its first 5 rows, and "See all 12" when there are more. An empty section says so in one line and guesses nothing (requirement 6).
+5. __Everything else__: every record no section above takes (requirement 9). It is always last and never hidden.
 6. A count line: "All 1,204 of your records are in the sections above." (See "Proving the counts".)
 
 ### The sections
@@ -131,7 +131,7 @@ Health (wearables) is left out. The live page hides it when health is off, and p
 
 Every row has the same shape: what it is, its date, and who it came from (requirement 3). The name comes from `recordName`, the date from `recordDate` (the date the record states, never when phr stored it), and a value from `recordValue`. The state words ("active", "completed", "confirmed") come from the legacy classifiers. No row shows a code, a FHIR kind name or an id. Rows are ordered by the record's stated date, newest first. Rows with no stated date come after the dated ones, as "date not stated".
 
-"Who it came from" uses the legacy rule (classification doc, "Provenance resolver"): the record's own author references, then "Self-reported" for a patient-asserted record, then the floor "Source: <source label>". Slice 1 uses only the floor. The author references come in slice 5, and the page never names a clinician the record does not name.
+"Who it came from" uses the legacy rule (classification doc, "Provenance resolver"): the record's own author references, then "Self-reported" for a patient-asserted record, then the floor "Source: [source label]". Slice 1 uses only the floor. The author references come in slice 5, and the page never names a clinician the record does not name.
 
 ### The detail view
 
@@ -153,8 +153,8 @@ The technical view (`&view=technical`) shows the stored resource as indented JSO
 phr has no code-to-plain-words dictionary, and this design adds none. A row's plain words are phr's own words (the section, the state, the date) around the name the record itself states. When that is not enough, the row falls back in this order, and every fallback is labelled:
 
 1. The record states a name (`code.text`, a coding's `display`, `description`, `title`): show it. This covers most records. It is the provider's term, shown as written.
-2. It states no name but has narrative (`text.div` with tags stripped, or `note[].text`): show the first 120 characters under the label **"In your provider's words:"**.
-3. It states nothing readable: show "Your provider sent a <kind> without a name", with its date and source. The detail and technical views still open.
+2. It states no name but has narrative (`text.div` with tags stripped, or `note[].text`): show the first 120 characters under the label __"In your provider's words:"__.
+3. It states nothing readable: show "Your provider sent a [kind of record] without a name", with its date and source. The detail and technical views still open.
 
 A kind no section takes goes to "Everything else", in the same row shape. The kind name comes from `kindName` in `display.ts`, which splits an unknown FHIR name into words ("medication dispense") instead of hiding it.
 
@@ -185,10 +185,10 @@ The store keeps that answer in a new column, `phr_resources.section`. It is writ
 
 The counts then come from the same rows as the lists:
 
-- **Section counts** come from one query: `SELECT section, COUNT(*) … WHERE owner = ? AND deleted = 0 AND section IS NOT NULL GROUP BY section`.
-- **Section lists** use `… WHERE owner = ? AND deleted = 0 AND section = ? ORDER BY … LIMIT ? OFFSET ?`. Paging a section to its end lists exactly its count.
-- **A runtime check**: the plugin also has `countsByType` for record kinds (`shownAsRecord`). It writes the count line only when the two totals agree. When they differ, the line says "Some records could not be placed in a section; they are listed under Everything else", and phr logs the two numbers (counts only, never content). A difference means the column is stale. Records stay reachable either way, because "Everything else" lists `section IS NULL` rows of record kinds too.
-- **Tests**, on a synthetic fixture with every kind the shims produce, a FollowMyHealth-shaped Condition set (tiers A, B, C, `entered-in-error`) and a kind no section names:
+- __Section counts__ come from one query: `SELECT section, COUNT(*) … WHERE owner = ? AND deleted = 0 AND section IS NOT NULL GROUP BY section`.
+- __Section lists__ use `… WHERE owner = ? AND deleted = 0 AND section = ? ORDER BY … LIMIT ? OFFSET ?`. Paging a section to its end lists exactly its count.
+- __A runtime check__: the plugin also has `countsByType` for record kinds (`shownAsRecord`). It writes the count line only when the two totals agree. When they differ, the line says "Some records could not be placed in a section; they are listed under Everything else", and phr logs the two numbers (counts only, never content). A difference means the column is stale. Records stay reachable either way, because "Everything else" lists `section IS NULL` rows of record kinds too.
+- __Tests__, on a synthetic fixture with every kind the shims produce, a FollowMyHealth-shaped Condition set (tiers A, B, C, `entered-in-error`) and a kind no section names:
   - every stored record appears in exactly one section;
   - the section counts add up to the `countsByType` total;
   - paging each section to its end yields its count.
@@ -213,28 +213,28 @@ So `StoredRecord.sourceId` stays as it is: the id namespace and conflict guard. 
 
 A source is the provider server or portal a record says it came from. Records from a download that names no server are one source, "Files that don't say where they came from".
 
-- **Recorded as** a new column `phr_resources.origin` plus `StoredRecord.origin`, with the index `(owner, origin, deleted, section)`. `localiseRecords` already computes each record's origin; slice 2 makes it return that origin, and `writeFile` passes it to `put()`, which writes it even when the content is unchanged, so a re-import fills it.
-- **C-CDA**: a C-CDA document has no `fullUrl`. Its records' origin is the document's custodian organization when the document states one, and the fallback otherwise. This value goes only into the `origin` column. phr ids keep using today's origin, so no record gets a new id.
-- **Label**: the name of the organization the records state for that origin. Otherwise the host, from a small fixed table of known portal hosts (for example `fhir.example-portal.test` → "Example Health Portal"). Otherwise the host as written. Never a guessed name.
-- **Existing records**: the migration fills `origin` from each record's own Provenance with SQLite's `json_extract`, one owner's rows at a time. Records with no Provenance get `'not-stated'`. These are dev-seed rows; the person's notes are `Communication` and never listed. Existing C-CDA records land in "Files that don't say where they came from" until their file is imported again.
-- **Fits** the person's own picture ("my hospital's portal") and #1069 (one export is one source). It stays stable across re-imports of newer exports from the same portal.
-- **Cost**: a provider that has several servers shows as several sources, and two providers behind one portal show as one. Both are what the records state.
+- __Recorded as__ a new column `phr_resources.origin` plus `StoredRecord.origin`, with the index `(owner, origin, deleted, section)`. `localiseRecords` already computes each record's origin; slice 2 makes it return that origin, and `writeFile` passes it to `put()`, which writes it even when the content is unchanged, so a re-import fills it.
+- __C-CDA__: a C-CDA document has no `fullUrl`. Its records' origin is the document's custodian organization when the document states one, and the fallback otherwise. This value goes only into the `origin` column. phr ids keep using today's origin, so no record gets a new id.
+- __Label__: the name of the organization the records state for that origin. Otherwise the host, from a small fixed table of known portal hosts (for example `fhir.example-portal.test` → "Example Health Portal"). Otherwise the host as written. Never a guessed name.
+- __Existing records__: the migration fills `origin` from each record's own Provenance with SQLite's `json_extract`, one owner's rows at a time. Records with no Provenance get `'not-stated'`. These are dev-seed rows; the person's notes are `Communication` and never listed. Existing C-CDA records land in "Files that don't say where they came from" until their file is imported again.
+- __Fits__ the person's own picture ("my hospital's portal") and #1069 (one export is one source). It stays stable across re-imports of newer exports from the same portal.
+- __Cost__: a provider that has several servers shows as several sources, and two providers behind one portal show as one. Both are what the records state.
 
 ### Option B: a source is one upload
 
 A source is one import run, the set of files a person uploaded at one time.
 
-- **Recorded as** `phr_resources.upload_id`: the import engine's run id (if `IceItem` carries one; this needs checking against ngdpbase) or a phr-made id per run. The label is the upload's date and its first file's name.
-- **Existing records**: all go into one upload, "Imported before 2026-12".
-- **Cost**: a record keeps the upload that first created it. A newer download of the same portal updates records in place, so switching off "the January upload" hides records the person last received in March. A file the engine skips as unchanged adds nothing to the new upload, so the new upload looks smaller than what was in it. The person sees uploads they never thought of as sources. It helps with testing ("what did this file add?") but misleads as a filter.
+- __Recorded as__ `phr_resources.upload_id`: the import engine's run id (if `IceItem` carries one; this needs checking against ngdpbase) or a phr-made id per run. The label is the upload's date and its first file's name.
+- __Existing records__: all go into one upload, "Imported before 2026-12".
+- __Cost__: a record keeps the upload that first created it. A newer download of the same portal updates records in place, so switching off "the January upload" hides records the person last received in March. A file the engine skips as unchanged adds nothing to the new upload, so the new upload looks smaller than what was in it. The person sees uploads they never thought of as sources. It helps with testing ("what did this file add?") but misleads as a filter.
 
-**Recommendation: Option A.** It needs no new id, it is stable across re-imports, it uses an origin phr already computes, and it matches how #1069 defines a provider export. Option B's testing use is mostly covered already: core's import screen reports, per file, how many records were new, updated or unchanged.
+__Recommendation: Option A.__ It needs no new id, it is stable across re-imports, it uses an origin phr already computes, and it matches how #1069 defines a provider export. Option B's testing use is mostly covered already: core's import screen reports, per file, how many records were new, updated or unchanged.
 
 ### The on/off switches
 
-- **Stored** in phr.db, in a new table `phr_settings (owner, key, value)` where the key is `hidden-origins`, through two new door methods, `viewSettings` (`phr-read`) and `setHiddenSources` (`phr-write`, audited, the audit carrying no origins). No row means all sources are on (the default). The setting belongs to the owner of the records, so under a proxy grant the person acting sees, and changes, the owner's switches. Core has no per-user add-on preference to use instead (Prior work).
-- **Shown** as "Your sources", one checkbox per source with its count, through core's forms add-on: phr ships the form and handles it, as it does the note form (`forms/noteForm.ts`). The form's choices come from `PhrManager.sourceOptions`, called with the viewer, and its handler refuses any value it did not offer, as `toFormOptions` does. Without the forms add-on, the list still shows and says the switches are not available.
-- **Changes only what is shown.** Nothing is deleted. Re-imports, notes and the technical view of a directly opened record are unaffected. A record from a switched-off source, opened by its link, says "This source is switched off on your dashboard" above it.
+- __Stored__ in phr.db, in a new table `phr_settings (owner, key, value)` where the key is `hidden-origins`, through two new door methods, `viewSettings` (`phr-read`) and `setHiddenSources` (`phr-write`, audited, the audit carrying no origins). No row means all sources are on (the default). The setting belongs to the owner of the records, so under a proxy grant the person acting sees, and changes, the owner's switches. Core has no per-user add-on preference to use instead (Prior work).
+- __Shown__ as "Your sources", one checkbox per source with its count, through core's forms add-on: phr ships the form and handles it, as it does the note form (`forms/noteForm.ts`). The form's choices come from `PhrManager.sourceOptions`, called with the viewer, and its handler refuses any value it did not offer, as `toFormOptions` does. Without the forms add-on, the list still shows and says the switches are not available.
+- __Changes only what is shown.__ Nothing is deleted. Re-imports, notes and the technical view of a directly opened record are unaffected. A record from a switched-off source, opened by its link, says "This source is switched off on your dashboard" above it.
 
 ### Search honours the switches (requirement 11)
 
@@ -267,24 +267,24 @@ A page view never reads record content beyond what it draws, and never touches a
 
 Each slice ships alone, keeps every requirement it touches, and ends with its own check. Every slice keeps "Everything else" and the count line, so nothing provided is hidden at any point (requirement 9). Build issues, one per slice, replace placeholder #1095 and are filed before this design is marked ready.
 
-1. **The frame and three sections: Medications, Allergies, Immunizations, plus detail.**
+1. __The frame and three sections: Medications, Allergies, Immunizations, plus detail.__
    - Builds: `sections.ts`, the `section` column and its migration, `dashboard` / `section` door calls, the section page, the detail and technical views.
    - Rows use today's `display.ts` with the medication, allergy and immunization state words ported from `src/medication`, `src/allergies` and `src/immunizations`. These are ported, not imported, because the add-on is its own package, as `fhirIndex.ts` was ported (operator decision 2026-10-21).
    - Search and Newest records stay. Every other record is under "Everything else".
    - These three come first because each is one FHIR kind. Health problems need the condition classifier to keep requirement 5, so they come in slice 3 (open question 3).
    - Verified when: on a synthetic fixture, the page shows the three sections with counts equal to the stored rows, "Everything else" holds every other record, a row opens its detail and then its technical record, and the plan test shows no `SCAN phr_resources`.
-2. **Sources and the switches** (Option A, if Jim picks it).
+2. __Sources and the switches__ (Option A, if Jim picks it).
    - Builds: the `origin` column and its backfill, `localiseRecords` returning origins, the custodian for C-CDA, `phr_settings`, the sources form, and the filter on sections, counts and search.
    - Verified when: with a synthetic fixture from two portals plus one C-CDA, three sources show with correct counts. Switching one off removes exactly its records from every section, count and search result, and says how many are hidden. Switching it on restores them. A re-import changes no phr id.
-3. **Medical Concerns and Patient Profile.**
+3. __Medical Concerns and Patient Profile.__
    - Builds: port of `src/conditions` (tiers, states, safety bias); `entered-in-error` and `refuted` listed and labelled; `social-history` Observations and `Patient` in Profile.
    - Verified when: a synthetic FollowMyHealth-shaped Condition set puts tier A and B items in Medical Concerns and tier C in Patient Profile, a conflicting record goes to Medical Concerns, and the counts still add up.
-4. **The remaining live sections**: Lab Results (with Measurements), Visits & Notes, Procedures, Documents, Practitioners.
+4. __The remaining live sections__: Lab Results (with Measurements), Visits & Notes, Procedures, Documents, Practitioners.
    - Builds: port of `src/classify` (`legibleClass` for visits, report categories) and the procedure and document state words.
    - Verified when: "Everything else" holds only kinds no section names (for example `Coverage`), and every live section has a synthetic record in it and its count equals its rows.
-5. **Who said it.**
+5. __Who said it.__
    - Builds: port of `src/provenance` (author references → named Practitioner or Organization, "Self-reported", then the source floor).
-   - Verified when: synthetic records with each reference shape name their author, a patient-asserted one says "Self-reported", and a record with no author says "Source: <label>" and nothing more.
+   - Verified when: synthetic records with each reference shape name their author, a patient-asserted one says "Self-reported", and a record with no author says "Source: [source label]" and nothing more.
 
 Later, each only if Jim asks: the Health section after #1091; one row per drug for Medications (the legacy reconciled model, showing "3 records" on the row so counts stay equal); Vitals as its own section.
 
