@@ -6824,10 +6824,10 @@ https-proxy-agent@9.1.0:
     debug "^4.3.4"
     proxy-agent-negotiate "1.1.0"
 
-humanize-duration@^3.35.0:
-  version "3.35.0"
-  resolved "https://registry.yarnpkg.com/humanize-duration/-/humanize-duration-3.35.0.tgz#716f60c036a39b9b070a92b49739d52593464967"
-  integrity sha512-+KYh+R85n1yadHHwy/QXF0JgPq5NPPBNrvigA5aAKrlKFd0bJpMx7wE3Xd6rM0kEaBQMCFrdMihkaDSgWERNvQ==
+humanize-duration@^3.36.1:
+  version "3.36.1"
+  resolved "https://registry.yarnpkg.com/humanize-duration/-/humanize-duration-3.36.1.tgz#93a5c482add88b076dc918aedf812e870309ee10"
+  integrity sha512-bbbopuTnTvONUt3jFcYkxOnMmQL3XlYpi1zCE9h3GgjrwvoYZ3FGE5T0BTmp+QPNvfVOg/rmRfU+oTNr2eQfhQ==
 
 hyperdyperid@^1.2.0:
   version "1.2.0"

@@ -48,7 +48,7 @@
     "dwv": "^0.37.0",
     "fhirpath": "^3.3.0",
     "gridstack": "14.0.0",
-    "humanize-duration": "^3.35.0",
+    "humanize-duration": "^3.36.1",
     "idb": "^8.0.4",
     "jose": "6.2.12",
     "moment": "^2.31.0",
