@@ -1,20 +1,45 @@
 import {Component, Input, OnInit, TemplateRef, ChangeDetectionStrategy} from '@angular/core';
-import * as dwv from 'dwv';
+import {
+  App,
+  AppOptions,
+  ToolConfig,
+  ViewConfig,
+  getAsSimpleTagValues,
+} from 'dwv';
 import {NgbModal, NgbModalModule, NgbPaginationModule, NgbTooltipModule} from '@ng-bootstrap/ng-bootstrap';
 import { VERSION } from '@angular/core';
 import {BinaryModel} from '../../../../../lib/models/resources/binary-model';
 
-// Copied from https://raw.githubusercontent.com/ivmartel/dwv-angular/master/src/app/dwv/dwv.component.ts
+// Originally copied from dwv-angular; updated for dwv 0.37
+// (dwv.image.decoderScripts and dwv.utils were removed in 0.35+).
+// Web workers are served from /assets/workers via angular.json
+// (node_modules/dwv/dist/assets -> /assets).
 
-// gui overrides
+const LAYER_GROUP_DIV_ID = 'layerGroup0';
+const DRAW_SHAPES = ['Ruler'];
 
-// Image decoders (for web workers)
-dwv.image.decoderScripts = {
-  jpeg2000: 'assets/dwv/decoders/pdfjs/decode-jpeg2000.js',
-  'jpeg-lossless': 'assets/dwv/decoders/rii-mango/decode-jpegloss.js',
-  'jpeg-baseline': 'assets/dwv/decoders/pdfjs/decode-jpegbaseline.js',
-  rle: 'assets/dwv/decoders/dwv/decode-rle.js'
-};
+function formatTagValue(value: unknown): string {
+  if (value === undefined || value === null) {
+    return '';
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => formatTagValue(item)).join('\\');
+  }
+  if (typeof value === 'object') {
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+function metaDataToRows(elements: ReturnType<App['getMetaData']>): {name: string, value: string}[] {
+  if (!elements) {
+    return [];
+  }
+  return Object.entries(getAsSimpleTagValues(elements)).map(([name, value]) => ({
+    name,
+    value: formatTagValue(value),
+  }));
+}
 
 
 @Component({
@@ -33,17 +58,15 @@ export class DicomComponent implements OnInit {
 
 
   public tools = {
-    Scroll: {},
-    ZoomAndPan: {},
-    WindowLevel: {},
-    Draw: {
-      options: ['Ruler']
-    }
+    Scroll: new ToolConfig(),
+    ZoomAndPan: new ToolConfig(),
+    WindowLevel: new ToolConfig(),
+    Draw: new ToolConfig(DRAW_SHAPES)
   };
   selectedTool = 'Scroll';
 
-  private dwvApp: any;
-  private metaData: any[];
+  private dwvApp: App;
+  private metaData: {name: string, value: string}[] = [];
   visibleMetaData: any[] = [] //for pagination usage
 
   private orientation: string;
@@ -57,12 +80,12 @@ export class DicomComponent implements OnInit {
 
   ngOnInit() {
     // create app
-    this.dwvApp = new dwv.App();
+    this.dwvApp = new App();
     // initialise app
-    this.dwvApp.init({
-      dataViewConfigs: {'*': [{divId: 'layerGroup0'}]},
-      tools: this.tools
-    });
+    const viewConfig0 = new ViewConfig(LAYER_GROUP_DIV_ID);
+    const options = new AppOptions({'*': [viewConfig0]});
+    options.tools = this.tools;
+    this.dwvApp.init(options);
     // handle load events
     let nLoadItem = null;
     let nReceivedLoadError = null;
@@ -79,8 +102,8 @@ export class DicomComponent implements OnInit {
       //TODO:
       // this.showDropbox(false);
     });
-    this.dwvApp.addEventListener('loadprogress', (event) => {
-      this.loadProgress = event.loaded;
+    this.dwvApp.addEventListener('loadprogress', (event: Event) => {
+      this.loadProgress = (event as CustomEvent).detail?.loaded;
     });
     this.dwvApp.addEventListener('renderend', (/*event*/) => {
       if (isFirstRender) {
@@ -93,9 +116,11 @@ export class DicomComponent implements OnInit {
         this.onChangeTool(selectedTool);
       }
     });
-    this.dwvApp.addEventListener('load', (/*event*/) => {
+    this.dwvApp.addEventListener('load', (event: Event) => {
       // set dicom tags
-      this.metaData = dwv.utils.objectToArray(this.dwvApp.getMetaData(0));
+      const dataId = (event as CustomEvent).detail?.dataid
+        ?? this.dwvApp.getDataIds()[0];
+      this.metaData = metaDataToRows(this.dwvApp.getMetaData(dataId));
       // set data loaded flag
       this.dataLoaded = true;
     });
@@ -117,17 +142,17 @@ export class DicomComponent implements OnInit {
     this.dwvApp.addEventListener('loaditem', (/*event*/) => {
       ++nLoadItem;
     });
-    this.dwvApp.addEventListener('loaderror', (event) => {
-      console.error(event.error);
+    this.dwvApp.addEventListener('error', (event: Event) => {
+      console.error((event as CustomEvent).detail?.error ?? event);
       ++nReceivedLoadError;
     });
-    this.dwvApp.addEventListener('loadabort', (/*event*/) => {
+    this.dwvApp.addEventListener('abort', (/*event*/) => {
       ++nReceivedLoadAbort;
     });
 
     // handle key events
-    this.dwvApp.addEventListener('keydown', (event) => {
-      this.dwvApp.defaultOnKeydown(event);
+    this.dwvApp.addEventListener('keydown', (event: Event) => {
+      this.dwvApp.defaultOnKeydown((event as CustomEvent).detail);
     });
     // handle window resize
     window.addEventListener('resize', this.dwvApp.onResize);
@@ -136,7 +161,7 @@ export class DicomComponent implements OnInit {
     //TODO: this.setupDropbox();
 
     // possible load from location
-    // dwv.utils.loadFromUri(window.location.href, this.dwvApp);
+    // this.dwvApp.loadFromUri is deprecated since dwv 0.36.
     if(!this.displayModel) {
       return;
     }
@@ -158,7 +183,7 @@ export class DicomComponent implements OnInit {
       this.selectedTool = tool;
       this.dwvApp.setTool(tool);
       if (tool === 'Draw') {
-        this.onChangeShape(this.tools.Draw.options[0]);
+        this.onChangeShape(DRAW_SHAPES[0]);
       }
     }
   }
@@ -198,18 +223,12 @@ export class DicomComponent implements OnInit {
       this.orientation = 'coronal';
     }
     // update data view config
-    const config = {
-      '*': [
-        {
-          divId: 'layerGroup0',
-          orientation: this.orientation
-        }
-      ]
-    };
-    this.dwvApp.setDataViewConfig(config);
+    const viewConfig = new ViewConfig(LAYER_GROUP_DIV_ID);
+    viewConfig.orientation = this.orientation;
+    this.dwvApp.setDataViewConfigs({'*': [viewConfig]});
     // render data
-    for (let i = 0; i < this.dwvApp.getNumberOfLoadedData(); ++i) {
-      this.dwvApp.render(i);
+    for (const dataId of this.dwvApp.getDataIds()) {
+      this.dwvApp.render(dataId);
     }
   }
 
