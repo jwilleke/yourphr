@@ -62,10 +62,15 @@ const MECHANISM_DENIED: readonly string[] = [
   'fe80::/10',        // link-local
   'ff00::/8',         // multicast
   '2001::/32',        // Teredo — undecodable, denied wholesale
-  // The three below are yourphr#817 part 1, and not in ngdpbase's lists:
+  // Everything below is yourphr#817, and not in ngdpbase's lists:
   '192.0.0.0/24',     // IETF protocol assignments
   '198.18.0.0/15',    // benchmarking
-  '64:ff9b:1::/48'    // local-use NAT64: embedded addresses are local by definition
+  '64:ff9b:1::/48',   // local-use NAT64: embedded addresses are local by definition
+  '::/96',            // IPv4-compatible IPv6 (RFC 4291, deprecated): ::a9fe:a9fe is 169.254.169.254 to a stack that honours it
+  '::ffff:0:0:0/96',  // IPv4-translated (SIIT, RFC 2765): ::ffff:0:7f00:1 names 127.0.0.1
+  '100::/64',         // discard-only (RFC 6666)
+  'fec0::/10',        // site-local (RFC 3879, deprecated): internal by intent, and an old stack may still route it
+  '2001:2::/48'       // IPv6 benchmarking (RFC 5180), the companion of 198.18.0.0/15
 ];
 
 /**
@@ -143,12 +148,8 @@ function ipv4From(octets: number[]): Addr | null {
  * was always meant to be.
  */
 function canonicalise(address: string): Addr | null {
-  let parsed: Addr;
-  try {
-    parsed = ipaddr.parse(normalizeHost(address));
-  } catch {
-    return null;
-  }
+  const parsed = parseRaw(address);
+  if (!parsed) return null;
   if (parsed.kind() !== 'ipv6') return parsed;
 
   const v6 = parsed as ipaddr.IPv6;
@@ -195,6 +196,35 @@ function longestMatch(addr: Addr, cidrs: readonly Cidr[]): number | null {
     }
   }
   return best;
+}
+
+function maxPrefix(a: number | null, b: number | null): number | null {
+  return a === null ? b : b === null ? a : Math.max(a, b);
+}
+
+/**
+ * Rewrite an IPv6 literal that ends in a dotted quad (`::a.b.c.d`, `64:ff9b::a.b.c.d`) with the tail as two
+ * hex groups. ipaddr.js reads `::8.8.8.8` as the IPv4-MAPPED `::ffff:808:808`, but the system resolver
+ * (`inet_pton`) reads it as the IPv4-COMPATIBLE `::808:808`. Judging the mapped reading while the socket
+ * connects to the other is a differential, so the tail is normalised first and both spellings are judged as
+ * what the resolver makes of them. Anything that is not a clean dotted quad is left for ipaddr.js to refuse.
+ */
+function hexTail(host: string): string {
+  const m = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return host;
+  const [a = 0, b = 0, c = 0, d = 0] = m.slice(2).map(Number);
+  if ([a, b, c, d].some((n) => n > 255)) return host;
+  const group = (hi: number, lo: number): string => ((hi << 8) | lo).toString(16);
+  return `${m[1]}${group(a, b)}:${group(c, d)}`;
+}
+
+/** The address exactly as written, with no IPv6-to-IPv4 unwrapping; null when it does not parse. */
+function parseRaw(address: string): Addr | null {
+  try {
+    return ipaddr.parse(hexTail(normalizeHost(address)));
+  } catch {
+    return null;
+  }
 }
 
 /** Parse a CIDR list, silently dropping malformed entries — `reconcilePolicy` reports those. */
@@ -248,7 +278,13 @@ export function isAddressAllowed(address: string, policy: EgressPolicy): boolean
   if (!addr) return false;
   if (longestMatch(addr, MECHANISM_CIDRS) !== null) return false;
 
-  const deniedPrefix = longestMatch(addr, parseList(policy.deniedRanges));
+  // A deny entry is judged against the address as written too, not only against the IPv4 it decodes to,
+  // so an operator can refuse a whole transition prefix (`64:ff9b::/96`, `2002::/16`) and not just the
+  // private IPv4s inside it. Allow entries are judged on the decoded address only: opening NAT64 or 6to4
+  // is done by naming the IPv4 range it reaches.
+  const denied = parseList(policy.deniedRanges);
+  const raw = parseRaw(address);
+  const deniedPrefix = maxPrefix(longestMatch(addr, denied), raw ? longestMatch(raw, denied) : null);
   const allowedPrefix = longestMatch(addr, parseList(policy.allowedRanges));
   if (deniedPrefix !== null || allowedPrefix !== null) {
     if (allowedPrefix === null) return false;

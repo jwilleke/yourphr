@@ -82,12 +82,14 @@ async function main(): Promise<void> {
   check('opens an allowed LAN range', validateUrl('http://192.168.68.20/fhir', lan).ok);
   check('keeps the rest of RFC1918 closed', !validateUrl('http://192.168.1.20/fhir', lan).ok && !validateUrl('http://10.0.0.5/fhir', lan).ok);
   check('keeps CGNAT closed by default', !validateUrl('http://100.64.0.1/fhir', lan).ok);
-  for (const ip of ['127.0.0.1', '169.254.169.254', '224.0.0.1', '0.0.0.0', '::1', 'fe80::1', '2001::1', '198.18.0.1', '192.0.0.8', '64:ff9b:1::1']) {
+  for (const ip of ['127.0.0.1', '169.254.169.254', '224.0.0.1', '0.0.0.0', '::1', 'fe80::1', '2001::1', '198.18.0.1', '192.0.0.8', '64:ff9b:1::1', '::a9fe:a9fe', '::ffff:0:7f00:1', '100::1', 'fec0::1', '2001:2::1']) {
     check(`never opens ${ip}, even when allowed`, !validateUrl(`http://${ip.includes(':') ? `[${ip}]` : ip}/`, { deniedRanges: [], allowedRanges: ['0.0.0.0/0', '::/0', ip.includes(':') ? `${ip}/128` : `${ip}/32`] }).ok && isMechanismDenied(ip));
   }
   check('judges NAT64 by the address inside', !validateUrl('http://[64:ff9b::a9fe:a9fe]/', lan).ok && validateUrl('http://[64:ff9b::808:808]/', lan).ok);
   check('opens a NAT64 address whose embedded IPv4 is in an allowed range', validateUrl('http://[64:ff9b::c0a8:4414]/', lan).ok);
   check('judges 6to4 by the address inside', !validateUrl('http://[2002:7f00:0001::1]/', lan).ok);
+  check('refuses IPv4-compatible IPv6 (::a.b.c.d is not the mapped address ipaddr.js reads it as)', !validateUrl('http://[::8.8.8.8]/', lan).ok && !validateUrl('http://[::a9fe:a9fe]/', lan).ok);
+  check('lets a denied transition prefix refuse a public address inside it', !validateUrl('http://[64:ff9b::808:808]/', { deniedRanges: ['64:ff9b::/96'], allowedRanges: [] }).ok);
 
   console.log('\nlive connections\n');
 
