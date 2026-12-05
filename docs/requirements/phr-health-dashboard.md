@@ -33,10 +33,10 @@ Today the add-on's My Health Records page shows counts by kind, the 10 newest re
 
 ## Requirements 8 to 11
 
-8. Patient first: wording and order follow what a patient asks ("what am I taking?", "what are my problems?"), not what a clinician needs. Clinical detail stays one click away (requirement 4).
-9. Nothing provided is hidden or dropped. A record that cannot be turned into plain words is still listed, in the provider's own words and labelled as such. A section's count matches what was provided.
-10. A source filter on the dashboard: each source (for example one upload or one provider) can be switched on or off, default all on. It changes only what is shown; it deletes nothing.
-11. Search stays (Jim, 2026-12-05: "keep the search items"): the "Find in your records" box and its results, as the page has today, on the dashboard page. Search honours the source filter in requirement 10.
+- Requirement 8: Patient first: wording and order follow what a patient asks ("what am I taking?", "what are my problems?"), not what a clinician needs. Clinical detail stays one click away (requirement 4).
+- Requirement 9: Nothing provided is hidden or dropped. A record that cannot be turned into plain words is still listed, in the provider's own words and labelled as such. A section's count matches what was provided.
+- Requirement 10: A source filter on the dashboard: each source (for example one upload or one provider) can be switched on or off, default all on. It changes only what is shown; it deletes nothing.
+- Requirement 11: Search stays (Jim, 2026-12-05: "keep the search items"): the "Find in your records" box and its results, as the page has today, on the dashboard page. Search honours the source filter in requirement 10.
 
 ## Known constraint for the design doc
 
