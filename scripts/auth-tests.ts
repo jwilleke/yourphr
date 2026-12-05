@@ -75,9 +75,18 @@ async function main(): Promise<void> {
     const bad = await t.sessions.signIn('alice', { password: 'wrong-but-long-enough' }, REQ);
     const ghost = await t.sessions.signIn('nobody', { password: PASSWORD }, REQ);
     check('a wrong password and an unknown user get the SAME generic error (yourphr#104)', !bad.ok && !ghost.ok && bad.error === GENERIC_SIGNIN_ERROR && ghost.error === GENERIC_SIGNIN_ERROR);
-    const v = await t.sessions.verify((ok as { token: string }).token);
+    const good = (ok as { token: string }).token;
+    const v = await t.sessions.verify(good);
     check('the token verifies to its principal, role included', v.ok && v.principal.username === 'alice' && v.principal.role === 'user' && v.principal.tokenGeneration === 0);
-    check('a tampered token is refused', !(await t.sessions.verify((ok as { token: string }).token.slice(0, -2) + 'xx')).ok);
+    // HMAC-SHA256 is 32 bytes → 43 base64url characters, so the last character has 2 unused bits.
+    // Replacing the last two characters with "xx" is a no-op whenever they already decode to the
+    // same 10 significant bits as "xx" (last character w/x/y/z, second-to-last x) — about 1 in 1024
+    // tokens, which is why this check flickered. Flip a signature byte instead, which always changes
+    // the MAC.
+    const dot = good.lastIndexOf('.');
+    const sig = Buffer.from(good.slice(dot + 1), 'base64url');
+    sig[0] ^= 1;
+    check('a tampered token is refused', !(await t.sessions.verify(`${good.slice(0, dot + 1)}${sig.toString('base64url')}`)).ok);
     check('garbage is refused', !(await t.sessions.verify('not.a.token')).ok && !(await t.sessions.verify('')).ok);
     await t.close();
   }
