@@ -1,5 +1,31 @@
 # Changelog
 
+## [3.25.0](https://github.com/jwilleke/yourphr/compare/v3.24.0...v3.25.0) (2026-12-05)
+
+__You can see where you're signed in and end a session from another device, the app is stricter about where it will send data, and visits, procedures, medical images and Health charts are clearer.__
+
+### Features
+
+- __See where you're signed in, and end a session from another device__ ([#1085](https://github.com/jwilleke/yourphr/pull/1085), [#814](https://github.com/jwilleke/yourphr/issues/814)): the account page now lists your current sessions. You can end one session without signing out everywhere.
+- __The app is stricter about where it will send data__ ([#1062](https://github.com/jwilleke/yourphr/pull/1062), [#897](https://github.com/jwilleke/yourphr/issues/897)): outbound connections now follow an allow-list, the same egress policy ngdpbase uses. Private-network and other special addresses are refused by default. An operator can open a specific range (for a FHIR server on a home LAN) without turning the guard off.
+
+### Bug Fixes
+
+- __More special addresses are refused__ ([#1084](https://github.com/jwilleke/yourphr/pull/1084), [#817](https://github.com/jwilleke/yourphr/issues/817)): IPv4-compatible and IPv4-translated IPv6 addresses, and four more special ranges, can no longer slip past the outbound guard.
+- __Cards show names instead of IDs, and visits and procedures are written in plain language__ ([#1049](https://github.com/jwilleke/yourphr/pull/1049)): a link that used to show a raw record ID now shows the person's or clinic's name. Visit and procedure cards use everyday wording.
+- __Sync now no longer makes you wait for the whole sync__ ([#1079](https://github.com/jwilleke/yourphr/pull/1079), [#916](https://github.com/jwilleke/yourphr/issues/916)): pressing Sync starts the work in the background and returns at once. The source card shows that a sync is running, and a notice appears when it finishes or fails. A second sync of the same source is refused until the first one is done.
+- __Medical images open with the updated viewer__ ([#1100](https://github.com/jwilleke/yourphr/pull/1100)): the DICOM viewer now uses dwv 0.37, so studies keep opening after that library's API change.
+- __Health charts and a missing database key are clearer__ ([#1078](https://github.com/jwilleke/yourphr/pull/1078), [#991](https://github.com/jwilleke/yourphr/issues/991)): weight and oxygen show as line charts, and short windows can use the raw readings. If Health is turned on but the database key isn't set, the API now answers 503 instead of "not found."
+
+### Internal
+
+- The test-only `SPIKE_TEST_ALLOW_INTERNAL` setting and the `allowInternal` option are removed ([#1064](https://github.com/jwilleke/yourphr/pull/1064), [#898](https://github.com/jwilleke/yourphr/issues/898)). There is no switch that turns the outbound guard off; the egress policy is the only way to allow a destination. To reach a LAN server, set `yourphr.security.egress.allowed-ranges`. The `yourphr migrate --allow-internal` flag is also gone. Tests reach fake servers through an injected transport ([#1063](https://github.com/jwilleke/yourphr/pull/1063), [#899](https://github.com/jwilleke/yourphr/issues/899)).
+- The "tampered token is refused" check is now deterministic ([#1087](https://github.com/jwilleke/yourphr/pull/1087)). Storybook stories render without the earlier Chart.js and provider errors ([#1056](https://github.com/jwilleke/yourphr/pull/1056)).
+- Relay setup no longer names environment variables the TypeScript server never reads for relay addresses ([#1082](https://github.com/jwilleke/yourphr/pull/1082), [#870](https://github.com/jwilleke/yourphr/issues/870)).
+- Documentation: developer guides caught up with the SMART client key, medication import and Health chart modes ([#1055](https://github.com/jwilleke/yourphr/pull/1055)); production Blue Button setup guides ([#1054](https://github.com/jwilleke/yourphr/pull/1054)); a comparison of Health Connect Medical Records with Apple Health Records ([#1081](https://github.com/jwilleke/yourphr/pull/1081)); requirements for a patient health dashboard ([#1096](https://github.com/jwilleke/yourphr/pull/1096)).
+- Project kit synced to v1.15.0 ([#1048](https://github.com/jwilleke/yourphr/pull/1048), [#1059](https://github.com/jwilleke/yourphr/pull/1059), [#1080](https://github.com/jwilleke/yourphr/pull/1080)).
+- Frontend and tool dependency updates: humanize-duration 3.36.1 ([#1073](https://github.com/jwilleke/yourphr/pull/1073)), Playwright 1.65.1 ([#1077](https://github.com/jwilleke/yourphr/pull/1077)), http-proxy-middleware ([#1057](https://github.com/jwilleke/yourphr/pull/1057)) and cross-spawn ([#1066](https://github.com/jwilleke/yourphr/pull/1066)).
+
 ## [3.24.0](https://github.com/jwilleke/yourphr/compare/v3.23.0...v3.24.0) (2026-11-29)
 
 __Provider connections can sign in with a private key instead of a client secret.__
