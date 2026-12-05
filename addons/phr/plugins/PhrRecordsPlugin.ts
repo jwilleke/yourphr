@@ -59,10 +59,12 @@ export function createPhrRecordsPlugin(records: () => PhrManager | null, healthR
   <button class="btn btn-primary" type="submit">Find</button></div>
 </form>`);
         if (q) {
-          const found = await phr.findText(caller, q, 25);
+          // Hide notes and provenance first, then decide: a hidden-only hit must
+          // use the no-results message, not a Matching heading over an empty list (yourphr#1105).
+          const found = (await phr.findText(caller, q, 25)).filter((r) => shownAsRecord(r.resourceType));
           parts.push(found.length === 0
             ? `<p class="phr-records-none">Nothing in your records matches “${esc(q)}”.</p>`
-            : `<h2 class="h5">Matching “${esc(q)}”</h2>${list(found.filter((r) => shownAsRecord(r.resourceType)), esc, notes)}`);
+            : `<h2 class="h5">Matching “${esc(q)}”</h2>${list(found, esc, notes)}`);
         } else if (total > 0) {
           parts.push(`<h2 class="h5">Newest records</h2>${list(recent, esc, notes)}`);
         }
