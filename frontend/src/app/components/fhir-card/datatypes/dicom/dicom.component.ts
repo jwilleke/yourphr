@@ -16,6 +16,33 @@ import {BinaryModel} from '../../../../../lib/models/resources/binary-model';
 // (node_modules/dwv/dist/assets -> /assets).
 
 const LAYER_GROUP_DIV_ID = 'layerGroup0';
+
+/**
+ * dwv 0.35+ starts workers with `new URL('./assets/workers/...', import.meta.url)`.
+ * Under the Angular webpack builder that becomes a file:// path inside
+ * node_modules, which the browser refuses. Point those workers at the
+ * copies served from /assets/workers (see angular.json).
+ */
+function serveDwvWorkersFromAssets() {
+  if (typeof Worker === 'undefined') {
+    return;
+  }
+  const OriginalWorker = Worker;
+  class DwvAssetWorker extends OriginalWorker {
+    constructor(scriptURL: string | URL, options?: WorkerOptions) {
+      const url = String(scriptURL);
+      const match = url.match(/\/assets\/workers\/([^/?#]+)$/);
+      if (match && (url.startsWith('file:') || url.includes('node_modules/dwv/'))) {
+        super(new URL('assets/workers/' + match[1], document.baseURI).href, options);
+      } else {
+        super(scriptURL, options);
+      }
+    }
+  }
+  (window as unknown as {Worker: typeof Worker}).Worker = DwvAssetWorker as unknown as typeof Worker;
+}
+serveDwvWorkersFromAssets();
+
 const DRAW_SHAPES = ['Ruler'];
 
 function formatTagValue(value: unknown): string {
