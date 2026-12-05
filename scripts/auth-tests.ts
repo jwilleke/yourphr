@@ -85,7 +85,7 @@ async function main(): Promise<void> {
     // the MAC.
     const dot = good.lastIndexOf('.');
     const sig = Buffer.from(good.slice(dot + 1), 'base64url');
-    sig[0] ^= 1;
+    sig.writeUInt8(sig.readUInt8(0) ^ 1, 0);
     check('a tampered token is refused', !(await t.sessions.verify(`${good.slice(0, dot + 1)}${sig.toString('base64url')}`)).ok);
     check('garbage is refused', !(await t.sessions.verify('not.a.token')).ok && !(await t.sessions.verify('')).ok);
     await t.close();
