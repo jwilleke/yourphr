@@ -92,6 +92,8 @@ In the UI: __Restore…__ on a backup row → type `restore` to confirm → "Sta
 
 __Restore onto a copy first__, not onto the instance that holds your only live records. Practise on a separate empty instance (see [`data-recovery.md`](data-recovery.md)). Even on the live instance, the automatic backup taken just before staging, and the `*.pre-restore` files after the restart, are your way back if the restored data is not what you expected.
 
+To change the __form__ of the database key on an existing instance (password-style to the raw `x'…'` form), do not use Admin → Restore: it keeps the current key. Use the procedure in [`raw-database-key.md`](raw-database-key.md) (yourphr#1040).
+
 A backup never includes `<data>/.env`. After a restore onto a new instance you must supply, at least:
 
 - the __backup key__ (to open the file)

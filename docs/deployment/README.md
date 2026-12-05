@@ -196,6 +196,8 @@ Then restart the pod. Back up the existing `.env` first, and check for duplicate
 
 __When the pod cannot start__ (a new, empty volume, or a crash caused by a missing key), write the file straight onto the volume's directory on the node — for k3s `local-path`, `/var/lib/rancher/k3s/storage/<pvc-dir>/.env` — owned by the container user (uid 1000), mode 0600. On a brand-new volume do this __before the first start__: an instance that starts without a database key creates an unencrypted database.
 
+__Changing an existing instance from a password-style database key to the raw form__ (`x'` then 64 hex characters then `'`) is a key change, not a setting flip. Do it by backup, then restore under the new key on a copy, in the Saturday maintenance window. Do not use Admin → Restore for that step: it keeps the current key. Do not use `PRAGMA rekey`. See [Changing the database key to the raw form](../recovery/raw-database-key.md) (yourphr#1040).
+
 ## Configuration model
 
 Configuration is layered. __Precedence, lowest → highest:__
@@ -471,6 +473,7 @@ If `YOURPHR_RELAY_SECRET` is unset, a provider connect is refused with "no SMART
 
 - [README — Launch / HTTPS / Develop](../../README.md#instructions)
 - [`../recovery/data-recovery.md`](../recovery/data-recovery.md) — __the restore drill.__ A backup you have never restored is not a backup; test recovery, not backup
+- [`../recovery/raw-database-key.md`](../recovery/raw-database-key.md) — changing an existing database key to the raw form (yourphr#1040)
 - [`../testing-sandboxes/test-sandboxes.md`](../development/test-sandboxes.md) — the test sandboxes and how to exercise them
 - [`../vendors/README.md`](../EHR-vendors/README.md) — per-vendor connection notes and onboarding gates
 - [`../provider-catalog/`](../provider-catalog/) — admin-configured production provider catalog
