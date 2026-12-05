@@ -1245,6 +1245,33 @@ async function main(): Promise<void> {
       `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
 
+  // --- request timing and event-loop stalls (yourphr#909) ---
+  {
+    const records = app.engine.managers.records;
+    const searchIndex = records.searchIndex;
+    records.searchIndex = (ctx) => {
+      // Deliberately block the loop long enough to miss a watchdog poll by at least a second.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1400);
+      return searchIndex.call(records, ctx);
+    };
+    const path = '/api/secure/admin/database/search-index';
+    let status: number;
+    try {
+      const response = await fetch(`${base}${path}?stall-sample-query`, authed(adminToken));
+      status = response.status;
+      await response.text();
+    } finally {
+      records.searchIndex = searchIndex;
+    }
+    const lines = appLog.recent().filter((line) => line.includes(`http: GET ${path}`)
+      || (line.includes('event loop stalled') && line.includes(`GET ${path}`)));
+    check('a blocked request logs its completion, slow warning, and one event-loop stall warning',
+      status === 200 && lines.some((line) => line.includes(`http: GET ${path} 200`))
+        && lines.some((line) => line.includes(`http: GET ${path} took`))
+        && lines.filter((line) => line.includes('event loop stalled')).length === 1
+        && lines.every((line) => !line.includes('stall-sample-query')));
+  }
+
   // --- a 500 answers generically and logs with an id (yourphr#816) ---
   {
     const records = app.engine.managers.records as unknown as { searchIndex: (...a: unknown[]) => unknown };
