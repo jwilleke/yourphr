@@ -77,4 +77,25 @@ describe('[{PhrRecords}]', () => {
     expect(await plugin.execute!(page(undefined), {})).toBe('');
     expect(await plugin.execute!(page({ username: 'bob', isAuthenticated: true }), {})).toBe('');
   });
+
+  it('says nothing matched when a search only hits a hidden note', async () => {
+    const caller = { subject: alice as never, ipAddress: undefined, enforceDeny: async () => { throw new Error('no'); } };
+    await phr.write(caller, { resourceType: 'Observation', id: 'a1c', status: 'final', code: { text: 'Hemoglobin A1c' }, effectiveDateTime: '2024-09-03', valueQuantity: { value: 5.8, unit: '%' } }, 'synthetic');
+    await phr.addNote(caller, { resourceType: 'Observation', id: 'a1c' }, 'Ask about the zwelterplan');
+    const html = await createPhrRecordsPlugin(() => phr, onFor('alice')).execute!(page(alice, { q: 'zwelterplan' }), {});
+    expect(html).toContain('Nothing in your records matches “zwelterplan”');
+    expect(html).not.toContain('Matching “zwelterplan”');
+    expect(html).not.toContain('phr-records-list');
+  });
+
+  it('still lists a visible record when a search also hits a hidden note', async () => {
+    const caller = { subject: alice as never, ipAddress: undefined, enforceDeny: async () => { throw new Error('no'); } };
+    await phr.write(caller, { resourceType: 'Observation', id: 'glucose', status: 'final', code: { text: 'Glucose' }, effectiveDateTime: '2021-05-20', valueQuantity: { value: 112, unit: 'mg/dL' } }, 'synthetic');
+    await phr.addNote(caller, { resourceType: 'Observation', id: 'glucose' }, 'Remember this glucose reading');
+    const html = await createPhrRecordsPlugin(() => phr, onFor('alice')).execute!(page(alice, { q: 'glucose' }), {});
+    expect(html).toContain('Matching “glucose”');
+    expect(html).toContain('Glucose');
+    expect(html).toContain('phr-records-list');
+    expect(html).not.toContain('Nothing in your records matches');
+  });
 });

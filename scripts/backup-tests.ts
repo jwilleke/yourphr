@@ -9,6 +9,7 @@
  *   npm run backup
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteFhirRepository } from '../src/SqliteFhirRepository.js';
@@ -18,6 +19,8 @@ import { Engine } from '../src/framework/Engine.js';
 import { ConfigurationManager } from '../src/framework/ConfigurationManager.js';
 import { FileConfigProvider } from '../src/framework/providers/FileConfigProvider.js';
 import { applyStagedConfig, STAGED_CONFIG } from '../src/framework/managers/BackupManager.js';
+import { isRawDatabaseKey, redactSecrets, requireRawDatabaseKey } from './lib/raw-database-key.js';
+import { stageRestoreUnderRawKey } from './stage-restore-under-raw-key.js';
 
 const results: { name: string; ok: boolean; detail: string }[] = [];
 function check(name: string, ok: boolean, detail = ''): void {
@@ -28,6 +31,8 @@ function check(name: string, ok: boolean, detail = ''): void {
 const MARKER = 'Completely-Synthetic-Hypertension-Marker';
 const DB_KEY = 'database-at-rest-key';
 const BACKUP_KEY = 'separate-backup-key';
+// A test-only raw 256-bit key (yourphr#1040). Never a real key; never printed by the checks below.
+const RAW_TARGET_KEY = `x'${'c3'.repeat(32)}'`;
 
 async function seededRepo(file: string, key?: string): Promise<SqliteFhirRepository> {
   const repo = new SqliteFhirRepository({ file, userId: 'backup-user', key });
@@ -71,6 +76,116 @@ async function main(): Promise<void> {
   const one = (back.entry?.[0]?.resource as { code?: { text?: string } })?.code?.text ?? '';
   check('and comes back byte-identical in meaning', one.startsWith(MARKER));
   restored.db.close();
+
+  // --- passphrase-keyed backup restores under a raw key (yourphr#1040) ---
+  check('the test target key is in the raw form', isRawDatabaseKey(RAW_TARGET_KEY));
+  const rawFile = join(dir, 'staged-raw.db');
+  const rawStaged = stageRestore(b1.file, BACKUP_KEY, rawFile, RAW_TARGET_KEY);
+  check('a passphrase-keyed backup restores under a raw key', rawStaged.tables > 0, `${rawStaged.tables} tables`);
+
+  const rawOpened = new SqliteFhirRepository({ file: rawFile, userId: 'backup-user', key: RAW_TARGET_KEY });
+  const rawBack = await rawOpened.search({ resourceType: 'Condition', count: 100, total: 'accurate' });
+  check('every record survives a restore under a raw key', rawBack.total === 25, `${rawBack.total}/25`);
+  const rawOne = (rawBack.entry?.[0]?.resource as { code?: { text?: string } })?.code?.text ?? '';
+  check('and comes back with the same meaning', rawOne.startsWith(MARKER));
+  rawOpened.db.close();
+
+  let oldPassphraseOpens = false;
+  const oldProbe = new Database(rawFile);
+  try {
+    oldProbe.pragma("cipher='sqlcipher'");
+    oldProbe.pragma(`key='${DB_KEY.replace(/'/g, "''")}'`);
+    oldProbe.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get();
+    oldPassphraseOpens = true;
+  } catch {
+    oldPassphraseOpens = false;
+  } finally {
+    oldProbe.close();
+  }
+  check('the restored file does not open with the original passphrase', !oldPassphraseOpens);
+
+  let wrongRawOpens = false;
+  const wrongRaw = `x'${'00'.repeat(32)}'`;
+  const wrongProbe = new Database(rawFile);
+  try {
+    wrongProbe.pragma("cipher='sqlcipher'");
+    wrongProbe.pragma(`key='${wrongRaw.replace(/'/g, "''")}'`);
+    wrongProbe.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get();
+    wrongRawOpens = true;
+  } catch {
+    wrongRawOpens = false;
+  } finally {
+    wrongProbe.close();
+  }
+  check('and a different raw key is refused', !wrongRawOpens);
+
+  // The operator script: stages into a data dir, verifies, and prints no secrets.
+  const rawDir = join(dir, 'raw-stage');
+  const backupKeyFile = join(dir, 'backup-key.txt');
+  const targetKeyFile = join(dir, 'target-key.txt');
+  writeFileSync(backupKeyFile, BACKUP_KEY);
+  writeFileSync(targetKeyFile, RAW_TARGET_KEY);
+  const scripted = stageRestoreUnderRawKey({
+    backup: b1.file,
+    dataDir: rawDir,
+    backupKey: BACKUP_KEY,
+    targetKey: RAW_TARGET_KEY,
+    verify: true,
+  });
+  check('the staging helper writes records and app staged files and verifies them',
+    scripted.staged.includes('records.db.staged') && scripted.staged.includes('spike.db.staged')
+    && (scripted.verified ?? []).every((v) => v.ok));
+
+  const scriptedRepo = new SqliteFhirRepository({
+    file: join(rawDir, 'records.db.staged'),
+    userId: 'backup-user',
+    key: RAW_TARGET_KEY,
+  });
+  const scriptedBack = await scriptedRepo.search({ resourceType: 'Condition', count: 100, total: 'accurate' });
+  check('records staged by the helper open under the raw key', scriptedBack.total === 25, `${scriptedBack.total}/25`);
+  scriptedRepo.db.close();
+
+  let notRawRejected = false;
+  try {
+    requireRawDatabaseKey(DB_KEY);
+  } catch {
+    notRawRejected = true;
+  }
+  check('a passphrase is rejected as a raw target key, without needing to print it', notRawRejected);
+  check('redaction strips a known secret and a raw-key-shaped span',
+    redactSecrets(`open with ${BACKUP_KEY} or ${RAW_TARGET_KEY}`, [BACKUP_KEY]) === 'open with [redacted] or [redacted]');
+
+  const scriptPath = new URL('./stage-restore-under-raw-key.ts', import.meta.url);
+  const cliDir = join(dir, 'raw-cli');
+  const childEnv = { ...process.env };
+  delete childEnv.YOURPHR_BACKUP_ENCRYPTION_KEY;
+  delete childEnv.YOURPHR_DATABASE_ENCRYPTION_KEY;
+  delete childEnv.YOURPHR_DATABASE_ENCRYPTION_KEY_NEW;
+  const cli = spawnSync(process.execPath, [
+    '--import', 'tsx',
+    scriptPath.pathname,
+    '--backup', b1.file,
+    '--data-dir', cliDir,
+    '--backup-key-file', backupKeyFile,
+    '--target-key-file', targetKeyFile,
+    '--verify',
+  ], { encoding: 'utf8', env: childEnv });
+  const cliOut = `${cli.stdout ?? ''}\n${cli.stderr ?? ''}`;
+  const printedSecret = [BACKUP_KEY, RAW_TARGET_KEY, DB_KEY].some((secret) => cliOut.includes(secret));
+  const cliDetail = printedSecret
+    ? 'output contained a secret (not printed here)'
+    : (cli.status === 0 ? '' : redactSecrets(cliOut.trim().slice(0, 500), [BACKUP_KEY, RAW_TARGET_KEY, DB_KEY]));
+  check('the staging script exits 0 and verifies the staged files', cli.status === 0 && cliOut.includes('verify records.db.staged: ok'), cliDetail);
+  check('and prints no key values', !printedSecret);
+
+  const refusedFlag = spawnSync(process.execPath, [
+    '--import', 'tsx',
+    scriptPath.pathname,
+    '--backup-key', 'should-not-be-accepted',
+  ], { encoding: 'utf8', env: childEnv });
+  const flagOut = `${refusedFlag.stdout ?? ''}\n${refusedFlag.stderr ?? ''}`;
+  check('a key value on the command line is refused',
+    refusedFlag.status !== 0 && flagOut.includes('not accepted') && !flagOut.includes('should-not-be-accepted'));
 
   // --- wrong key is refused, not garbage ---
   let wrongKey = false;

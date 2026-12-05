@@ -1,6 +1,6 @@
 {
   "name": "yourphr",
-  "version": "3.24.0",
+  "version": "3.25.0",
   "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
@@ -34,6 +34,7 @@
     "config": "tsx scripts/config-tests.ts",
     "env": "tsx scripts/env-tests.ts",
     "backup": "tsx scripts/backup-tests.ts",
+    "stage-restore-under-raw-key": "tsx scripts/stage-restore-under-raw-key.ts",
     "mail": "tsx scripts/mail-tests.ts",
     "worker": "tsx scripts/worker-tests.ts",
     "migrations": "tsx scripts/migration-tests.ts",
