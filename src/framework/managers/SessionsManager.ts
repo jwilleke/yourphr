@@ -336,7 +336,7 @@ export class SessionsManager extends BaseManager {
       return { ok: false, error: PASSKEY_SIGNIN_ERROR };
     }
     this.throttle.clear(`acct:${stored.username}`);
-    this.engine.managers.users.onSignedIn(stored.username);
+    await this.engine.managers.users.onSignedIn(stored.username, nowSeconds);
     await this.recordAccountEvent(stored.username, ACCOUNT_EVENT_CATEGORIES.passkeySignIn, nowSeconds);
     return { ok: true, token: await this.mint(stored.username, stored.tokenGeneration, nowSeconds) };
   }
@@ -474,7 +474,7 @@ export class SessionsManager extends BaseManager {
     }
     if (!stored || generation === undefined) return fail();
     this.throttle.clear(accountKey);
-    users.onSignedIn(username);
+    await users.onSignedIn(username, nowSeconds);
     await this.recordAccountEvent(username, ACCOUNT_EVENT_CATEGORIES.signedIn, nowSeconds);
     return { ok: true, token: await this.mint(username, generation, nowSeconds) };
   }

@@ -183,6 +183,12 @@ export class AccountProfileComponent implements OnInit {
     return formatSourceDate(value, this.dateFormat);
   }
 
+  /** Last sign-in in the person's Date Format preference; ISO default; "Never" when unset (yourphr#1110). */
+  formatLastSignIn(value?: string | null): string {
+    if (!value) { return 'Never'; }
+    return formatSourceDate(value, this.dateFormat);
+  }
+
   saveDateFormat(): void {
     this.dateFormatMsg = '';
     this.dateFormatError = '';

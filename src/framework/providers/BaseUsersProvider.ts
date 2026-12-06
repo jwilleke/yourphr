@@ -63,11 +63,18 @@ export interface UserRecord {
    * identified by `username`, and nothing signs in, authorises or looks anyone up by this.
    */
   fullName: string;
+  /**
+   * Last successful interactive sign-in (yourphr#512, yourphr#1110), as an ISO-8601 UTC timestamp,
+   * or '' when the account has never signed in (or not since this was first recorded).
+   */
+  lastLogin: string;
+  /** Successful interactive sign-ins recorded on the account (yourphr#512, yourphr#1110). Starts at 0. */
+  loginCount: number;
 }
 
 export abstract class BaseUsersProvider {
   abstract initialize(): Promise<void>;
-  abstract create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest' | 'dateFormat' | 'fullName'> & { createdAt?: string; email?: string; isTest?: boolean; dateFormat?: string; fullName?: string }): Promise<void>;
+  abstract create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest' | 'dateFormat' | 'fullName' | 'lastLogin' | 'loginCount'> & { createdAt?: string; email?: string; isTest?: boolean; dateFormat?: string; fullName?: string; lastLogin?: string; loginCount?: number }): Promise<void>;
   abstract get(username: string): Promise<UserRecord | undefined>;
   abstract list(): Promise<UserRecord[]>;
   abstract count(): Promise<number>;
@@ -83,6 +90,12 @@ export abstract class BaseUsersProvider {
   abstract setTest(username: string, isTest: boolean): Promise<boolean>;
   /** Set or clear ('') the account's Date Format preference. False when there is no such account. */
   abstract setDateFormat(username: string, dateFormat: string): Promise<boolean>;
+  /**
+   * Record a successful interactive sign-in (yourphr#1110): set last_login and increment login_count.
+   * False when there is no such account. Failed attempts, session refresh, and agent tokens must not call this.
+   */
+  abstract recordSignIn(username: string, at: string): Promise<boolean>;
+
   /** The legal consent (yourphr#614): when the person accepted the Privacy Policy and Terms, RFC3339 UTC; '' = revoked or never. */
   abstract consentAcceptedAt(username: string): Promise<string>;
   abstract setConsentAcceptedAt(username: string, acceptedAt: string): Promise<void>;

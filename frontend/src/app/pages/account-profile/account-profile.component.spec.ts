@@ -79,6 +79,25 @@ describe('AccountProfileComponent', () => {
     expect(component.loading.page).toBeFalse();
   });
 
+  // yourphr#1110: missing last_login is "Never"; a stored ISO timestamp follows the Date Format preference.
+  it('shows Never when the account has no last sign-in', () => {
+    const text = (fixture.nativeElement as HTMLElement).textContent || '';
+    expect(text).toContain('Never');
+  });
+
+  it('shows last sign-in in the Date Format preference and the sign-in count', () => {
+    api.getCurrentUser.and.returnValue(of({
+      username: 'jim', full_name: 'Jim Willeke', email: 'jim@example.com', role: 'admin',
+      last_login: '2026-08-12T10:00:00Z', login_count: 47, preferences: {date_format: ''},
+    }));
+    component.ngOnInit();
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent || '';
+    expect(text).toContain('2026-08-12T10:00:00Z');
+    expect(text).toContain('47');
+    expect(text).not.toContain('Never');
+  });
+
   describe('Date Format preference', () => {
     const previews = () => Array.from(fixture.nativeElement.querySelectorAll('#dateFormatPreview .date-preview') as NodeListOf<HTMLElement>).map((e) => e.textContent!.trim());
 

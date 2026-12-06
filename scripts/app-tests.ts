@@ -696,6 +696,20 @@ async function main(): Promise<void> {
   check('create takes the page\'s body and keeps its name and email (yourphr#1109); duplicates and weak passwords are 400; role is honoured',
     madeDave.status === 200 && madeDaveBody.data.username === 'dave' && madeDaveBody.data.role === 'user' && (madeDaveBody.data as { full_name?: string }).full_name === 'Dave Example' && (await app.users.fullName(ApiContext.from({ username: 'dave', role: 'user' }, app.engine))) === 'Dave Example' && duplicate.status === 400 && ((await duplicate.json()) as { error: string }).error === 'User already exists'
       && weak.status === 400 && takenEmail.status === 409 && (await app.users.roleOf('ops3')) === undefined && madeAdmin.status === 200 && (await app.users.roleOf('ops2')) === 'admin' && (await app.users.roleOf('dave')) === 'user');
+  type ListedSignIn = { username: string; last_login: string | null; login_count: number };
+  const listedSignIns = async () => ((await (await fetch(`${base}/api/secure/users`, authed(adminToken))).json()) as { data: ListedSignIn[] }).data;
+  const ops2Before = (await listedSignIns()).find((u) => u.username === 'ops2');
+  check('a new account shows last_login null and login_count 0 until it signs in (yourphr#1110)',
+    ops2Before?.last_login === null && ops2Before?.login_count === 0);
+  const ops2Token = ((await (await signIn('ops2', 'daves-long-enough-password')).json()) as { data: string }).data;
+  const ops2Me = (await (await fetch(`${base}/api/secure/account/me`, authed(ops2Token))).json()) as { data: { last_login: string | null; login_count: number } };
+  const ops2After = (await listedSignIns()).find((u) => u.username === 'ops2');
+  const ops2Failed = await signIn('ops2', 'wrong-but-long-enough-password');
+  const ops2MeAfterFail = (await (await fetch(`${base}/api/secure/account/me`, authed(ops2Token))).json()) as { data: { last_login: string | null; login_count: number } };
+  check('a successful sign-in sets last_login and increments login_count on /account/me and the Users list; a failed attempt does not (yourphr#1110)',
+    ops2Me.data.login_count === 1 && typeof ops2Me.data.last_login === 'string' && /T/.test(ops2Me.data.last_login)
+      && ops2After?.login_count === 1 && ops2After?.last_login === ops2Me.data.last_login
+      && ops2Failed.status === 401 && ops2MeAfterFail.data.login_count === 1 && ops2MeAfterFail.data.last_login === ops2Me.data.last_login);
   const daveToken = ((await (await signIn('dave', 'daves-long-enough-password')).json()) as { data: string }).data;
   const resetDave = (await (await fetch(`${base}/api/secure/users/dave/password`, { method: 'POST', ...authed(adminToken) })).json()) as { data: { username: string; password: string } };
   const daveOldSession = await fetch(`${base}/api/secure/account/me`, authed(daveToken));

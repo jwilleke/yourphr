@@ -342,6 +342,15 @@ const APP_MIGRATIONS: Migration[] = [
     },
   },
   {
+    id: '20261206120000',
+    description: "auth_users.last_login and login_count (yourphr#1110) — last successful interactive sign-in and how many; '' and 0 for every existing account",
+    up: (db) => {
+      const columns = (db.pragma('table_info(auth_users)') as { name: string }[]).map((c) => c.name);
+      if (!columns.includes('last_login')) addColumnWithDefault(db, 'auth_users', 'last_login', 'TEXT', '');
+      if (!columns.includes('login_count')) addColumnWithDefault(db, 'auth_users', 'login_count', 'INTEGER', 0);
+    },
+  },
+  {
     id: '20261206130000',
     description: "auth_users.full_name (yourphr#1109) — the person's display name; '' (none given, the UI falls back to the username) for every existing account",
     up: (db) => {

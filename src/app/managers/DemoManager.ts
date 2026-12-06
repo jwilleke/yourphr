@@ -225,6 +225,9 @@ export class DemoManager extends BaseManager {
       this.log(`demo sign-in refused: no account named ${JSON.stringify(username)} exists`);
       return refused;
     }
+    // issueFor mints a session without counting a sign-in (a password change uses it too). The
+    // one-click entrance is an interactive sign-in, so record it here (yourphr#1110).
+    await this.engine.managers.users.onSignedIn(username);
     return { ok: true, token };
   }
 

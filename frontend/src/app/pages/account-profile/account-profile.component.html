@@ -46,7 +46,7 @@
                       an admin. No address or device is recorded — only when, and how many times. -->
                       <tr>
                         <th class="tx-gray-500 tx-medium" scope="row">Last sign-in</th>
-                        <td>{{ user.last_login ? (user.last_login | date:'medium') : 'Never' }}</td>
+                        <td>{{ formatLastSignIn(user.last_login) }}</td>
                       </tr>
                       <tr>
                         <th class="tx-gray-500 tx-medium" scope="row">Sign-ins</th>

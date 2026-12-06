@@ -1124,6 +1124,7 @@ export function createYourPhrServer(options: ServerOptions) {
       // not invented; email is the person's own, when they gave one (yourphr#792); id is the
       // username because that is the spike's account identity.
       if (auth && url.pathname === '/api/secure/account/me' && req.method === 'GET') {
+        const me = await engine.managers.users.record(sessionUser);
         send(res, 200, {success: true, data: {
           id: sessionUser, username: sessionUser, full_name: await engine.managers.users.fullName(ctx), email: await engine.managers.users.email(ctx), picture: '',
           role: ctx.role,
@@ -1136,7 +1137,10 @@ export function createYourPhrServer(options: ServerOptions) {
           test_account: ctx.isTest,
           // Display preferences; date_format '' = never chosen, which the app shows as ISO yyyy-MM-dd.
           preferences: await engine.managers.users.preferences(ctx),
-          last_login: null, login_count: 0,
+          // yourphr#1110: real values, not the placeholders the spike shipped with. '' / never
+          // signed in is null, so the pages can keep saying "Never".
+          last_login: me?.lastLogin ? me.lastLogin : null,
+          login_count: me?.loginCount ?? 0,
         }});
         return;
       }
@@ -1252,7 +1256,7 @@ export function createYourPhrServer(options: ServerOptions) {
           return;
         }
         if (url.pathname === '/api/secure/users' && req.method === 'GET') {
-          send(res, 200, {success: true, data: (await engine.managers.users.listUsers(ctx)).map((u) => ({id: u.username, username: u.username, full_name: u.full_name, role: u.role, created_at: u.created_at, has_email: u.has_email, is_test: u.is_test, login_count: 0}))});
+          send(res, 200, {success: true, data: (await engine.managers.users.listUsers(ctx)).map((u) => ({id: u.username, username: u.username, full_name: u.full_name, role: u.role, created_at: u.created_at, has_email: u.has_email, is_test: u.is_test, last_login: u.last_login, login_count: u.login_count}))});
           return;
         }
         if (url.pathname === '/api/secure/users' && req.method === 'POST') {

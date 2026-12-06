@@ -22,11 +22,12 @@ describe('UserListComponent', () => {
   let modal: jasmine.SpyObj<NgbModal>;
 
   beforeEach(async () => {
-    api = jasmine.createSpyObj('FastenApiService', ['getAllUsers', 'adminResetUserPassword', 'getUserDetails', 'updateUserDetails']);
+    api = jasmine.createSpyObj('FastenApiService', ['getAllUsers', 'adminResetUserPassword', 'getUserDetails', 'updateUserDetails', 'getCurrentUser']);
     // A copy per test: the edit tests change rows, and a shared object would carry that into the next test.
     api.getAllUsers.and.returnValue(of(structuredClone(USERS) as any));
     api.adminResetUserPassword.and.returnValue(of({username: 'kid', password: 'a-generated-value'}));
     api.getUserDetails.and.returnValue(of({full_name: 'A Child', email: 'kid@example.org'}));
+    api.getCurrentUser.and.returnValue(of({username: 'jim', preferences: {date_format: ''}}));
     modal = jasmine.createSpyObj('NgbModal', ['open']);
     modal.open.and.returnValue({result: Promise.resolve()} as any);
 
@@ -129,6 +130,13 @@ describe('UserListComponent', () => {
   it('shows Never for an account that has never signed in', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent || '';
     expect(text).toContain('Never');
+  });
+
+  // yourphr#1110: the timestamp is shown in the admin's Date Format preference (ISO default = as sent).
+  it('shows the last sign-in in the Date Format preference and the sign-in count', () => {
+    const text = (fixture.nativeElement as HTMLElement).textContent || '';
+    expect(text).toContain('2026-08-12T10:00:00Z');
+    expect(text).toContain('47');
   });
 
   it('resets a password and reports it once', async () => {
