@@ -1,5 +1,31 @@
 # Changelog
 
+## [3.26.0](https://github.com/jwilleke/yourphr/compare/v3.25.0...v3.26.0) (2026-12-06)
+
+__You can edit your name and email, clinical and social history findings have their own page, and last sign-in and sign-in counts are recorded.__
+
+### Features
+
+- __Edit your name and email__ ([#1112](https://github.com/jwilleke/yourphr/pull/1112), [#1109](https://github.com/jwilleke/yourphr/issues/1109)): on Account Profile you can change your display name and email. An admin can change any account's name and email on Users, and Create User now keeps the name and email it is given. Existing accounts start with an empty name (the username is shown until one is set).
+- __Clinical and social history findings have their own page__ ([#1114](https://github.com/jwilleke/yourphr/pull/1114), [#1113](https://github.com/jwilleke/yourphr/issues/1113)): social history and social-determinants records — findings a provider made, not personal statements — move off Patient Profile to a new page, laid out like Current Medications. The dashboard has a tile for it. A new agent-token scope, `Social history`, covers that page.
+- __Sandbox provider connections can use a separate signing key__ ([#1061](https://github.com/jwilleke/yourphr/pull/1061), [#1050](https://github.com/jwilleke/yourphr/issues/1050)): a second, optional non-production key can be published at `/.well-known/jwks-nonprod.json`, so Epic's non-production and production JWK Set URLs can differ. Sandbox catalog entries use that key; Production entries keep using the existing one. If no second key is set, a Sandbox entry falls back to the production key, so a one-key instance keeps working.
+- __Discharge medications in a C-CDA import are kept__ ([#1098](https://github.com/jwilleke/yourphr/pull/1098), [#1107](https://github.com/jwilleke/yourphr/pull/1107)): medications listed under a C-CDA Discharge Medications section are now imported instead of being dropped.
+
+### Bug Fixes
+
+- __Last sign-in and sign-in counts are recorded__ ([#1111](https://github.com/jwilleke/yourphr/pull/1111), [#1110](https://github.com/jwilleke/yourphr/issues/1110)): Account Profile and the Users list no longer always show "Never" and "0". Each successful interactive sign-in (password, passkey, or the one-click demo entrance) updates the last sign-in time and the count. Existing accounts stay at Never / 0 until their next sign-in. Failed attempts, session refreshes, and agent tokens are not counted.
+- __Imported records that have no id are kept__ ([#1099](https://github.com/jwilleke/yourphr/pull/1099), [#1091](https://github.com/jwilleke/yourphr/issues/1091)): Bundle records without an id are given a stable id from their content and are no longer dropped.
+- __A search that only matches hidden records shows no results, not an empty heading__ ([#1106](https://github.com/jwilleke/yourphr/pull/1106), [#1105](https://github.com/jwilleke/yourphr/issues/1105)): in the PHR add-on, notes and provenance are excluded before deciding whether anything matched.
+
+### Internal
+
+- Database migrations on existing app databases: `20261206120000` adds `auth_users.last_login` and `auth_users.login_count` (`''` and `0` for every existing account); `20261206130000` adds `auth_users.full_name` (empty for every existing account).
+- The agent-token and access-log vocabulary gains the `Social history` scope.
+- An operator can stage a passphrase-keyed backup under a raw database key without swapping live files ([#1060](https://github.com/jwilleke/yourphr/pull/1060), [#1040](https://github.com/jwilleke/yourphr/issues/1040)). Admin → Restore cannot do this switch.
+- Design for a patient health dashboard on the phr add-on ([#1097](https://github.com/jwilleke/yourphr/pull/1097), [#1094](https://github.com/jwilleke/yourphr/issues/1094)).
+- Project kit synced to v1.15.0 ([#1101](https://github.com/jwilleke/yourphr/pull/1101)).
+- Frontend dependency updates: gridstack 14.1.1 ([#1075](https://github.com/jwilleke/yourphr/pull/1075)), jose 6.2.19 ([#1074](https://github.com/jwilleke/yourphr/pull/1074)).
+
 ## [3.25.0](https://github.com/jwilleke/yourphr/compare/v3.24.0...v3.25.0) (2026-12-05)
 
 __You can see where you're signed in and end a session from another device, the app is stricter about where it will send data, and visits, procedures, medical images and Health charts are clearer.__
