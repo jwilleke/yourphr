@@ -1,0 +1,119 @@
+<div class="az-content-body">
+  <div class="mg-b-20">
+    <h4 class="mg-b-5">Clinical &amp; Social History Findings</h4>
+    <p class="tx-gray-500 mg-b-0">
+      Social history and social determinants of health (SDOH) your providers recorded — screening answers, smoking status,
+      occupation, and social problems or concerns — from your records as of your last import. Only what your records state is shown:
+      a status, date or code that was not provided shows as "-".
+    </p>
+  </div>
+
+  @if (loading) {
+    <app-loading-spinner loadingTitle="Loading your social history findings..."></app-loading-spinner>
+  }
+
+  @if (!loading && errored) {
+    <div class="alert alert-danger">Could not load your social history findings. Please try again.</div>
+  }
+
+  @if (!loading && !errored && total === 0) {
+    <div class="alert alert-info" id="sdoh-empty">No social history or SDOH findings were found in your records.</div>
+  }
+
+  @if (!loading && !errored && total > 0) {
+    @for (card of cards; track card.group.key) {
+      <div class="card mg-b-20 sdoh-card" [attr.data-group]="card.group.key">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <button type="button" class="btn btn-link p-0 text-start sdoh-card-toggle" (click)="toggleCard(card.group.key)"
+                  [attr.aria-expanded]="!collapsed[card.group.key]" [attr.aria-controls]="'sdoh-card-' + card.group.key">
+            <i class="fas mg-r-5" [ngClass]="collapsed[card.group.key] ? 'fa-chevron-right' : 'fa-chevron-down'" aria-hidden="true"></i>
+            <strong>{{ card.group.label }}</strong>
+            <span class="badge text-bg-light mg-l-5">{{ card.findings.length }}</span>
+          </button>
+          <span class="tx-gray-500 tx-12">{{ basisText(card.group) }}</span>
+        </div>
+        <div [id]="'sdoh-card-' + card.group.key" [ngbCollapse]="!!collapsed[card.group.key]">
+          <div class="table-responsive">
+            <table class="table table-hover mg-b-0">
+              <thead>
+                <tr>
+                  <th style="width:1%"></th>
+                  <th>Finding</th>
+                  <th>Answer</th>
+                  <th>Status</th>
+                  <th>Start</th>
+                  <th>End</th>
+                  <th>Codes</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (f of card.findings; track rowKey(f)) {
+                  <tr class="sdoh-row" (click)="toggleExpanded(rowKey(f))">
+                    <td><i class="fas" [ngClass]="expanded[rowKey(f)] ? 'fa-chevron-down' : 'fa-chevron-right'"></i></td>
+                    <td>
+                      <strong>{{ f.title }}</strong>
+                      @if (f.selfReported) {
+                        <span class="badge text-bg-info mg-l-5" title="You answered or reported this; it was not stated by a clinician.">Self-reported</span>
+                      }
+                    </td>
+                    <td>{{ f.value || '-' }}</td>
+                    <td>@if (f.status) {
+                      <span class="badge" [ngClass]="statusBadgeClass(f.status)">{{ f.status }}</span>
+                    } @else {
+                      <span class="tx-gray-400" title="Your record does not state a status.">-</span>
+                    }</td>
+                    <td class="tx-nowrap">{{ date(f.start) }}</td>
+                    <td class="tx-nowrap">{{ date(f.end) }}</td>
+                    <td class="sdoh-codes">@if (f.codings.length) {
+                      @for (c of f.codings; track $index) {
+                        <div class="tx-nowrap">{{ codeLabel(c) }}</div>
+                      }
+                    } @else {
+                      <span class="tx-gray-400" title="No SNOMED CT, ICD-10 or LOINC code was provided.">-</span>
+                    }</td>
+                  </tr>
+                  @if (expanded[rowKey(f)]) {
+                    <tr class="sdoh-detail">
+                      <td></td>
+                      <td colspan="6">
+                        @if (f.note) {
+                          <div class="mg-b-15"><strong class="tx-12 tx-uppercase tx-gray-500">Notes</strong><div class="mg-t-5">{{ f.note }}</div></div>
+                        }
+                        <div class="row">
+                          <div class="col-sm-4 mg-b-15"><strong class="tx-12 tx-uppercase tx-gray-500">Start</strong><div class="mg-t-5">{{ date(f.start) }}</div></div>
+                          <div class="col-sm-4 mg-b-15"><strong class="tx-12 tx-uppercase tx-gray-500">End</strong><div class="mg-t-5">{{ date(f.end) }}</div></div>
+                          <div class="col-sm-4 mg-b-15"><strong class="tx-12 tx-uppercase tx-gray-500">Recorded</strong><div class="mg-t-5">{{ date(f.recorded) }}</div></div>
+                        </div>
+                        <div class="mg-b-15">
+                          <strong class="tx-12 tx-uppercase tx-gray-500">Medical codes</strong>
+                          @if (f.codings.length) {
+                            <table class="table table-sm mg-t-5 mg-b-0">
+                              <thead><tr><th>System</th><th>Code</th><th>Description</th><th>Applies to</th></tr></thead>
+                              <tbody>
+                                @for (c of f.codings; track $index) {
+                                  <tr>
+                                    <td>{{ c.system }}</td>
+                                    <td>{{ c.code }}</td>
+                                    <td>{{ c.display || '-' }}</td>
+                                    <td>{{ partLabel(f, c) }}</td>
+                                  </tr>
+                                }
+                              </tbody>
+                            </table>
+                          } @else {
+                            <div class="mg-t-5">-</div>
+                          }
+                        </div>
+                        <a [routerLink]="['/explore', f.sourceId, 'resource', f.sourceResourceId]" class="btn btn-sm btn-outline-primary">View the full record</a>
+                      </td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    }
+  }
+</div>

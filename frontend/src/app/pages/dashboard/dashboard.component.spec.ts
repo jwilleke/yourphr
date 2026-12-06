@@ -62,6 +62,17 @@ describe('DashboardComponent', () => {
     expect(component.tiles.some((tile) => tile.id === 'health')).toBeTrue();
   });
 
+  it('counts the Clinical & Social History Findings tile from the findings endpoint (#1113)', () => {
+    const http = TestBed.inject(HttpTestingController);
+    http.match((req) => req.url.endsWith('/secure/social-history/findings'))
+      .forEach((req) => req.flush({success: true, data: [{title: 'a'}, {title: 'b'}]}));
+    const tile = component.tiles.find((t) => t.id === 'social-history');
+    expect(tile?.label).toBe('Clinical & Social History Findings');
+    expect(tile?.route).toBe('/social-history');
+    expect(tile?.count).toBe(2);
+    expect(component.tiles.find((t) => t.id === 'patient-profile')?.countKey).toBeUndefined();
+  });
+
   it('should keep the Health tile on an error that is not a 404', () => {
     const http = TestBed.inject(HttpTestingController);
     http.match((req) => req.url.endsWith('/secure/health/metrics'))

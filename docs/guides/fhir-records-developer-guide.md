@@ -52,6 +52,7 @@ Each view is a pure derivation over raw FHIR, reached through a `RecordsManager`
 | View | Code | Route | Access category |
 | --- | --- | --- | --- |
 | Conditions: tier, category and state; duplicates across sources collapse on SNOMED, then ICD, then title | `src/conditions/index.ts` | `GET /api/secure/conditions/reconciled` | Conditions |
+| Clinical & Social History Findings: social-history / SDOH Observations and SDOH Conditions, grouped by stated SDOH domain, US Core profile or LOINC LG51306-5 ([#1113](https://github.com/jwilleke/yourphr/issues/1113)) | `src/sdoh/` | `GET /api/secure/social-history/findings` | Social history |
 | Allergies, immunizations, classified | `src/allergies/`, `src/immunizations/` | `GET /api/secure/allergies/classified`, `GET /api/secure/immunizations/classified` | Allergies, Immunizations |
 | Medications, reconciled across sources | `src/medication/` | `GET /api/secure/medications/reconciled` | Medications |
 | International Patient Summary (a FHIR `document` Bundle) | `src/ips/` | `GET /api/secure/summary/ips` | Summary (IPS) |

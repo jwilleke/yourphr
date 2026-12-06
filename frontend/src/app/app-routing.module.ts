@@ -32,6 +32,7 @@ import { ProviderCatalogAdminComponent } from './pages/provider-catalog-admin/pr
 import { ServerLogsComponent } from './pages/server-logs/server-logs.component';
 import { MedicalSourcesComponent } from './pages/medical-sources/medical-sources.component';
 import { PatientProfileComponent } from './pages/patient-profile/patient-profile.component';
+import { SocialHistoryComponent } from './pages/social-history/social-history.component';
 import { ReportLabsComponent } from './pages/report-labs/report-labs.component';
 import { PatientEntryComponent } from './pages/patient-entry/patient-entry.component';
 import { RecordsReviewComponent } from './pages/records-review/records-review.component';
@@ -105,6 +106,8 @@ const routes: Routes = [
   { path: 'allergies', component: AllergiesComponent, canActivate: [ IsAuthenticatedAuthGuard ] },
   { path: 'immunizations', component: ImmunizationsComponent, canActivate: [ IsAuthenticatedAuthGuard ] },
   { path: 'medical-concerns', component: MedicalConcernsComponent, canActivate: [ IsAuthenticatedAuthGuard ] },
+  // Clinical & Social History Findings — US Core SDOH (#1113).
+  { path: 'social-history', component: SocialHistoryComponent, canActivate: [ IsAuthenticatedAuthGuard ] },
   { path: 'procedures', component: ProceduresComponent, canActivate: [ IsAuthenticatedAuthGuard ] },
   { path: 'admin', component: AdminDashboardComponent, canActivate: [ IsAuthenticatedAuthGuard, IsAdminAuthGuard ] },
   { path: 'admin/provider-catalog', component: ProviderCatalogAdminComponent, canActivate: [ IsAuthenticatedAuthGuard, IsAdminAuthGuard ] },

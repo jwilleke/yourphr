@@ -55,6 +55,11 @@ describe('what to ask after a refusal', () => {
     expect(plans[0]).toEqual({ params: { patient: 'p-1', category: 'laboratory' }, category: 'laboratory' });
   });
 
+  it('asks for US Core\'s sdoh category on Observation and Condition (yourphr#1113)', () => {
+    expect(categorySearches('Observation', 'p-1').map((p) => p.category)).toContain('sdoh');
+    expect(categorySearches('Condition', 'p-1')).toContainEqual({ params: { patient: 'p-1', category: 'sdoh' }, category: 'sdoh' });
+  });
+
   it('has nothing to try for a type US Core does not combine with category', () => {
     expect(categorySearches('Immunization', 'p-1')).toEqual([]);
     expect(categorySearches('Encounter', 'p-1')).toEqual([]);
