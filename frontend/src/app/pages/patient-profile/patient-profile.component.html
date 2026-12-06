@@ -38,7 +38,7 @@
                   {{patient | fhirPath: "Patient.gender" | titlecase}}
                 </div>
                 <div class="col-6">
-                  <strong class="tx-indigo">Martial Status:</strong>
+                  <strong class="tx-indigo">Marital Status:</strong>
                 </div>
                 <div class="col-6">
                   {{patient | fhirPath: "Patient.maritalStatus.text" | titlecase}}
@@ -108,37 +108,9 @@
             </div>
           }
           <!-- Allergies and Immunizations now have dedicated pages (/allergies, /immunizations) — #289. -->
-          <!-- Personal & social information (SDOH / health-concern) -->
-          @if (profileItems.length > 0) {
-            <div class="row mt-5">
-              <div class="col-12">
-                <h2 class="tx-indigo">Personal &amp; social information</h2>
-                <p class="tx-gray-500">Personal, social, and lifestyle items from your records — separated from your active Medical Concerns.</p>
-                <div class="table-responsive">
-                  <table class="table table-sm table-hover">
-                    <thead><tr><th>Item</th><th>Status</th><th>Reported by</th></tr></thead>
-                    <tbody>
-                      @for (item of profileItems; track item) {
-                        <tr>
-                          <td>
-                            <strong>{{ item.title }}</strong>
-                            @if (item.selfReported) {
-                              <span class="badge text-bg-info mg-l-5" title="You reported this; it was not stated by a clinician in your records.">Self-reported</span>
-                            }
-                            @if (item.note) {
-                              <div class="tx-gray-500 tx-12 mg-t-3">{{ item.note }}</div>
-                            }
-                          </td>
-                          <td>{{ item.state }}</td>
-                          <td>{{ item.provenance?.display || '—' }}</td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          }
+          <!-- Social history / SDOH findings are clinical records from providers: /social-history (#1113). -->
+          <p class="tx-gray-500 tx-12 mt-4">Social history and SDOH findings from your providers are under
+            <a routerLink="/social-history">Clinical &amp; Social History Findings</a>.</p>
         </div>
       } @else {
         <div class="row">

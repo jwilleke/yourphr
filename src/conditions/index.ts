@@ -93,6 +93,10 @@ const isStandardSystem = (system: string): boolean => {
 };
 
 function existingCategory(cats: Raw[] | undefined): string {
+  // A stated `sdoh` category wins wherever it appears (yourphr#1113): US Core pairs it with
+  // problem-list-item or health-concern on an SDOH problem, and it is the code that separates
+  // SDOH data out (https://www.hl7.org/fhir/us/core/sdoh.html#category-codes).
+  if ((cats ?? []).some((cc) => (cc?.coding ?? []).some((c: Raw) => String(c?.code ?? '').toLowerCase() === 'sdoh'))) return CategorySDOH;
   for (const cc of cats ?? []) {
     for (const c of cc?.coding ?? []) {
       switch (String(c?.code ?? '').toLowerCase()) {

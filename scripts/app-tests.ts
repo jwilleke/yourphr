@@ -473,6 +473,10 @@ async function main(): Promise<void> {
   const immunizations = (await (await fetch(`${base}/api/secure/immunizations/classified`, authed(aliceToken))).json()) as { data: unknown[] };
   check('/allergies/classified and /immunizations/classified answer (empty lists here — nothing was synced of those types)',
     Array.isArray(allergies.data) && allergies.data.length === 0 && Array.isArray(immunizations.data) && immunizations.data.length === 0);
+  const findings = await fetch(`${base}/api/secure/social-history/findings`, authed(aliceToken));
+  const findingsBody = (await findings.json()) as { data: { sourceResourceType: string }[] };
+  check('/social-history/findings answers (yourphr#1113); the uncategorised, uncoded synced conditions are clinical problems, not findings',
+    findings.status === 200 && Array.isArray(findingsBody.data) && findingsBody.data.every((f) => f.sourceResourceType !== 'Condition'));
   const queried = (await (await fetch(`${base}/api/secure/query`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${aliceToken}` },
     body: JSON.stringify({ select: ['*'], from: 'Condition', where: {}, limit: 2 }) })).json()) as { data: { source_resource_type: string }[] };
   const badQuery = await fetch(`${base}/api/secure/query`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${aliceToken}` }, body: JSON.stringify({ from: 'nope' }) });

@@ -1,6 +1,6 @@
 # Data classification & display architecture
 
-How YourPHR turns messy, vendor-specific FHIR into a patient-legible display — *regardless of source*. This is the design that underpins the dashboard's "Current Medical Concerns", the new "Patient Profile" section, and the per-resource detail cards.
+How YourPHR turns messy, vendor-specific FHIR into a patient-legible display — *regardless of source*. This is the design that underpins the dashboard's "Current Medical Concerns", "Clinical & Social History Findings", and the per-resource detail cards.
 
 > Driving north star: the [patient-legible display principle](./patient-legible-display.md) (#262) — show what each thing *is* and *why it matters*, in plain words. This doc is the structural plan for delivering that across data from any source. The data-quality *doctrine* behind it — why we tolerate, flag, and never reject the patient's own data — plus per-source quality profiles, lives in [`../testing-sandboxes/data-quality-framework.md`](../development/data-quality-framework.md).
 
@@ -121,6 +121,7 @@ Each clinical type has a pure, stateless package under `backend/pkg/<type>` expo
 | ExplanationOfBenefit | `explanationofbenefit` | `/claims/classified` | plain claim category + costs (as stated) |
 | AllergyIntolerance | `allergyintolerance` | `/allergies/classified` | verification (Confirmed/Presumed/Unconfirmed/Refuted) + state + reactions |
 | Immunization | `immunization` | `/immunizations/classified` | state + `primarySource` attribution (Recorded-by-provider/Reported) |
+| Observation (social history / SDOH) + SDOH Condition | `src/sdoh` | `/social-history/findings` | stated status + SDOH group (domain / US Core profile / LOINC LG51306-5) + provided codes |
 | Procedure | `procedure` | `/procedures/classified` | state (Completed/NotDone/Stopped/…) + body sites + outcome |
 | DiagnosticReport | `diagnosticreport` | `/diagnostic-reports/classified` | state + service category (Laboratory/Imaging/Pathology) |
 | Encounter | `encounter` | `/encounters/classified` | state + class category (Office visit/Inpatient/Emergency/Telehealth/…) |
@@ -137,7 +138,8 @@ A single explicit table maps standard FHIR (resource type + clinical category) t
 | Display section | Fed by (FHIR resource + category) |
 |---|---|
 | __Health Problems__ *(Current Concerns)* | `Condition` category=`problem-list-item`, active |
-| __Patient Profile__ | `Condition` category=`sdoh`/`health-concern` + `Observation` category=`social-history` + `Patient.maritalStatus` |
+| __Clinical & Social History Findings__ | `Observation` category=`sdoh` / `social-history` / a stated SDOH Clinical Care domain + `Condition` category=`sdoh`/`health-concern` |
+| __Patient Profile__ | `Patient` demographics (including `Patient.maritalStatus`) and `generalPractitioner` |
 | Medications | `MedicationRequest` / `MedicationStatement` / `MedicationDispense` / `MedicationAdministration` / `Medication` |
 | Lab Results | `Observation` category=`laboratory` + `DiagnosticReport` |
 | Vitals | `Observation` category=`vital-signs` |
@@ -148,9 +150,16 @@ A single explicit table maps standard FHIR (resource type + clinical category) t
 | Care Team | `Practitioner` / `Organization` / `CareTeam` |
 | Documents | `DocumentReference` / `Media` / `Binary` |
 
-### The "Patient Profile" section
+### The "Clinical & Social History Findings" page
 
-The home for the `PersonalHealthConsideration` / social / SDOH items pulled out of "Current Medical Concerns". Named for the patient's mental model — "stuff about me", not "stuff wrong with me". Fed by FHIR category `sdoh` / `social-history`, so conformant sources' social-history data lands here automatically too.
+The home for social history and social determinants of health (SDOH) — [yourphr#1113](https://github.com/jwilleke/yourphr/issues/1113), route `/social-history`, endpoint `GET /api/secure/social-history/findings` (access category *Social history*), code `src/sdoh/`. These are clinical records a provider made, not personal statements, so they are not on Patient Profile, which keeps only the `Patient` demographics. It follows [US Core's SDOH guidance](https://www.hl7.org/fhir/us/core/sdoh.html):
+
+- __What is on it.__ SDOH assessments and social-history observations — `Observation` with category `sdoh` (US Core) or `social-history` (FHIR observation-category), or a stated SDOH Clinical Care domain category — and SDOH problems / health concerns, the `Condition`s the classifier puts in `sdoh` / `health-concern` (including FollowMyHealth's `PersonalHealthConsideration` items). A Condition that states `sdoh` anywhere in its categories is SDOH even beside `problem-list-item`. A SMART sync that has to fan out by category also asks for `sdoh` on both types (`src/sources/us-core-search.ts`).
+- __Grouping, only on a signal the record carries__ (data and sources: `src/sdoh/groups.ts`, static and versioned): a stated SDOH Clinical Care domain category (Food Insecurity, Housing Instability, …) names the card; else a declared US Core profile or that profile's own code (Smoking Status, Occupation); else a LOINC code that is a member of [LOINC Group LG51306-5](https://loinc.org/LG51306-5) ("SDOH assessments"); else Conditions under "Problems & health concerns" and Observations under "Other". LG51306-5 is flat — its parent's domain sub-groups are inactive — so LOINC gives membership, not domains. Membership is not a reason to include a record (LG51306-5 holds non-SDOH terms too): inclusion is by category alone.
+- __Status__ is the source's statement only: a Condition's `clinicalStatus` active → Active, resolved → Resolved, remission → Remission; an end date (`abatement`, `effectivePeriod.end`) → Resolved; otherwise `-`. `Observation.status` is the record's state and is never read as the finding's.
+- __Codes__ are every SNOMED CT, ICD-10(-CM) and LOINC coding the source sent, on the finding's code and on an Observation's coded answer, labelled by system; `-` when there are none. None is added or mapped.
+- __Dates__ are the source's (onset / effective start, abatement / effective end) in the person's Date Format preference, ISO by default.
+- __Not built yet:__ `QuestionnaireResponse` SDOH screenings, `Goal` (SDOH goals) and `ServiceRequest` / `Procedure` (SDOH interventions) — the other three US Core SDOH elements — are not on the page. Patient comments live in the ngdpbase add-on (`addons/phr/managers/notes.ts`); the Angular app has no comment surface to reuse.
 
 ### Surfacing gate for low-value series (activity / tracker data)
 
