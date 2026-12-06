@@ -200,6 +200,50 @@ describe('UsersManager — the Date Format display preference', () => {
   });
 });
 
+describe('UsersManager — last sign-in and sign-in count (yourphr#1110)', () => {
+  const statsOf = async (username: string) => {
+    const r = await users.record(username);
+    return { lastLogin: r?.lastLogin, loginCount: r?.loginCount };
+  };
+
+  it('starts at never / 0; a successful password sign-in sets last_login and increments the count', async () => {
+    await users.createUser(sys, 'alice', PW);
+    await users.createUser(sys, 'ops', PW, 'admin');
+    const ops = ApiContext.from({ username: 'ops', role: 'admin' }, engine);
+    expect(await statsOf('alice')).toEqual({ lastLogin: '', loginCount: 0 });
+    expect((await users.listUsers(ops)).find((u) => u.username === 'alice')).toMatchObject({ last_login: null, login_count: 0 });
+    expect((await sessions.signIn('alice', { password: PW }, REQ, 1_000)).ok).toBe(true);
+    expect(await statsOf('alice')).toEqual({ lastLogin: '1970-01-01T00:16:40.000Z', loginCount: 1 });
+    expect((await users.listUsers(ops)).find((u) => u.username === 'alice')).toMatchObject({
+      last_login: '1970-01-01T00:16:40.000Z',
+      login_count: 1,
+    });
+    expect((await sessions.signIn('alice', { password: PW }, REQ, 2_000)).ok).toBe(true);
+    expect(await statsOf('alice')).toEqual({ lastLogin: '1970-01-01T00:33:20.000Z', loginCount: 2 });
+  });
+
+  it('a failed attempt leaves the fields untouched', async () => {
+    await users.createUser(sys, 'alice', PW);
+    await sessions.signIn('alice', { password: PW }, REQ, 1_000);
+    const before = await statsOf('alice');
+    expect((await sessions.signIn('alice', { password: 'wrong-but-long-enough' }, REQ, 1_100)).ok).toBe(false);
+    expect(await statsOf('alice')).toEqual(before);
+  });
+
+  it('session refresh and issueFor (a re-issued token) do not count', async () => {
+    await users.createUser(sys, 'alice', PW);
+    const token = ((await sessions.signIn('alice', { password: PW }, REQ, 1_000)) as { token: string }).token;
+    const afterSignIn = await statsOf('alice');
+    expect(afterSignIn.loginCount).toBe(1);
+    // slidingSeconds is 100 in boot(); half-window renewal is at 1060.
+    const late = await sessions.verify(token, 1_060);
+    expect(late.ok && !!late.renewed).toBe(true);
+    expect(await statsOf('alice')).toEqual(afterSignIn);
+    expect((await sessions.issueFor('alice', 1_200))).toEqual(expect.any(String));
+    expect(await statsOf('alice')).toEqual(afterSignIn);
+  });
+});
+
 describe('UsersManager — an account\'s own email address (yourphr#792)', () => {
   it('starts empty; the person sets, changes and clears their own; a non-address is a 400', async () => {
     await users.createUser(sys, 'alice', PW);

@@ -149,12 +149,18 @@ export class UsersManager extends BaseManager {
     await this.provider.bumpGeneration(username);
   }
 
-  /** The bootstrap password file goes at the first successful sign-in (yourphr#466): a copy in the data dir rides in every backup. */
-  onSignedIn(username: string): void {
+  /**
+   * A successful interactive sign-in (yourphr#466, yourphr#1110): the bootstrap password file goes
+   * at the first one (a copy in the data dir rides in every backup), and last_login / login_count
+   * are recorded. Call this only from a password, passkey, or one-click demo entrance — not from
+   * session refresh, a re-issued token after a password change, or an agent token.
+   */
+  async onSignedIn(username: string, nowSeconds = Math.floor(Date.now() / 1000)): Promise<void> {
     if (this.bootstrapFile && username === this.bootstrapUsername && existsSync(this.bootstrapFile)) {
       rmSync(this.bootstrapFile, { force: true });
       this.bootstrapFile = undefined;
     }
+    await this.provider.recordSignIn(username, new Date(nowSeconds * 1000).toISOString());
   }
 
   // --- the policy ---
@@ -206,13 +212,23 @@ export class UsersManager extends BaseManager {
   }
 
   /**
-   * Every account, for the admin's Users page: names, roles, when created — never a hash. Whether an
-   * account has an email address, not the address itself (yourphr#792): an admin needs to know an
-   * alert can reach someone, not to read everyone's inbox name.
+   * Every account, for the admin's Users page: names, roles, when created, last sign-in and how
+   * many (yourphr#1110) — never a hash. Whether an account has an email address, not the address
+   * itself (yourphr#792): an admin needs to know an alert can reach someone, not to read everyone's
+   * inbox name.
    */
-  async listUsers(ctx: ApiContext): Promise<{ username: string; full_name: string; role: Role; created_at: string; has_email: boolean; is_test: boolean }[]> {
+  async listUsers(ctx: ApiContext): Promise<{ username: string; full_name: string; role: Role; created_at: string; has_email: boolean; is_test: boolean; last_login: string | null; login_count: number }[]> {
     ctx.require('user-read');
-    return (await this.provider.list()).map((u) => ({ username: u.username, full_name: u.fullName, role: u.role, created_at: u.createdAt, has_email: u.email !== '', is_test: u.isTest }));
+    return (await this.provider.list()).map((u) => ({
+      username: u.username,
+      full_name: u.fullName,
+      role: u.role,
+      created_at: u.createdAt,
+      has_email: u.email !== '',
+      is_test: u.isTest,
+      last_login: u.lastLogin !== '' ? u.lastLogin : null,
+      login_count: u.loginCount,
+    }));
   }
 
   /** The caller's own email address (yourphr#792), '' when they have not given one. */

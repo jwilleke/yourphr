@@ -98,6 +98,9 @@ describe('DemoManager — the shared demo account (yourphr#643)', () => {
     const verified = await engine.managers.sessions.verify((result as { token: string }).token);
     expect(verified.ok).toBe(true);
     expect(verified.ok && verified.principal.username).toBe('demo');
+    // The one-click entrance is an interactive sign-in (yourphr#1110), even though it uses issueFor.
+    expect((await users.record('demo'))).toMatchObject({ loginCount: 1 });
+    expect((await users.record('demo'))?.lastLogin).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
   // THE ONE THAT MATTERS. demo.enabled on an instance that happens to hold an account called

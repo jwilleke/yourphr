@@ -106,6 +106,8 @@ describe('passkeys end to end (yourphr#876, ported from ngdpbase#448)', () => {
     expect(result.ok).toBe(true);
     const verified = await sessions.verify((result as { token: string }).token);
     expect(verified).toMatchObject({ ok: true, principal: { username: 'molly' } });
+    expect((await engine.managers.users.record('molly'))).toMatchObject({ loginCount: 1 });
+    expect((await engine.managers.users.record('molly'))?.lastLogin).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     const view = await sessions.credentialsOf(molly);
     expect(view).toMatchObject({ hasPassword: true, passkeyHost: RP_ID, credentials: [{ kind: 'passkey', label: 'Chrome on Mac' }] });
     expect(view.credentials[0]).not.toHaveProperty('secret'); // the public key and counter are never shown

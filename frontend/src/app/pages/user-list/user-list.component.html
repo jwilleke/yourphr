@@ -92,7 +92,7 @@
                 </td>
                 <!-- yourphr#919: sandbox providers only, never real data. -->
                 <td>@if (user.is_test) { <span class="text-bg-info badge">Test</span> } @else { — }</td>
-                <td>{{ user.last_login ? (user.last_login | date:'short') : 'Never' }}</td>
+                <td>{{ formatLastSignIn(user.last_login) }}</td>
                 <td>{{ user.login_count || 0 }}</td>
                 <td class="text-end">
                   <div class="btn-group btn-group-sm" role="group" aria-label="User actions">

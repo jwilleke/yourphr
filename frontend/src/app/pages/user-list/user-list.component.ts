@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { User } from '../../models/fasten/user';
 import { FastenApiService } from '../../services/fasten-api.service';
 import { AccountDetails } from '../../models/fasten/account-details';
+import { DateFormatPreferenceService } from '../../services/date-format-preference.service';
 
 @Component({
     selector: 'app-user-list',
@@ -63,8 +64,15 @@ export class UserListComponent implements OnInit {
     private fastenApi: FastenApiService,
     private router: Router,
     private route: ActivatedRoute,
-    private modalService: NgbModal
+    private modalService: NgbModal,
+    private dateFormatPreference: DateFormatPreferenceService,
   ) { }
+
+  /** Last sign-in in the admin's Date Format preference; ISO default; "Never" when unset (yourphr#1110). */
+  formatLastSignIn(value?: string | null): string {
+    if (!value) { return 'Never'; }
+    return this.dateFormatPreference.format(value);
+  }
 
   resetPassword(user: User, modal: TemplateRef<any>): void {
     this.errorMsg = '';

@@ -43,6 +43,18 @@ describe('SqliteUsersProvider — the accounts table', () => {
     expect((await p.get('alice'))?.dateFormat).toBe('');
     expect(await p.setDateFormat('nobody', 'auto')).toBe(false);
   });
+
+  it('recordSignIn sets last_login and increments login_count; unknown accounts are untouched (yourphr#1110)', async () => {
+    const p = new SqliteUsersProvider(new Database(':memory:'));
+    await p.create({ username: 'alice', passwordHash: 'h', tokenGeneration: 0, role: 'user' });
+    expect((await p.get('alice'))).toMatchObject({ lastLogin: '', loginCount: 0 });
+    expect(await p.recordSignIn('alice', '2026-12-06T07:47:00.000Z')).toBe(true);
+    expect((await p.get('alice'))).toMatchObject({ lastLogin: '2026-12-06T07:47:00.000Z', loginCount: 1 });
+    expect(await p.recordSignIn('alice', '2026-12-06T08:00:00.000Z')).toBe(true);
+    expect((await p.get('alice'))).toMatchObject({ lastLogin: '2026-12-06T08:00:00.000Z', loginCount: 2 });
+    expect(await p.recordSignIn('nobody', '2026-12-06T09:00:00.000Z')).toBe(false);
+    expect((await p.get('alice'))?.loginCount).toBe(2);
+  });
 });
 
 describe('SqliteUsersProvider — the display name (yourphr#1109)', () => {
