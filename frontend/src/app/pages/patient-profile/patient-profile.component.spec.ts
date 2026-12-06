@@ -41,14 +41,17 @@ describe('PatientProfileComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  it('loads only the SDOH / health-concern bucket into the Personal & social section', () => {
-    mockedFastenApiService.getReconciledConditions.and.returnValue(of([
-      {title: 'Employment', category: 'sdoh', state: 'Active', selfReported: true},
-      {title: 'Diabetes', category: 'problem-list-item', state: 'Active', selfReported: false},
-      {title: 'Housing', category: 'health-concern', state: 'Unknown', selfReported: false},
-    ]));
+  it('labels marital status correctly and no longer hosts the social history table (#1113)', () => {
+    const me = {source_id: 'source-b', source_resource_id: 'p-me', resource_raw: {resourceType: 'Patient', maritalStatus: {text: 'Married'}}};
+    mockedFastenApiService.getSelfPatient.and.returnValue(of({patient: me, sourceLabel: 'Clinic B'}));
     component.ngOnInit();
-    expect(component.profileItems.map((p) => p.title)).toEqual(['Employment', 'Housing']);
+    fixture.changeDetectorRef.markForCheck(); // Angular 22: state set on the instance (yourphr#482)
+    fixture.detectChanges();
+    const text: string = fixture.nativeElement.textContent;
+    expect(text).toContain('Marital Status:');
+    expect(text).not.toContain('Martial');
+    expect(text).not.toContain('Personal & social information');
+    expect(mockedFastenApiService.getReconciledConditions).not.toHaveBeenCalled();
   });
 
   describe('whose profile it is (yourphr#888)', () => {

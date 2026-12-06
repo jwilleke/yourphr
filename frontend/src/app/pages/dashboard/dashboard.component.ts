@@ -30,15 +30,17 @@ export interface DashboardTile {
   count: number
   color: string
   unit: string
-  // countKey tiles get their count from a classifier (not the summary resource counts): concerns/profile
-  // from the condition classifier, allergies from the allergy classifier (so "no known allergy"
-  // negations are excluded — #290).
-  countKey?: 'concerns' | 'profile' | 'allergies' | 'health'
+  // countKey tiles get their count from a classifier (not the summary resource counts): concerns
+  // from the condition classifier, social history from the SDOH findings (#1113), allergies from the
+  // allergy classifier (so "no known allergy" negations are excluded — #290).
+  countKey?: 'concerns' | 'social-history' | 'allergies' | 'health'
 }
 
 export const DEFAULT_TILES: DashboardTile[] = [
   {id: 'concerns', label: 'Medical Concerns', clinicalLabel: 'Active health problems', icon: 'fa-solid fa-heart-pulse', route: '/medical-concerns', resourceTypes: [], count: 0, color: 'red', unit: 'active', countKey: 'concerns'},
-  {id: 'patient-profile', label: 'Patient Profile', clinicalLabel: 'Personal & social info', icon: 'fa-solid fa-id-card', route: '/patient-profile', resourceTypes: [], count: 0, color: 'gray', unit: 'items', countKey: 'profile'},
+  {id: 'patient-profile', label: 'Patient Profile', clinicalLabel: 'Demographics & care provider', icon: 'fa-solid fa-id-card', route: '/patient-profile', resourceTypes: ['Patient'], count: 0, color: 'gray', unit: 'records'},
+  // US Core SDOH (https://www.hl7.org/fhir/us/core/sdoh.html) — the findings a provider recorded (#1113).
+  {id: 'social-history', label: 'Clinical & Social History Findings', clinicalLabel: 'Social history & SDOH', icon: 'fa-solid fa-people-roof', route: '/social-history', resourceTypes: [], count: 0, color: 'purple', unit: 'findings', countKey: 'social-history'},
   {id: 'medications', label: 'Medications', clinicalLabel: 'Prescriptions & medication statements', icon: 'fa-solid fa-pills', route: '/medications', resourceTypes: ['MedicationRequest', 'MedicationStatement', 'Medication', 'MedicationAdministration', 'MedicationDispense'], count: 0, color: 'amber', unit: 'records'},
   {id: 'allergies', label: 'Allergies', clinicalLabel: 'Allergies & intolerances', icon: 'fa-solid fa-triangle-exclamation', route: '/allergies', resourceTypes: ['AllergyIntolerance'], count: 0, color: 'pink', unit: 'recorded', countKey: 'allergies'},
   {id: 'lab-results', label: 'Lab Results', clinicalLabel: 'Observations & diagnostic reports', icon: 'fa-solid fa-flask', route: '/labs', resourceTypes: ['Observation', 'DiagnosticReport'], count: 0, color: 'blue', unit: 'results'},
@@ -138,17 +140,21 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
     // The backend classifier synthesizes Condition.category + display state and separates real
     // health problems from social/administrative "Personal Health Conditions". The Medical Concerns
-    // and Patient Profile tiles are counted from it (not the raw Condition count).
+    // tile is counted from it (not the raw Condition count).
     this.fastenApi.getReconciledConditions().subscribe({
       next: (rows: ClassifiedCondition[]) => {
         const problems = (rows || []).filter((r) => r.category === 'problem-list-item')
         // Concerns = Active + Remission (still tracked) + Unknown (shown, never assumed); RuledOut is
         // excluded, Resolved is past, and entered-in-error never reaches the client.
         const concerns = problems.filter((r) => r.state === 'Active' || r.state === 'Remission' || r.state === 'Unknown')
-        const profile = (rows || []).filter((r) => r.category === 'sdoh' || r.category === 'health-concern')
         this.setTileCount('concerns', concerns.length)
-        this.setTileCount('profile', profile.length)
       },
+    })
+
+    // Clinical & Social History Findings (#1113): every finding the page lists.
+    this.fastenApi.getSdohFindings().subscribe({
+      next: (rows) => this.setTileCount('social-history', (rows || []).length),
+      error: () => { /* the tile keeps 0 */ },
     })
 
     // The Allergies tile counts REAL allergies only — the allergy classifier flags "no known allergy"

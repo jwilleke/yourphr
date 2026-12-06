@@ -25,6 +25,7 @@ import { MAINTENANCE_ENABLED_KEY } from '../../framework/managers/SettingsManage
 import { reconcileConditions, type ClassifiedCondition, type InputResource } from '../../conditions/index.js';
 import { classifyAllergies, type ClassifiedAllergy } from '../../allergies/index.js';
 import { classifyImmunizations, type ClassifiedImmunization } from '../../immunizations/index.js';
+import { sdohFindings, type SdohFinding } from '../../sdoh/index.js';
 import { reconcile as reconcileMedications, type MedInput, type ReconciledMedication } from '../../medication/index.js';
 import { referencesToResolve } from '../../medication/details.js';
 import { buildIps, type IpsDocument } from '../../ips/index.js';
@@ -353,6 +354,10 @@ export class RecordsManager extends BaseManager {
   async conditions(ctx: ApiContext): Promise<ClassifiedCondition[]> { return reconcileConditions(await this.inputs(ctx, 'Condition')); }
   async allergies(ctx: ApiContext): Promise<ClassifiedAllergy[]> { return classifyAllergies(await this.inputs(ctx, 'AllergyIntolerance')); }
   async immunizations(ctx: ApiContext): Promise<ClassifiedImmunization[]> { return classifyImmunizations(await this.inputs(ctx, 'Immunization')); }
+  /** Clinical & Social History Findings (yourphr#1113): social-history / SDOH Observations and SDOH Conditions. */
+  async sdohFindings(ctx: ApiContext): Promise<SdohFinding[]> {
+    return sdohFindings(await this.inputs(ctx, 'Observation'), await this.inputs(ctx, 'Condition'));
+  }
 
   /**
    * The reconciled medication list. Each record's references (its Medication, the prescriber, the

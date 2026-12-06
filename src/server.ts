@@ -1583,6 +1583,10 @@ export function createYourPhrServer(options: ServerOptions) {
           send(res, 200, {success: true, data: await records.allergies(ctx)});
           return;
         }
+        if (url.pathname === '/api/secure/social-history/findings' && req.method === 'GET') {
+          send(res, 200, {success: true, data: await records.sdohFindings(ctx)});
+          return;
+        }
         if (url.pathname === '/api/secure/immunizations/classified' && req.method === 'GET') {
           send(res, 200, {success: true, data: await records.immunizations(ctx)});
           return;

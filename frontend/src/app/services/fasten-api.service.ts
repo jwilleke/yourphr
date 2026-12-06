@@ -11,6 +11,7 @@ import {AppNotification} from '../models/fasten/app-notification';
 import {ClassifiedCondition} from '../models/fasten/classified-condition';
 import {ClassifiedAllergy} from '../models/fasten/classified-allergy';
 import {ClassifiedImmunization} from '../models/fasten/classified-immunization';
+import {SdohFinding} from '../models/fasten/sdoh-finding';
 import {DatabaseInfo, BackupResult, BackupSettings, DirListing, BackupDestinationTest, SearchIndexInfo} from '../models/fasten/database-info';
 import {AccountUser} from '../models/fasten/account-user';
 import {AccountDetails} from '../models/fasten/account-details';
@@ -345,6 +346,16 @@ export class FastenApiService {
       .pipe(
         map((response: ResponseWrapper) => {
           return (response.data || []) as ClassifiedImmunization[]
+        })
+      );
+  }
+
+  /** Clinical & Social History Findings (yourphr#1113): social-history / SDOH Observations and SDOH Conditions. */
+  getSdohFindings(): Observable<SdohFinding[]> {
+    return this._httpClient.get<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/social-history/findings`)
+      .pipe(
+        map((response: ResponseWrapper) => {
+          return (response.data || []) as SdohFinding[]
         })
       );
   }

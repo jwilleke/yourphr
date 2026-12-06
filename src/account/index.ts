@@ -33,6 +33,7 @@ export const ACCESS_CATEGORIES = [
   'Conditions',
   'Allergies',
   'Immunizations',
+  'Social history',
   'Record search',
   'Records (FHIR)',
   'Full export',
@@ -120,6 +121,7 @@ export function accessCategoryFor(pathname: string): string | undefined {
     '/api/secure/conditions/reconciled': 'Conditions',
     '/api/secure/allergies/classified': 'Allergies',
     '/api/secure/immunizations/classified': 'Immunizations',
+    '/api/secure/social-history/findings': 'Social history',
     '/api/secure/resources/recent': 'Record search',
     // Find-anything-by-words (yourphr#599) was serving results without recording them: the
     // dashboard's search box read across every resource type a person has and the access log said

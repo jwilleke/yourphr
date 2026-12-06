@@ -59,12 +59,14 @@ export const REQUIRED_COMBINATIONS: Readonly<Record<string, readonly (readonly s
  * for every code in a value set would be slower and no more complete.
  *
  * Observation's are the FHIR `observation-category` codes US Core profiles use. Condition's are US
- * Core's three problem categories. The rest are absent deliberately: no server has been observed
+ * Core's three problem categories. Both end with US Core's `sdoh` category (yourphr#1113), the code
+ * its SDOH guidance searches by (https://www.hl7.org/fhir/us/core/sdoh.html#searching-for-sdoh-patient-data):
+ * an SDOH assessment or problem a server files under `sdoh` alone is otherwise never asked for. The rest are absent deliberately: no server has been observed
  * refusing them, and an empty list means "do not fan out", not "unknown".
  */
 export const CATEGORY_CODES: Readonly<Record<string, readonly string[]>> = {
-  Observation: ['laboratory', 'vital-signs', 'social-history', 'survey', 'exam', 'imaging', 'therapy', 'activity', 'procedure'],
-  Condition: ['problem-list-item', 'encounter-diagnosis', 'health-concern'],
+  Observation: ['laboratory', 'vital-signs', 'social-history', 'survey', 'exam', 'imaging', 'therapy', 'activity', 'procedure', 'sdoh'],
+  Condition: ['problem-list-item', 'encounter-diagnosis', 'health-concern', 'sdoh'],
 };
 
 /**

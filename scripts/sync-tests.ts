@@ -286,7 +286,7 @@ async function main(): Promise<void> {
   const epicConditions = await epicClient.fetchPages(epicSource, 'Condition', 'tok', epicWriter, 5);
   check('Epic: the patient id is URL-encoded in a search', epicConditions.created === 1 && epicSeen.some((u) => u.startsWith('/Condition?patient=epic-pt%2B1&')));
   // yourphr#754: the plain search is refused, so the client asks once per US Core category. Labs and
-  // vitals arrive; the refused category costs only itself; the type reports once, not nine times.
+  // vitals arrive; the refused category costs only itself; the type reports once, not ten times.
   const epicObs = await epicClient.fetchPages(epicSource, 'Observation', 'tok', epicWriter, 5);
   const asked = epicSeen.filter((u) => u.startsWith('/Observation?'));
   check('Epic: a refused Observation search is re-asked by category, and labs and vitals arrive',
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
   check('Epic: the plain search is tried FIRST — a required combination is what a server supports, not what it demands',
     asked[0] === '/Observation?patient=epic-pt%2B1&_count=100', asked[0] ?? 'none');
   check('Epic: one refused category costs only itself, and the fetch says what it did',
-    (epicObs.detail ?? '').includes('8 of 9 answered') && (epicObs.detail ?? '').includes('social-history'), epicObs.detail ?? 'no detail');
+    (epicObs.detail ?? '').includes('9 of 10 answered') && (epicObs.detail ?? '').includes('social-history'), epicObs.detail ?? 'no detail');
 
   // A type nobody has category codes for keeps its refusal: there is nothing better to try.
   let noPlan: unknown;

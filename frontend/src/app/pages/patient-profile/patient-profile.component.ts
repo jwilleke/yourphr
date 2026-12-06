@@ -1,11 +1,10 @@
 import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import {ResourceFhir} from '../../models/fasten/resource_fhir';
 import {FastenApiService} from '../../services/fasten-api.service';
-import {ClassifiedCondition} from '../../models/fasten/classified-condition';
 
-// Patient Profile = demographics + "Personal & social information" (the SDOH / health-concern items the
-// condition classifier separates out of Medical Concerns). Allergies and Immunizations now live on their
-// own dedicated pages (/allergies, /immunizations) — see #289 — so they are no longer hosted here.
+// Patient Profile = the demographics and care provider of the Patient confirmed as the account holder.
+// Allergies and Immunizations live on their own pages (/allergies, /immunizations — #289), and the
+// social history / SDOH findings, which are clinical records from providers, on /social-history (#1113).
 @Component({
     selector: 'app-patient-profile',
     templateUrl: './patient-profile.component.html',
@@ -19,7 +18,6 @@ export class PatientProfileComponent implements OnInit {
   patient: ResourceFhir = null
   /** The connected source the shown Patient came from, so the page says whose record it is. */
   patientSourceLabel = ''
-  profileItems: ClassifiedCondition[] = []   // SDOH / health-concern — "Personal & social information"
 
   constructor(
     private fastenApi: FastenApiService,
@@ -38,18 +36,6 @@ export class PatientProfileComponent implements OnInit {
       error: () => {
         this.loading['page'] = false
       },
-    })
-
-    // Personal & social information: the SDOH / health-concern items the condition classifier
-    // separated out of Medical Concerns ("stuff about me"). Loaded independently of the
-    // demographics so a failure here never blanks the page.
-    this.fastenApi.getReconciledConditions().subscribe({
-      next: (rows) => {
-        this.profileItems = (rows || [])
-          .filter((r) => r.category === 'sdoh' || r.category === 'health-concern')
-          .sort((a, b) => (a.title || '').localeCompare(b.title || ''))
-      },
-      error: () => { /* leave the section empty on error */ },
     })
   }
 
