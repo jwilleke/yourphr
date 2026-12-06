@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { InputResource } from '../../conditions/index.js';
 import { reconcileConditions } from '../../conditions/index.js';
 import { GROUP_LOINC_SDOH, GROUP_OCCUPATION, GROUP_OTHER, GROUP_PROBLEMS, GROUP_TOBACCO, codeSystemOf, isSdohObservation, observationGroup, sdohFindings, valueText } from '../index.js';
-import { LOINC_SDOH_GROUP_CODES, SDOHCC_CATEGORY_SYSTEM } from '../groups.js';
+import { LOINC_SDOH_GROUP, LOINC_SDOH_GROUP_CODES, SDOHCC_CATEGORY_SYSTEM } from '../groups.js';
 
 const LOINC = 'http://loinc.org';
 const SNOMED = 'http://snomed.info/sct';
@@ -159,5 +159,14 @@ describe('what the row says', () => {
   it('a Patient performer is self-reported; a practitioner\'s is not', () => {
     expect(byId('o-hunger')?.selfReported).toBe(true);
     expect(byId('o-smoke')?.selfReported).toBe(false);
+  });
+});
+
+describe('the shipped LG51306-5 membership is the official expansion', () => {
+  it('is LOINC 2.83, 276 codes, and does not invent members such as PRAPARE 93025-5', () => {
+    expect(LOINC_SDOH_GROUP.loincVersion).toBe('2.83');
+    expect(LOINC_SDOH_GROUP_CODES.size).toBe(276);
+    expect(LOINC_SDOH_GROUP_CODES.has('88122-7')).toBe(true);
+    expect(LOINC_SDOH_GROUP_CODES.has('93025-5')).toBe(false);
   });
 });
