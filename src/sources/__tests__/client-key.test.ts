@@ -4,7 +4,7 @@
  */
 import { createPublicKey, generateKeyPairSync, verify, type JsonWebKey } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { ASSERTION_LIFETIME_SECONDS, clientAssertion, jwkThumbprint, loadClientKey, publicJwks } from '../client-key.js';
+import { ASSERTION_LIFETIME_SECONDS, clientAssertion, clientKeyFor, jwkThumbprint, loadClientKey, publicJwks, samePublicKey } from '../client-key.js';
 
 const rsaPem = (bits = 2048): string => generateKeyPairSync('rsa', { modulusLength: bits }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
 const ecPem = (namedCurve: string): string => generateKeyPairSync('ec', { namedCurve }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
@@ -95,5 +95,30 @@ describe('clientAssertion', () => {
   it('does not verify against a different key — what an EHR holding a stale JWKS would see', () => {
     const jwt = clientAssertion(loadClientKey(rsaPem()), 'c', 'https://t');
     expect(verifiesWith(jwt, publicJwks(loadClientKey(rsaPem())).keys[0]!)).toBe(false);
+  });
+});
+
+describe('which key an entry signs with (yourphr#1050: Epic wants separate non-production and production keys)', () => {
+  const prod = loadClientKey(rsaPem());
+  const nonProd = loadClientKey(rsaPem());
+
+  it('a sandbox entry signs with the non-production key; a production entry never does', () => {
+    expect(clientKeyFor('sandbox', { production: prod, nonProduction: nonProd })).toBe(nonProd);
+    expect(clientKeyFor('production', { production: prod, nonProduction: nonProd })).toBe(prod);
+    expect(clientKeyFor('', { production: prod, nonProduction: nonProd })).toBe(prod);
+    expect(clientKeyFor(undefined, { nonProduction: nonProd })).toBeUndefined();
+    expect(clientKeyFor('production', { nonProduction: nonProd })).toBeUndefined();
+  });
+
+  it('with one key only, a sandbox entry falls back to it', () => {
+    expect(clientKeyFor('sandbox', { production: prod })).toBe(prod);
+    expect(clientKeyFor('sandbox', {})).toBeUndefined();
+  });
+
+  it('knows when two keys publish the same public material', () => {
+    expect(samePublicKey(prod, nonProd)).toBe(false);
+    expect(samePublicKey(prod, loadClientKey(rsaPem()))).toBe(false);
+    const pem = rsaPem();
+    expect(samePublicKey(loadClientKey(pem, { kid: 'a' }), loadClientKey(pem, { kid: 'b' }))).toBe(true);
   });
 });

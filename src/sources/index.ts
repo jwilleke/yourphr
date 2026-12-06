@@ -22,7 +22,7 @@
  * earned an entry — see docs/planning/fhir-flow-plan.md, Gap 4.
  */
 export { SmartClient, generateVerifier, s256Challenge, statesMatch, validateDiscoveredEndpoint, type Endpoints, type SmartConfig, type TokenAuthMethod, type TokenResponse } from './smart.js';
-export { ASSERTION_LIFETIME_SECONDS, CLIENT_ASSERTION_TYPE, clientAssertion, jwkThumbprint, loadClientKey, publicJwks, type ClientKey, type ClientKeyAlg, type JwkSet } from './client-key.js';
+export { ASSERTION_LIFETIME_SECONDS, CLIENT_ASSERTION_TYPE, JWKS_NONPROD_PATH, JWKS_PATH, clientAssertion, clientKeyFor, jwkThumbprint, loadClientKey, publicJwks, samePublicKey, type ClientKey, type ClientKeyAlg, type ClientKeys, type JwkSet } from './client-key.js';
 export { FhirHttpError, nextPageUrl, syncFrom, syncResource } from './fetch.js';
 export { categorySearches, intentSearches, searchesAfterRefusal, plainSearch, refusalReason, refusalWantsMoreParameters, type PlannedSearch } from './query-plan.js';
 export { decodeCapability, encodeCapability, narrowTypes, readCapability, searchableByPatient, type SourceCapability } from './capability.js';
