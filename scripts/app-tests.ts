@@ -416,9 +416,11 @@ async function main(): Promise<void> {
     fetch(`${base}/api/secure/account/me`, { method: 'DELETE', headers: authed(demoToken).headers }),
     // yourphr#792: every visitor signs in as this account, so an address on it would be whoever typed last.
     fetch(`${base}/api/secure/account/email`, { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${demoToken}` }, body: JSON.stringify({ email: 'visitor@example.org' }) }),
+    // yourphr#1109: and no name or address through the new profile door either.
+    fetch(`${base}/api/secure/account/profile`, { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${demoToken}` }, body: JSON.stringify({ full_name: 'Visitor', email: 'visitor@example.org' }) }),
   ]);
   const demoWriteBodies = await Promise.all(demoWrites.map((r) => r.json() as Promise<{ code?: string; error?: string }>));
-  check('the shared demo account cannot change its password, sign everyone out, delete itself (yourphr#514) or keep an email address (yourphr#792)',
+  check('the shared demo account cannot change its password, sign everyone out, delete itself (yourphr#514) or keep an email address or name (yourphr#792, #1109)',
     demoWrites.every((r) => r.status === 403) && demoWriteBodies.every((b) => b.code === 'demo_account_restricted'),
     demoWrites.map((r) => r.status).join(','));
   // Still the demo account's session afterwards: a refusal must not have ended it or changed anything.
@@ -685,10 +687,11 @@ async function main(): Promise<void> {
   const madeDaveBody = (await madeDave.json()) as { data: { username: string; role: string } };
   const duplicate = await fetch(`${base}/api/secure/users`, createBody({}));
   const weak = await fetch(`${base}/api/secure/users`, createBody({ username: 'eve', password: 'short' }));
-  const madeAdmin = await fetch(`${base}/api/secure/users`, createBody({ username: 'ops2', role: 'admin' }));
-  check('create takes the page\'s body (full_name/email not stored — absent, not invented); duplicates and weak passwords are 400; role is honoured',
-    madeDave.status === 200 && madeDaveBody.data.username === 'dave' && madeDaveBody.data.role === 'user' && duplicate.status === 400 && ((await duplicate.json()) as { error: string }).error === 'User already exists'
-      && weak.status === 400 && madeAdmin.status === 200 && (await app.users.roleOf('ops2')) === 'admin' && (await app.users.roleOf('dave')) === 'user');
+  const madeAdmin = await fetch(`${base}/api/secure/users`, createBody({ username: 'ops2', role: 'admin', email: 'ops2@example.org' }));
+  const takenEmail = await fetch(`${base}/api/secure/users`, createBody({ username: 'ops3', email: 'DAVE@example.org' }));
+  check('create takes the page\'s body and keeps its name and email (yourphr#1109); duplicates and weak passwords are 400; role is honoured',
+    madeDave.status === 200 && madeDaveBody.data.username === 'dave' && madeDaveBody.data.role === 'user' && (madeDaveBody.data as { full_name?: string }).full_name === 'Dave Example' && (await app.users.fullName(ApiContext.from({ username: 'dave', role: 'user' }, app.engine))) === 'Dave Example' && duplicate.status === 400 && ((await duplicate.json()) as { error: string }).error === 'User already exists'
+      && weak.status === 400 && takenEmail.status === 409 && (await app.users.roleOf('ops3')) === undefined && madeAdmin.status === 200 && (await app.users.roleOf('ops2')) === 'admin' && (await app.users.roleOf('dave')) === 'user');
   const daveToken = ((await (await signIn('dave', 'daves-long-enough-password')).json()) as { data: string }).data;
   const resetDave = (await (await fetch(`${base}/api/secure/users/dave/password`, { method: 'POST', ...authed(adminToken) })).json()) as { data: { username: string; password: string } };
   const daveOldSession = await fetch(`${base}/api/secure/account/me`, authed(daveToken));
@@ -790,6 +793,45 @@ async function main(): Promise<void> {
     setCarol.status === 200 && carolMe.data.email === 'carol@example.org' && badCarol.status === 400 && missingEmail.status === 400
       && carolRow?.has_email === true && !JSON.stringify(usersListed.body).includes('carol@example.org') && clearCarol.status === 200 && carolAfter.data.email === '',
     `${setCarol.status} ${carolMe.data.email} ${badCarol.status} ${missingEmail.status} ${JSON.stringify(carolRow)} ${clearCarol.status}`);
+
+  // Account details (yourphr#1109): a person edits their own name and email; an admin edits anyone's.
+  const putProfile = (token: string, body: unknown, path = '/api/secure/account/profile') => fetch(`${base}${path}`, { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  const meFull = async (token: string) => ((await (await fetch(`${base}/api/secure/account/me`, authed(token))).json()) as { data: { full_name: string; email: string } }).data;
+  const aliceFreshToken = ((await (await signIn('alice', 'another-long-enough-password')).json()) as { data: string }).data; // a member's own session, fresh
+  const saveCarol = await putProfile(carolToken, { full_name: ' Carol  Example ', email: 'carol@example.org' });
+  const carolDetails = await meFull(carolToken);
+  const nothingToSave = await putProfile(carolToken, {});
+  const profileWrongType = await putProfile(carolToken, { full_name: 42 });
+  const badCarolEmail = await putProfile(carolToken, { full_name: 'Changed', email: 'nope' });
+  const carolStill = await meFull(carolToken);
+  check('PUT /account/profile saves the caller\'s own name and email (shown on /account/me); nothing, a non-string or a bad address is a 400 and changes nothing',
+    saveCarol.status === 200 && carolDetails.full_name === 'Carol Example' && carolDetails.email === 'carol@example.org' && nothingToSave.status === 400 && profileWrongType.status === 400
+      && badCarolEmail.status === 400 && carolStill.full_name === 'Carol Example',
+    `${saveCarol.status} ${JSON.stringify(carolDetails)} ${nothingToSave.status} ${profileWrongType.status} ${badCarolEmail.status} ${JSON.stringify(carolStill)}`);
+  const aliceTakes = await putProfile(aliceFreshToken, { email: 'Carol@Example.org' });
+  const adminListed2 = await adminJson('/api/secure/users');
+  const carolListed = (adminListed2.body.data as unknown as { username: string; full_name: string; has_email: boolean }[]).find((u) => u.username === 'carol');
+  check('an address already used by another account is a 409; the Users list carries the name and whether an address exists, still never the address',
+    aliceTakes.status === 409 && carolListed?.full_name === 'Carol Example' && carolListed?.has_email === true && !JSON.stringify(adminListed2.body).includes('carol@example.org'),
+    `${aliceTakes.status} ${JSON.stringify(carolListed)}`);
+  const adminReads = await adminJson('/api/secure/users/carol/profile');
+  const adminEdits = await putProfile(adminToken, { full_name: 'Carol Admin-Set', email: 'carol.new@example.org' }, '/api/secure/users/carol/profile');
+  const carolAfterAdmin = await meFull(carolToken);
+  const adminEditsMissing = await putProfile(adminToken, { full_name: 'X' }, '/api/secure/users/nobody/profile');
+  const adminEditsBad = await putProfile(adminToken, { email: 'nope' }, '/api/secure/users/carol/profile');
+  const adminEditsEmpty = await putProfile(adminToken, {}, '/api/secure/users/carol/profile');
+  check('an admin reads and edits another account\'s name and email; an unknown account is 404, a bad address or an empty body 400; the person sees the change',
+    adminReads.status === 200 && (adminReads.body.data as unknown as { email: string }).email === 'carol@example.org' && adminEdits.status === 200
+      && carolAfterAdmin.full_name === 'Carol Admin-Set' && carolAfterAdmin.email === 'carol.new@example.org' && adminEditsMissing.status === 404 && adminEditsBad.status === 400 && adminEditsEmpty.status === 400,
+    `${adminReads.status} ${adminEdits.status} ${JSON.stringify(carolAfterAdmin)} ${adminEditsMissing.status} ${adminEditsBad.status} ${adminEditsEmpty.status}`);
+  const aliceReadsCarol = await fetch(`${base}/api/secure/users/carol/profile`, authed(aliceFreshToken));
+  const aliceEditsCarol = await putProfile(aliceFreshToken, { full_name: 'Mallory' }, '/api/secure/users/carol/profile');
+  const carolUntouched = await meFull(carolToken);
+  const signedInAfterEmailChange = await signIn('carol', 'carols-long-enough-password');
+  const meAfterEdits = await fetch(`${base}/api/secure/account/me`, authed(carolToken));
+  check('a member cannot read or edit another account\'s details (Go\'s 401); an email change signs nobody out and the username still signs in',
+    aliceReadsCarol.status === 401 && aliceEditsCarol.status === 401 && carolUntouched.full_name === 'Carol Admin-Set' && signedInAfterEmailChange.status === 200 && meAfterEdits.status === 200,
+    `${aliceReadsCarol.status} ${aliceEditsCarol.status} ${signedInAfterEmailChange.status} ${meAfterEdits.status}`);
 
   // Notifications (yourphr#793): a person sees what is targeted at them or at everyone, and a
   // dismissal hides it from them only.

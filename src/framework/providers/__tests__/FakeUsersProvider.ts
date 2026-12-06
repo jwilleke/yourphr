@@ -15,9 +15,9 @@ export class FakeUsersProvider extends BaseUsersProvider {
   readonly rows = new Map<string, UserRecord>();
   initialized = false;
   async initialize(): Promise<void> { this.initialized = true; }
-  async create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest' | 'dateFormat'> & { createdAt?: string; email?: string; isTest?: boolean; dateFormat?: string }): Promise<void> {
+  async create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest' | 'dateFormat' | 'fullName'> & { createdAt?: string; email?: string; isTest?: boolean; dateFormat?: string; fullName?: string }): Promise<void> {
     if (this.rows.has(record.username)) throw new Error('UNIQUE constraint failed: auth_users.username');
-    this.rows.set(record.username, { ...record, createdAt: record.createdAt ?? '2026-01-01T00:00:00Z', email: record.email ?? '', isTest: record.isTest === true, dateFormat: record.dateFormat ?? '' });
+    this.rows.set(record.username, { ...record, createdAt: record.createdAt ?? '2026-01-01T00:00:00Z', email: record.email ?? '', isTest: record.isTest === true, dateFormat: record.dateFormat ?? '', fullName: record.fullName ?? '' });
   }
   async get(username: string): Promise<UserRecord | undefined> { return this.rows.get(username); }
   async list(): Promise<UserRecord[]> { return [...this.rows.values()]; }
@@ -41,6 +41,12 @@ export class FakeUsersProvider extends BaseUsersProvider {
     const r = this.rows.get(username);
     if (!r) return false;
     r.dateFormat = dateFormat;
+    return true;
+  }
+  async setFullName(username: string, fullName: string): Promise<boolean> {
+    const r = this.rows.get(username);
+    if (!r) return false;
+    r.fullName = fullName;
     return true;
   }
   async setTest(username: string, isTest: boolean): Promise<boolean> {

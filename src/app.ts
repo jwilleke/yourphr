@@ -341,6 +341,14 @@ const APP_MIGRATIONS: Migration[] = [
       if (!columns.includes('date_format')) addColumnWithDefault(db, 'auth_users', 'date_format', 'TEXT', '');
     },
   },
+  {
+    id: '20261206130000',
+    description: "auth_users.full_name (yourphr#1109) — the person's display name; '' (none given, the UI falls back to the username) for every existing account",
+    up: (db) => {
+      const columns = (db.pragma('table_info(auth_users)') as { name: string }[]).map((c) => c.name);
+      if (!columns.includes('full_name')) addColumnWithDefault(db, 'auth_users', 'full_name', 'TEXT', '');
+    },
+  },
 ];
 
 /**

@@ -44,3 +44,19 @@ describe('SqliteUsersProvider — the accounts table', () => {
     expect(await p.setDateFormat('nobody', 'auto')).toBe(false);
   });
 });
+
+describe('SqliteUsersProvider — the display name (yourphr#1109)', () => {
+  it("keeps the full name: '' until set, set and cleared per account, false for a stranger", async () => {
+    const p = new SqliteUsersProvider(new Database(':memory:'));
+    await p.create({ username: 'alice', passwordHash: 'h', tokenGeneration: 0, role: 'user' });
+    await p.create({ username: 'bob', passwordHash: 'h', tokenGeneration: 0, role: 'user', fullName: 'Bob B' });
+    expect((await p.get('alice'))?.fullName).toBe('');
+    expect((await p.get('bob'))?.fullName).toBe('Bob B');
+    expect(await p.setFullName('alice', 'Alice A')).toBe(true);
+    expect((await p.get('alice'))?.fullName).toBe('Alice A');
+    expect((await p.get('bob'))?.fullName).toBe('Bob B'); // one account only
+    expect(await p.setFullName('alice', '')).toBe(true);
+    expect((await p.get('alice'))?.fullName).toBe('');
+    expect(await p.setFullName('nobody', 'x')).toBe(false);
+  });
+});

@@ -3,6 +3,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { ActivatedRoute, Router } from '@angular/router';
 import { User } from '../../models/fasten/user';
 import { FastenApiService } from '../../services/fasten-api.service';
+import { AccountDetails } from '../../models/fasten/account-details';
 
 @Component({
     selector: 'app-user-list',
@@ -105,6 +106,68 @@ export class UserListComponent implements OnInit {
       error: (err) => {
         this.markingUserId = null;
         this.errorMsg = err?.error?.error || 'Could not change that account. Please try again.';
+      },
+    });
+  }
+
+  // yourphr#1109. An admin edits a person's name and email. The list carries only whether an address
+  // exists, so the dialog reads the one account's details when it opens — and saves only what changed.
+  editingUser: User | null = null;
+  editDraft: AccountDetails = {full_name: '', email: ''};
+  editOriginal: AccountDetails = {full_name: '', email: ''};
+  editLoading = false;
+  editSaving = false;
+  editError = '';
+
+  editUser(user: User, modal: TemplateRef<any>): void {
+    this.errorMsg = '';
+    this.notice = '';
+    this.editError = '';
+    this.editingUser = user;
+    this.editLoading = true;
+    this.editDraft = {full_name: user.full_name || '', email: ''};
+    this.editOriginal = {...this.editDraft};
+    this.modalService.open(modal, {ariaLabelledBy: 'edit-user-title'})
+      .result.then(() => undefined, () => undefined).finally(() => this.editingUser = null);
+    this.fastenApi.getUserDetails(user.username).subscribe({
+      next: (details) => {
+        this.editDraft = {full_name: details.full_name || '', email: details.email || ''};
+        this.editOriginal = {...this.editDraft};
+        this.editLoading = false;
+      },
+      error: (err) => {
+        this.editLoading = false;
+        this.editError = err?.error?.error || 'Could not load that account. Please close this and try again.';
+      },
+    });
+  }
+
+  saveUserDetails(modal: {close: () => void}): void {
+    const user = this.editingUser;
+    if (!user) { return; }
+    const patch: Partial<AccountDetails> = {};
+    const name = this.editDraft.full_name.trim();
+    const email = this.editDraft.email.trim();
+    if (name !== this.editOriginal.full_name) { patch.full_name = name; }
+    if (email !== this.editOriginal.email) { patch.email = email; }
+    if (Object.keys(patch).length === 0) {
+      modal.close();
+      return;
+    }
+    this.editSaving = true;
+    this.editError = '';
+    this.fastenApi.updateUserDetails(user.username, patch).subscribe({
+      next: (saved) => {
+        this.editSaving = false;
+        user.full_name = saved.full_name;
+        user.has_email = saved.email !== '';
+        this.applyFilters();
+        this.notice = `Details saved for ${user.username}.`;
+        modal.close();
+      },
+      error: (err) => {
+        this.editSaving = false;
+        this.editError = err?.error?.error || 'Could not save those details. Please try again.';
       },
     });
   }

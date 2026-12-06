@@ -23,6 +23,13 @@ export class AccountProfileComponent implements OnInit {
   loading = {page: false, delete: false};
   user: AccountUser = {};
 
+  // Edit-details form state (yourphr#1109): the person's own name and email.
+  editingDetails = false;
+  details = {full_name: '', email: ''};
+  detailsSaving = false;
+  detailsError = '';
+  detailsSaved = false;
+
   // Change-password form state.
   pw = {current: '', next: '', confirm: ''};
   pwError = '';
@@ -92,6 +99,46 @@ export class AccountProfileComponent implements OnInit {
     this.loadLegalConsent();
     this.loadAccessLog();
     this.loadSessions();
+  }
+
+  startEditDetails(): void {
+    this.details = {full_name: this.user.full_name || '', email: this.user.email || ''};
+    this.detailsError = '';
+    this.detailsSaved = false;
+    this.editingDetails = true;
+  }
+
+  cancelEditDetails(): void {
+    this.editingDetails = false;
+    this.detailsError = '';
+  }
+
+  // Saves only what changed, so an untouched field is never rewritten. The server has the last word
+  // on the email (format, and that no other account already uses it); its message is shown as given.
+  saveDetails(): void {
+    const patch: {full_name?: string; email?: string} = {};
+    const name = this.details.full_name.trim();
+    const email = this.details.email.trim();
+    if (name !== (this.user.full_name || '')) { patch.full_name = name; }
+    if (email !== (this.user.email || '')) { patch.email = email; }
+    if (Object.keys(patch).length === 0) {
+      this.editingDetails = false;
+      return;
+    }
+    this.detailsSaving = true;
+    this.detailsError = '';
+    this.fastenApi.updateAccountProfile(patch).subscribe({
+      next: (saved) => {
+        this.user = {...this.user, full_name: saved.full_name, email: saved.email};
+        this.detailsSaving = false;
+        this.editingDetails = false;
+        this.detailsSaved = true;
+      },
+      error: (err) => {
+        this.detailsSaving = false;
+        this.detailsError = err?.error?.error || 'Could not save your details. Please try again.';
+      },
+    });
   }
 
   loadSessions(): void {

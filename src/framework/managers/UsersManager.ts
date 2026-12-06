@@ -13,7 +13,8 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { BaseManager, type BackupData } from '../BaseManager.js';
 import type { Engine } from '../Engine.js';
-import { ApiError, type ApiContext } from '../ApiContext.js';
+import { ApiContext, ApiError } from '../ApiContext.js';
+import { ACCOUNT_EVENT_CATEGORIES } from '../../account/index.js';
 import { isEmailAddress } from '../email-address.js';
 import { type BaseUsersProvider, normaliseRole, type Role, type UserRecord } from '../providers/BaseUsersProvider.js';
 import type { BaseAuthProvider } from '../providers/BaseAuthProvider.js';
@@ -44,6 +45,21 @@ export const ADMIN_ROLE = 'admin';
  * Stored as chosen; '' means never chosen, which the app shows as ISO yyyy-MM-dd — FHIR's own form.
  */
 export const DATE_FORMATS = ['auto', 'MM/dd/yyyy', 'dd/MM/yyyy', 'dd.MM.yyyy', 'yyyy/MM/dd', 'yyyy-MM-dd', 'yyyy-MM-dd HH:mm'] as const;
+
+/** The longest display name kept (yourphr#1109). */
+export const MAX_FULL_NAME_LENGTH = 100;
+
+/** The details of an account the person (or an admin) may edit: a display name and an email address. */
+export interface AccountDetails {
+  full_name: string;
+  email: string;
+}
+
+/** A partial change to AccountDetails: an absent field is left alone, '' clears it. */
+export interface AccountDetailsPatch {
+  fullName?: string;
+  email?: string;
+}
 
 export interface LegacyUser {
   username: string;
@@ -154,13 +170,17 @@ export class UsersManager extends BaseManager {
   // --- accounts ---
 
   /** An admin (or a system principal: bootstrap, tests) creates an account. */
-  async createUser(ctx: ApiContext, username: string, password: string, role: Role = 'user', options: { isTest?: boolean } = {}): Promise<void> {
+  async createUser(ctx: ApiContext, username: string, password: string, role: Role = 'user', options: { isTest?: boolean; fullName?: string; email?: string } = {}): Promise<void> {
     if (ctx.system === '') ctx.require('user-create');
     this.checkUsername(username);
     this.checkPolicy(password);
     if (await this.provider.get(username)) throw new ApiError(400, 'User already exists');
     const isTest = options.isTest === true;
-    await this.provider.create({ username, passwordHash: this.passwords.hash(password), tokenGeneration: 0, role: this.checkRole(role), isTest });
+    // The name and address the creator typed (yourphr#1109), checked as an edit would be — before
+    // anything is stored, so a bad address does not leave half an account behind.
+    const fullName = options.fullName === undefined ? '' : this.checkFullName(options.fullName);
+    const email = options.email === undefined ? '' : await this.checkEmail(options.email, username);
+    await this.provider.create({ username, passwordHash: this.passwords.hash(password), tokenGeneration: 0, role: this.checkRole(role), isTest, fullName, email });
     if (isTest) this.log(`${ctx.actor} created ${username} as a test account`);
   }
 
@@ -190,9 +210,9 @@ export class UsersManager extends BaseManager {
    * account has an email address, not the address itself (yourphr#792): an admin needs to know an
    * alert can reach someone, not to read everyone's inbox name.
    */
-  async listUsers(ctx: ApiContext): Promise<{ username: string; role: Role; created_at: string; has_email: boolean; is_test: boolean }[]> {
+  async listUsers(ctx: ApiContext): Promise<{ username: string; full_name: string; role: Role; created_at: string; has_email: boolean; is_test: boolean }[]> {
     ctx.require('user-read');
-    return (await this.provider.list()).map((u) => ({ username: u.username, role: u.role, created_at: u.createdAt, has_email: u.email !== '', is_test: u.isTest }));
+    return (await this.provider.list()).map((u) => ({ username: u.username, full_name: u.fullName, role: u.role, created_at: u.createdAt, has_email: u.email !== '', is_test: u.isTest }));
   }
 
   /** The caller's own email address (yourphr#792), '' when they have not given one. */
@@ -206,10 +226,107 @@ export class UsersManager extends BaseManager {
    * used to reach this person through the mail manager — never exported, never shown to others.
    */
   async setEmail(ctx: ApiContext, email: string): Promise<string> {
+    return (await this.updateOwnDetails(ctx, { email })).email;
+  }
+
+  /** The caller's own display name (yourphr#1109), '' when they have not given one. */
+  async fullName(ctx: ApiContext): Promise<string> {
+    return (await this.provider.get(ctx.username))?.fullName ?? '';
+  }
+
+  /** A display name as stored: trimmed, single-spaced (line breaks become spaces), at most MAX_FULL_NAME_LENGTH, no control or bidi-override characters or angle brackets. '' clears it. */
+  private checkFullName(name: string): string {
+    const value = String(name ?? '').replace(/\s+/g, ' ').trim();
+    if ([...value].length > MAX_FULL_NAME_LENGTH) throw new ApiError(400, `name must be at most ${MAX_FULL_NAME_LENGTH} characters`);
+    // Control characters (a line break is already flattened to a space above) would let a name
+    // carry a header into a mail; bidi overrides would let it display as something it is not; angle
+    // brackets would let it pass for an address in "Name <address>". Other format characters stay:
+    // a zero-width non-joiner is part of ordinary names in Persian and others.
+    if (/[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069<>]/u.test(value)) throw new ApiError(400, 'name must not contain control characters or < >');
+    return value;
+  }
+
+  /**
+   * An email address as stored: trimmed, one plain address, or '' to clear. An address belongs to
+   * ONE account (yourphr#1109) — compared case-insensitively, since mail does not tell Jim@ from
+   * jim@ — so a notice meant for one person cannot reach another and "who has this address" stays
+   * a question with one answer. `owner` is the account being edited, which may keep its own address.
+   * Accounts that ALREADY share one (stored before this check) are not touched: only a change TO a
+   * taken address is refused.
+   */
+  private async checkEmail(email: string, owner: string): Promise<string> {
     const address = String(email ?? '').trim();
-    if (address !== '' && !isEmailAddress(address)) throw new ApiError(400, `'${address}' is not an email address`);
-    if (!(await this.provider.setEmail(ctx.username, address))) throw new ApiError(404, 'no such account');
+    if (address === '') return '';
+    if (!isEmailAddress(address)) throw new ApiError(400, `'${address}' is not an email address`);
+    const lower = address.toLowerCase();
+    for (const u of await this.provider.list()) {
+      if (u.username !== owner && u.email.toLowerCase() === lower) throw new ApiError(409, 'that email address is already used by another account');
+    }
     return address;
+  }
+
+  /**
+   * Apply a patch to one account's name and email, after validating the WHOLE patch (so a bad
+   * email does not leave a changed name behind). Returns the details as stored. Records ONE account
+   * event when something actually changed — under the owner's own log, with `actor` as who did it.
+   * Sign-in is untouched: the account is identified by its username, not by either field, so no
+   * session ends and no credential moves (see docs/admin/account-details.md).
+   */
+  private async applyDetails(actor: ApiContext, owner: string, patch: AccountDetailsPatch): Promise<AccountDetails> {
+    const stored = await this.provider.get(owner);
+    if (!stored) throw new ApiError(404, 'no such account');
+    const fullName = patch.fullName === undefined ? stored.fullName : this.checkFullName(patch.fullName);
+    const email = patch.email === undefined ? stored.email : await this.checkEmail(patch.email, owner);
+    const changed: string[] = [];
+    if (fullName !== stored.fullName) {
+      if (!(await this.provider.setFullName(owner, fullName))) throw new ApiError(404, 'no such account');
+      changed.push('name');
+    }
+    if (email !== stored.email) {
+      if (!(await this.provider.setEmail(owner, email))) throw new ApiError(404, 'no such account');
+      changed.push('email');
+    }
+    if (changed.length > 0) {
+      // Which fields, never their values: the log is read by the person and a name or address in
+      // the operator's log would be a copy of personal data nobody asked to keep there.
+      this.log(`${actor.actor} changed ${owner}: ${changed.join(' and ')}`);
+      await this.recordDetailsChanged(actor, owner);
+    }
+    return { full_name: fullName, email };
+  }
+
+  /** Best effort, like every account event: a change that cannot be logged still happens, and the operator is told. */
+  private async recordDetailsChanged(actor: ApiContext, owner: string): Promise<void> {
+    if (!this.engine.has('audit')) return;
+    try {
+      await this.engine.managers.audit.record(ApiContext.system(actor.actor, owner, this.engine), ACCOUNT_EVENT_CATEGORIES.detailsChanged);
+    } catch (err) {
+      this.log(`users: could not record "${ACCOUNT_EVENT_CATEGORIES.detailsChanged}" for an account: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * The caller edits their OWN name and/or email (yourphr#1109). Self only, by construction: the
+   * account is `ctx.username`, there is no way to name another. Never through an agent token.
+   */
+  async updateOwnDetails(ctx: ApiContext, patch: AccountDetailsPatch): Promise<AccountDetails> {
+    ctx.requireAuthenticated();
+    if (ctx.viaToken) throw new ApiError(403, 'only you can change your account details — sign in to do this');
+    return this.applyDetails(ctx, ctx.username, patch);
+  }
+
+  /** An admin reads one account's name and email, to edit them (yourphr#1109). The list shows only whether an address exists; this is the on-demand read. */
+  async adminDetails(ctx: ApiContext, username: string): Promise<AccountDetails> {
+    ctx.require('user-edit');
+    const stored = await this.provider.get(username);
+    if (!stored) throw new ApiError(404, 'no such user');
+    return { full_name: stored.fullName, email: stored.email };
+  }
+
+  /** An admin edits one account's name and/or email (yourphr#1109). Needs `user-edit`; the account's own entry in its access log names the admin as actor. */
+  async adminUpdateDetails(ctx: ApiContext, username: string, patch: AccountDetailsPatch): Promise<AccountDetails> {
+    ctx.require('user-edit');
+    return this.applyDetails(ctx, username, patch);
   }
 
   /** The caller's own display preferences. date_format '' = never chosen (the app shows ISO). */

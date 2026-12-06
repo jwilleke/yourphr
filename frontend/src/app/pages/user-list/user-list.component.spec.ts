@@ -22,9 +22,11 @@ describe('UserListComponent', () => {
   let modal: jasmine.SpyObj<NgbModal>;
 
   beforeEach(async () => {
-    api = jasmine.createSpyObj('FastenApiService', ['getAllUsers', 'adminResetUserPassword']);
-    api.getAllUsers.and.returnValue(of(USERS as any));
+    api = jasmine.createSpyObj('FastenApiService', ['getAllUsers', 'adminResetUserPassword', 'getUserDetails', 'updateUserDetails']);
+    // A copy per test: the edit tests change rows, and a shared object would carry that into the next test.
+    api.getAllUsers.and.returnValue(of(structuredClone(USERS) as any));
     api.adminResetUserPassword.and.returnValue(of({username: 'kid', password: 'a-generated-value'}));
+    api.getUserDetails.and.returnValue(of({full_name: 'A Child', email: 'kid@example.org'}));
     modal = jasmine.createSpyObj('NgbModal', ['open']);
     modal.open.and.returnValue({result: Promise.resolve()} as any);
 
@@ -161,5 +163,78 @@ describe('UserListComponent', () => {
     expect(component.errorMsg).toBe('Unauthorized');
     expect(component.resetResult).toBeNull();
     expect(modal.open).not.toHaveBeenCalled();
+  });
+
+  // yourphr#1109: an admin edits a person's name and email.
+  describe('editing a user', () => {
+    const kid = () => component.users.find(u => u.username === 'kid')!;
+    const dialog = () => jasmine.createSpyObj('NgbActiveModal', ['close', 'dismiss']);
+
+    it('opens a dialog and loads that one account\'s details (the list carries no address)', () => {
+      component.editUser(kid(), {} as any);
+      expect(modal.open).toHaveBeenCalled();
+      expect(api.getUserDetails).toHaveBeenCalledOnceWith('kid');
+      expect(component.editDraft).toEqual({full_name: 'A Child', email: 'kid@example.org'});
+      expect(component.editLoading).toBeFalse();
+    });
+
+    it('saves only what changed, updates the row and says so', () => {
+      api.updateUserDetails.and.returnValue(of({full_name: 'A Child', email: 'new@example.org'}));
+      component.editUser(kid(), {} as any);
+      component.editDraft.email = ' new@example.org ';
+      const m = dialog();
+      component.saveUserDetails(m);
+      expect(api.updateUserDetails).toHaveBeenCalledOnceWith('kid', {email: 'new@example.org'});
+      expect(kid().has_email).toBeTrue();
+      expect(component.notice).toBe('Details saved for kid.');
+      expect(m.close).toHaveBeenCalled();
+    });
+
+    it('shows the new name in the row and in the search', () => {
+      api.updateUserDetails.and.returnValue(of({full_name: 'Kiddo', email: 'kid@example.org'}));
+      component.editUser(kid(), {} as any);
+      component.editDraft.full_name = 'Kiddo';
+      component.saveUserDetails(dialog());
+      expect(kid().full_name).toBe('Kiddo');
+      component.search = 'kiddo';
+      component.applyFilters();
+      expect(component.filteredUsers.map(u => u.username)).toEqual(['kid']);
+    });
+
+    it('clears an address by sending an empty string, and the row says none is given', () => {
+      api.updateUserDetails.and.returnValue(of({full_name: 'A Child', email: ''}));
+      component.editUser(kid(), {} as any);
+      component.editDraft.email = '';
+      component.saveUserDetails(dialog());
+      expect(api.updateUserDetails).toHaveBeenCalledOnceWith('kid', {email: ''});
+      expect(kid().has_email).toBeFalse();
+    });
+
+    it('makes no request when nothing changed, and just closes', () => {
+      component.editUser(kid(), {} as any);
+      const m = dialog();
+      component.saveUserDetails(m);
+      expect(api.updateUserDetails).not.toHaveBeenCalled();
+      expect(m.close).toHaveBeenCalled();
+    });
+
+    it('keeps the dialog open and shows the server\'s reason when the save is refused', () => {
+      api.updateUserDetails.and.returnValue(throwError(() => ({error: {error: 'that email address is already used by another account'}})));
+      component.editUser(kid(), {} as any);
+      component.editDraft.email = 'jim@example.org';
+      const m = dialog();
+      component.saveUserDetails(m);
+      expect(component.editError).toBe('that email address is already used by another account');
+      expect(m.close).not.toHaveBeenCalled();
+      expect(kid().has_email).toBeUndefined(); // the row is as it was
+      expect(component.editSaving).toBeFalse();
+    });
+
+    it('says so when the account\'s details could not be loaded', () => {
+      api.getUserDetails.and.returnValue(throwError(() => ({error: {error: 'no such user'}})));
+      component.editUser(kid(), {} as any);
+      expect(component.editError).toBe('no such user');
+      expect(component.editLoading).toBeFalse();
+    });
   });
 });

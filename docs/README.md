@@ -27,6 +27,7 @@ Start with the section that fits what you're doing.
 |---|---|
 | [Deployment](./deployment/README.md) | Installing and configuring an instance; the [deployment contract](./deployment/deployment-contract.md); [upgrading from v2](./deployment/upgrading-v2-to-v3.md) |
 | [Email setup](./admin/email-setup.md) | Outbound mail for notifications |
+| [Account details](./admin/account-details.md) | Editing a name and email: who can, the rules, and why email is not a login key |
 | [Backup and recovery](./recovery/README.md) | The backup model and data recovery |
 
 ## How it works
