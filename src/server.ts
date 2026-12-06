@@ -1040,6 +1040,24 @@ export function createYourPhrServer(options: ServerOptions) {
           send(res, 200, {success: true, data: {email: await engine.managers.users.setEmail(ctx, body['email'] as string)}});
           return;
         }
+        // The person's own name and email together (yourphr#1109) — what /account-profile saves.
+        // Self only: the account is the session's, there is no username in the request to aim at
+        // anyone else. A field left out is left alone; '' clears it.
+        if (url.pathname === '/api/secure/account/profile' && req.method === 'PUT') {
+          if (engine.has('demo')) engine.managers.demo.refuseWrite(ctx, 'changing account details');
+          const body = await readJsonBody(req);
+          const fullName = body?.['full_name'];
+          const email = body?.['email'];
+          if (!body || (fullName === undefined && email === undefined) || (fullName !== undefined && typeof fullName !== 'string') || (email !== undefined && typeof email !== 'string')) {
+            send(res, 400, {success: false, error: 'full_name and/or email is required, as text (an empty string clears it)'});
+            return;
+          }
+          send(res, 200, {success: true, data: await engine.managers.users.updateOwnDetails(ctx, {
+            ...(fullName !== undefined ? {fullName: fullName as string} : {}),
+            ...(email !== undefined ? {email: email as string} : {}),
+          })});
+          return;
+        }
         if (url.pathname === '/api/secure/account/password' && req.method === 'POST') {
           // The shared demo account may not do this (yourphr#514): the configured password would
           // stop matching the stored hash, and demo sign-in — the only advertised way in — would
@@ -1107,7 +1125,7 @@ export function createYourPhrServer(options: ServerOptions) {
       // username because that is the spike's account identity.
       if (auth && url.pathname === '/api/secure/account/me' && req.method === 'GET') {
         send(res, 200, {success: true, data: {
-          id: sessionUser, username: sessionUser, full_name: '', email: await engine.managers.users.email(ctx), picture: '',
+          id: sessionUser, username: sessionUser, full_name: await engine.managers.users.fullName(ctx), email: await engine.managers.users.email(ctx), picture: '',
           role: ctx.role,
           // demo_account tells the UI to render the connect affordances as disabled rather than
           // offering an action the server will refuse (yourphr#496). Derived from demo mode plus
@@ -1225,7 +1243,7 @@ export function createYourPhrServer(options: ServerOptions) {
       }
 
       // --- the Users page (yourphr#604): the admin's list, create, and password reset ---
-      if (url.pathname === '/api/secure/users' || /^\/api\/secure\/users\/[^/]+\/(password|test)$/.test(url.pathname)) {
+      if (url.pathname === '/api/secure/users' || /^\/api\/secure\/users\/[^/]+\/(password|test|profile)$/.test(url.pathname)) {
         // Go answers a non-admin here with 401 "Unauthorized"; the page treats both as "not for you".
         // The permission is the one the Users manager requires behind this wall (yourphr#620), so
         // the outer gate and the real one cannot drift apart.
@@ -1234,7 +1252,7 @@ export function createYourPhrServer(options: ServerOptions) {
           return;
         }
         if (url.pathname === '/api/secure/users' && req.method === 'GET') {
-          send(res, 200, {success: true, data: (await engine.managers.users.listUsers(ctx)).map((u) => ({id: u.username, username: u.username, role: u.role, created_at: u.created_at, has_email: u.has_email, is_test: u.is_test, login_count: 0}))});
+          send(res, 200, {success: true, data: (await engine.managers.users.listUsers(ctx)).map((u) => ({id: u.username, username: u.username, full_name: u.full_name, role: u.role, created_at: u.created_at, has_email: u.has_email, is_test: u.is_test, login_count: 0}))});
           return;
         }
         if (url.pathname === '/api/secure/users' && req.method === 'POST') {
@@ -1250,16 +1268,46 @@ export function createYourPhrServer(options: ServerOptions) {
             return;
           }
           const isTest = body['is_test'] === true;
-          await engine.managers.users.createUser(ctx, username, password, role, {isTest}); // ApiError (400) -> the error boundary
-          // Go echoes the user it made. This stack stores no full_name or email — they are absent,
-          // not invented; id is the username, as /account/me already says.
-          send(res, 200, {success: true, data: {id: username, username, role, is_test: isTest}});
+          // The name and email the Create User page collects (yourphr#1109) — kept, where they were
+          // once dropped. Optional; each is checked as an edit would be.
+          const fullName = typeof body['full_name'] === 'string' ? (body['full_name'] as string) : undefined;
+          const email = typeof body['email'] === 'string' ? (body['email'] as string) : undefined;
+          await engine.managers.users.createUser(ctx, username, password, role, {isTest, fullName, email}); // ApiError (400) -> the error boundary
+          // Go echoes the user it made; id is the username, as /account/me already says. The email is
+          // not echoed: the admin typed it, and the list says only whether an address exists.
+          send(res, 200, {success: true, data: {id: username, username, full_name: (fullName ?? '').replace(/\s+/g, ' ').trim(), role, is_test: isTest}});
           return;
         }
         const resetMatch = url.pathname.match(/^\/api\/secure\/users\/([^/]+)\/password$/);
         if (resetMatch && req.method === 'POST') {
           const username = decodeURIComponent(resetMatch[1]!);
           send(res, 200, {success: true, data: {username, password: await engine.managers.users.adminResetPassword(ctx, username)}});
+          return;
+        }
+        // yourphr#1109: an admin reads, then edits, one account's name and email. The read is on
+        // demand and per account — the list above still says only whether an address exists.
+        const profileMatch = url.pathname.match(/^\/api\/secure\/users\/([^/]+)\/profile$/);
+        if (profileMatch && req.method === 'GET') {
+          send(res, 200, {success: true, data: await engine.managers.users.adminDetails(ctx, decodeURIComponent(profileMatch[1]!))});
+          return;
+        }
+        if (profileMatch && req.method === 'PUT') {
+          const body = await readJsonBody(req);
+          const fullName = body?.['full_name'];
+          const email = body?.['email'];
+          if (!body || (fullName === undefined && email === undefined) || (fullName !== undefined && typeof fullName !== 'string') || (email !== undefined && typeof email !== 'string')) {
+            send(res, 400, {success: false, error: 'full_name and/or email is required, as text (an empty string clears it)'});
+            return;
+          }
+          // The shared demo account keeps no personal details whoever asks (yourphr#514, #792).
+          if (engine.has('demo') && engine.managers.demo.isDemoAccount(decodeURIComponent(profileMatch[1]!))) {
+            send(res, 403, {success: false, error: 'the public demo account is shared, so it keeps no personal details'});
+            return;
+          }
+          send(res, 200, {success: true, data: await engine.managers.users.adminUpdateDetails(ctx, decodeURIComponent(profileMatch[1]!), {
+            ...(fullName !== undefined ? {fullName: fullName as string} : {}),
+            ...(email !== undefined ? {email: email as string} : {}),
+          })});
           return;
         }
         // yourphr#919: mark or unmark a test account.

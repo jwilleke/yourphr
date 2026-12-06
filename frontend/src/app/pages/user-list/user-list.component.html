@@ -100,6 +100,11 @@
                     and shown once; an admin choosing one picks something they use elsewhere, and
                     that value would now be attached to another person's health record. -->
                     <button type="button" class="btn btn-outline-secondary"
+                      [title]="'Edit the name and email for ' + user.username"
+                      (click)="editUser(user, editUserModal)">
+                      <i class="fas fa-pen mg-r-5"></i>Edit
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary"
                       [disabled]="resettingUserId === user.id"
                       [title]="'Reset the password for ' + user.username"
                       (click)="resetPassword(user, resetPasswordModal)">
@@ -164,4 +169,38 @@ copying it means resetting again. Said plainly rather than discovered. -->
   <div class="modal-footer">
     <button type="button" class="btn btn-az-primary" (click)="modal.close()">Done</button>
   </div>
+</ng-template>
+
+<!-- yourphr#1109: edit one account's display name and email. The username is the account's identity
+and sign-in name, so it is shown and not editable here. -->
+<ng-template #editUserModal let-modal>
+  <form (ngSubmit)="saveUserDetails(modal)" novalidate>
+    <div class="modal-header">
+      <h5 class="modal-title" id="edit-user-title">Edit {{ editingUser?.username }}</h5>
+      <button type="button" class="btn-close" aria-label="Close" (click)="modal.dismiss()"></button>
+    </div>
+    <div class="modal-body">
+      <div class="mg-b-10">
+        <label class="tx-medium tx-gray-500 mg-b-5" for="editFullName">Full name</label>
+        <input id="editFullName" name="full_name" type="text" class="form-control" maxlength="100"
+          [(ngModel)]="editDraft.full_name" [disabled]="editLoading || editSaving">
+      </div>
+      <div class="mg-b-10">
+        <label class="tx-medium tx-gray-500 mg-b-5" for="editEmail">Email</label>
+        <input id="editEmail" name="email" type="email" class="form-control" placeholder="name@example.org"
+          [(ngModel)]="editDraft.email" [disabled]="editLoading || editSaving">
+        <div class="tx-12 tx-gray-500 mg-t-5">
+          Empty removes it. Each address can belong to one account. Changing it does not change how
+          they sign in or sign them out — their username and password stay as they are.
+        </div>
+      </div>
+      @if (editError) {
+        <div class="alert alert-danger tx-13 mg-b-0" role="alert" data-testid="edit-user-error">{{ editError }}</div>
+      }
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline-secondary" (click)="modal.dismiss()" [disabled]="editSaving">Cancel</button>
+      <button type="submit" class="btn btn-az-primary" [disabled]="editLoading || editSaving">{{ editSaving ? 'Saving…' : 'Save' }}</button>
+    </div>
+  </form>
 </ng-template>

@@ -20,7 +20,7 @@ describe('AccountProfileComponent', () => {
     api = jasmine.createSpyObj('FastenApiService', [
       'getCurrentUser', 'deleteAccount', 'getSummary', 'getResources', 'changePassword',
       'getLegalConsent', 'grantLegalConsent', 'revokeLegalConsent', 'signOutEverywhere',
-      'getAccessLog', 'trimAccessLog', 'setDateFormatPreference', 'getSessions', 'endSession',
+      'getAccessLog', 'trimAccessLog', 'setDateFormatPreference', 'getSessions', 'endSession', 'updateAccountProfile',
     ]);
     api.signOutEverywhere.and.returnValue(of(true));
     api.getAccessLog.and.returnValue(of([]));
@@ -271,5 +271,66 @@ describe('AccountProfileComponent', () => {
     api.trimAccessLog.and.returnValue(of({removed: 0, before: '2026-07-03'}));
     component.trimAccessLog();
     expect(component.trimResult).toBe('Nothing older than 2026-07-03 to remove.');
+  });
+
+  // yourphr#1109: the person edits their own name and email here.
+  describe('editing your own details', () => {
+    it('opens the form with the current name and email, and Edit is offered', () => {
+      const root: HTMLElement = fixture.nativeElement;
+      expect(root.querySelector('[data-testid="account-details-edit"]')).toBeTruthy();
+      component.startEditDetails();
+      fixture.detectChanges();
+      expect(component.details).toEqual({full_name: 'Jim Willeke', email: 'jim@example.com'});
+      expect(root.querySelector('[data-testid="account-details-form"]')).toBeTruthy();
+      expect(root.querySelector('[data-testid="account-details-edit"]')).toBeNull();
+    });
+
+    it('sends only what changed, shows the stored result and closes the form', () => {
+      api.updateAccountProfile.and.returnValue(of({full_name: 'Jim W.', email: 'jim@example.com'}));
+      component.startEditDetails();
+      component.details.full_name = '  Jim W. ';
+      component.saveDetails();
+      expect(api.updateAccountProfile).toHaveBeenCalledOnceWith({full_name: 'Jim W.'});
+      expect(component.user.full_name).toBe('Jim W.');
+      expect(component.user.email).toBe('jim@example.com');
+      expect(component.editingDetails).toBeFalse();
+      expect(component.detailsSaved).toBeTrue();
+    });
+
+    it('can clear the email: an empty string is sent, not skipped', () => {
+      api.updateAccountProfile.and.returnValue(of({full_name: 'Jim Willeke', email: ''}));
+      component.startEditDetails();
+      component.details.email = '';
+      component.saveDetails();
+      expect(api.updateAccountProfile).toHaveBeenCalledOnceWith({email: ''});
+      expect(component.user.email).toBe('');
+    });
+
+    it('makes no request when nothing changed', () => {
+      component.startEditDetails();
+      component.saveDetails();
+      expect(api.updateAccountProfile).not.toHaveBeenCalled();
+      expect(component.editingDetails).toBeFalse();
+    });
+
+    it("shows the server's reason (a taken address) and keeps the form open with the draft", () => {
+      api.updateAccountProfile.and.returnValue(throwError(() => ({error: {error: 'that email address is already used by another account'}})));
+      component.startEditDetails();
+      component.details.email = 'taken@example.org';
+      component.saveDetails();
+      fixture.detectChanges();
+      expect(component.detailsError).toBe('that email address is already used by another account');
+      expect(component.editingDetails).toBeTrue();
+      expect(component.details.email).toBe('taken@example.org');
+      expect(component.user.email).toBe('jim@example.com'); // nothing shown as saved
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="account-details-error"]')?.textContent).toContain('already used');
+    });
+
+    it('offers no Edit on the shared public demo account', () => {
+      api.getCurrentUser.and.returnValue(of({username: 'demo', role: 'user', demo_account: true}));
+      component.ngOnInit();
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="account-details-edit"]')).toBeNull();
+    });
   });
 });

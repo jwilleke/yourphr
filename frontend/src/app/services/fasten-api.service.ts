@@ -13,6 +13,7 @@ import {ClassifiedAllergy} from '../models/fasten/classified-allergy';
 import {ClassifiedImmunization} from '../models/fasten/classified-immunization';
 import {DatabaseInfo, BackupResult, BackupSettings, DirListing, BackupDestinationTest, SearchIndexInfo} from '../models/fasten/database-info';
 import {AccountUser} from '../models/fasten/account-user';
+import {AccountDetails} from '../models/fasten/account-details';
 import {AccessEvent} from '../models/fasten/access-event';
 import {AccountSession} from '../models/fasten/account-session';
 import {ResourceListItem} from '../models/fasten/resource-list-item';
@@ -201,6 +202,31 @@ export class FastenApiService {
         map((response: ResponseWrapper) => {
           return (response.data || {}) as AccountUser
         })
+      );
+  }
+
+  // Change the signed-in user's own name and/or email (yourphr#1109). A field left out is left
+  // alone; '' clears it. Resolves to the details as stored. 409 = the address belongs to another account.
+  updateAccountProfile(details: Partial<AccountDetails>): Observable<AccountDetails> {
+    return this._httpClient.put<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/account/profile`, details)
+      .pipe(
+        map((response: ResponseWrapper) => response.data as AccountDetails)
+      );
+  }
+
+  // Admin only (yourphr#1109): read, then edit, one account's name and email. The Users list says
+  // only whether an address exists, so the edit dialog fetches it for the one account being edited.
+  getUserDetails(username: string): Observable<AccountDetails> {
+    return this._httpClient.get<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/users/${encodeURIComponent(username)}/profile`)
+      .pipe(
+        map((response: ResponseWrapper) => response.data as AccountDetails)
+      );
+  }
+
+  updateUserDetails(username: string, details: Partial<AccountDetails>): Observable<AccountDetails> {
+    return this._httpClient.put<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/users/${encodeURIComponent(username)}/profile`, details)
+      .pipe(
+        map((response: ResponseWrapper) => response.data as AccountDetails)
       );
   }
 

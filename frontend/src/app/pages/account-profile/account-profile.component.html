@@ -54,6 +54,35 @@
                       </tr>
                     </tbody>
                   </table>
+                  @if (editingDetails) {
+                    <form class="mg-t-15" (ngSubmit)="saveDetails()" data-testid="account-details-form" novalidate>
+                      <div class="mg-b-10">
+                        <label class="tx-medium tx-gray-500 mg-b-5" for="detailsFullName">Full name</label>
+                        <input id="detailsFullName" name="full_name" type="text" class="form-control" maxlength="100" autocomplete="name"
+                          [(ngModel)]="details.full_name" [disabled]="detailsSaving">
+                      </div>
+                      <div class="mg-b-10">
+                        <label class="tx-medium tx-gray-500 mg-b-5" for="detailsEmail">Email</label>
+                        <input id="detailsEmail" name="email" type="email" class="form-control" autocomplete="email" placeholder="you@example.org"
+                          [(ngModel)]="details.email" [disabled]="detailsSaving">
+                        <div class="tx-gray-500 tx-12 mg-t-5">Optional. Your username ({{ user.username }}) is how you sign in, and it does not change.</div>
+                      </div>
+                      @if (detailsError) {
+                        <div class="alert alert-danger tx-13" role="alert" data-testid="account-details-error">{{ detailsError }}</div>
+                      }
+                      <button type="submit" class="btn btn-az-primary btn-sm mg-r-5" [disabled]="detailsSaving">{{ detailsSaving ? 'Saving…' : 'Save' }}</button>
+                      <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cancelEditDetails()" [disabled]="detailsSaving">Cancel</button>
+                    </form>
+                  }
+                  @if (detailsSaved && !editingDetails) {
+                    <div class="text-success tx-13 mg-t-10" role="status" data-testid="account-details-saved">Your details were saved.</div>
+                  }
+                  <!-- The public demo account is shared by every visitor, so it keeps no personal details (#514, #792). -->
+                  @if (!user.demo_account && !editingDetails) {
+                    <button type="button" class="btn btn-outline-secondary btn-sm mg-t-10" (click)="startEditDetails()" data-testid="account-details-edit">
+                      <i class="fas fa-pen mg-r-5"></i>Edit name and email
+                    </button>
+                  }
                 </div>
               </div>
             </div>

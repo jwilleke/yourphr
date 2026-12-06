@@ -58,11 +58,16 @@ export interface UserRecord {
    * setting only; stored records are never rewritten by it.
    */
   dateFormat: string;
+  /**
+   * The person's display name (yourphr#1109), '' when none was given. A label only: the account is
+   * identified by `username`, and nothing signs in, authorises or looks anyone up by this.
+   */
+  fullName: string;
 }
 
 export abstract class BaseUsersProvider {
   abstract initialize(): Promise<void>;
-  abstract create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest' | 'dateFormat'> & { createdAt?: string; email?: string; isTest?: boolean; dateFormat?: string }): Promise<void>;
+  abstract create(record: Omit<UserRecord, 'createdAt' | 'email' | 'isTest' | 'dateFormat' | 'fullName'> & { createdAt?: string; email?: string; isTest?: boolean; dateFormat?: string; fullName?: string }): Promise<void>;
   abstract get(username: string): Promise<UserRecord | undefined>;
   abstract list(): Promise<UserRecord[]>;
   abstract count(): Promise<number>;
@@ -72,6 +77,8 @@ export abstract class BaseUsersProvider {
   abstract delete(username: string): Promise<boolean>;
   /** Set or clear ('') the account's email address (yourphr#792). False when there is no such account. */
   abstract setEmail(username: string, email: string): Promise<boolean>;
+  /** Set or clear ('') the account's display name (yourphr#1109). False when there is no such account. */
+  abstract setFullName(username: string, fullName: string): Promise<boolean>;
   /** Mark or unmark a test account (yourphr#919). False when there is no such account. */
   abstract setTest(username: string, isTest: boolean): Promise<boolean>;
   /** Set or clear ('') the account's Date Format preference. False when there is no such account. */

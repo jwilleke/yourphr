@@ -55,7 +55,7 @@ export class UserCreateComponent implements OnInit {
         },
         (error) => {
           this.loading = false;
-          this.errorMessage = 'Error creating user: ' + error.message;
+          this.errorMessage = 'Error creating user: ' + (error?.error?.error || error.message);
         }
       );
     }

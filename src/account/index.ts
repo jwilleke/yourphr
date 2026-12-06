@@ -82,6 +82,9 @@ export const ACCOUNT_EVENT_CATEGORIES = {
   passkeyAdded: 'Passkey added',
   passkeyRenamed: 'Passkey renamed',
   passkeyRemoved: 'Passkey removed',
+  // Account details (yourphr#1109): the person's name or email changed — by them, or by an admin,
+  // who is then the actor on the entry. The category only: never the old or the new value.
+  detailsChanged: 'Account details changed',
 } as const;
 
 /**
