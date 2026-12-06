@@ -192,10 +192,13 @@ export function backupFilesSync(sources: DatabaseFile[], options: BackupOptions)
   // A connection of the backup's own, opened the way SqliteFhirRepository opens the records file,
   // with every other source and the backup ATTACHed to it. ATTACH cannot bind the KEY clause, so
   // keys are escaped inline exactly as the repository escapes its own key pragma; filenames stay bound.
+  // Always select SQLCipher before any ATTACH … KEY — including when the source is plaintext.
+  // Otherwise SQLite3MC's default cipher (sqleet) encrypts the archive and restore (which opens as
+  // SQLCipher) fails with "file is not a database" despite the correct passphrase.
   const db = new Database(first.file);
   try {
+    db.pragma("cipher='sqlcipher'");
     if (first.key) {
-      db.pragma("cipher='sqlcipher'");
       db.pragma(`key=${quoteKey(first.key)}`);
     }
     const schemas = ['main'];
