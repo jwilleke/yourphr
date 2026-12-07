@@ -1,12 +1,14 @@
 # Changing the database key to the raw form
 
-This is the operator runbook for [yourphr#1040](https://github.com/jwilleke/yourphr/issues/1040). It turns an existing password-style database key into the library's ready-made raw form (`x'` then 64 hex characters then `'`). The databases stay encrypted. What changes is only how expensive each new connection is: a password-style key runs a slow stretching step of about 9–14 milliseconds on every open; a raw key skips that step.
+This is the operator runbook for [#1040](https://github.com/jwilleke/yourphr/issues/1040), shipped in [#1060](https://github.com/jwilleke/yourphr/issues/1060). It turns an existing password-style database key into the library's ready-made raw form (`x'` then 64 hex characters then `'`). The databases stay encrypted. What changes is only how expensive each new connection is: a password-style key runs a slow stretching step of about 9–14 milliseconds on every open; a raw key skips that step.
 
 This page does __not__ authorize a live change by itself. The family instance is not touched until all of these are true:
 
 1. A dry run on a __copy__ has succeeded.
-2. You are inside the Saturday maintenance window (Saturday 22:00 to Sunday 02:00 ET). The first planned window for this change is __Saturday, December 5, 2026, 10:00 PM ET through Sunday, December 6, 2026, 2:00 AM ET__.
+2. You are inside a Saturday maintenance window (Saturday 22:00 to Sunday 02:00 ET).
 3. Jim has given an explicit OK for that window.
+
+The first window planned for this change was Saturday, December 5, 2026, 10:00 PM ET through Sunday, December 6, 2026, 2:00 AM ET. The same conditions still apply before any later live change, and this runbook is also the rollback if a change has already been applied.
 
 ## What already works, and what this adds
 

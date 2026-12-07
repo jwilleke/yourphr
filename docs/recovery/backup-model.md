@@ -16,13 +16,16 @@ The exporter (`src/app/providers/sqlite-backup.ts`) opens the live databases and
 | Accounts, sources, provider tokens, the catalog, jobs, favorites, passkey rows, the access log, and the rest of the app database | `spike.db` | Everything in that file that is not a records table or a device-sample table |
 | Raw connected-device samples | `phd-samples.db` | Only when that file existed at backup time. Every table in it is named with the `phd_` prefix, so a restore can send them back to that file and nowhere else |
 | Settings overrides | the `backup_payloads` table | Today this is the configuration manager's payload: whatever the operator changed in `<data>/config/app-custom-config.json`. A restore replaces this instance's overrides with those from the backup, not a blend. Keys this version does not know are dropped |
+| Document metadata, and any document bytes that were actually stored | `records.db` | FHIR resources such as DocumentReference and Binary live in the records file, so they are in the backup only if they were already stored there. There is no separate uploads or documents directory on this stack ([#737](https://github.com/jwilleke/yourphr/issues/737) is not implemented here). A title imported by sync with no file body ([#776](https://github.com/jwilleke/yourphr/issues/776)) is all a backup can hold for that document. |
 
 The databases themselves are encrypted at rest with SQLite3 Multiple Ciphers (the SQLCipher compatible cipher) when `YOURPHR_DATABASE_ENCRYPTION_KEY` is set, and stored in the clear when that key is empty. The backup is encrypted either way. The backup key and the database key are separate secrets: the file that travels and the file that stays should not fall to the same compromise. They may be the same value if you choose; they are never assumed to be.
 
 ## What a backup does not contain
 
-- __`<data>/.env`.__ The database key, the backup key, `YOURPHR_SESSION_SECRET`, `YOURPHR_CREDENTIALS_KEY`, and any other secret kept only in the environment are never written into the backup and never restored. A restore into a new instance needs those values supplied again. Without the original credentials key, passkey rows from the backup will not verify; people can still sign in with their password.
+- __`<data>/.env`.__ The database key, the backup key, `YOURPHR_SESSION_SECRET`, `YOURPHR_CREDENTIALS_KEY`, and any other secret kept only in the environment are never written into the backup and never restored. A restore into a new instance needs those values supplied again. Without the original credentials key, passkey rows from the backup will not verify; people can still sign in with their password. See [Keys: kept vs lost](README.md#keys-kept-vs-lost).
+- __`<data>/.admin_bootstrap_password`.__ The first-run admin password file is not in the backup. After a restore, sign in with an account that came back in `spike.db`.
 - __The backup destination itself.__ Otherwise each backup would contain every previous backup. The default destination is `${YOURPHR_SLOW_STORAGE}/backups`. If you do not set the slow root, it is the data directory, which is convenient and also means a lost volume takes the backups with it.
+- __A separate uploads or documents folder.__ This version has none. Loose files under the data directory are not copied. Only what is in the databases (and the settings payload) travels.
 - __Notification files__, and any other file under the data directory that is not one of the databases or the configuration overrides — including a custom privacy policy or terms file you may have placed in `config/`.
 - __Last-run health__ (`<data>/.backup_health.json`). It is rewritten by the next backup outcome; it does not travel in the file.
 
@@ -58,4 +61,5 @@ Encrypting the backup, keeping the backup key off the data volume, and keeping a
 - [`README.md`](README.md) — how to actually run a backup or restore
 - [`data-recovery.md`](data-recovery.md) — the restore drill: test recovery, not backup
 - [`../guides/storage-developer-guide.md`](../guides/storage-developer-guide.md) — where each file lives, and how a staged restore is applied
+- [`raw-database-key.md`](raw-database-key.md) — changing the database key to the raw form ([#1060](https://github.com/jwilleke/yourphr/issues/1060))
 - [`../deployment/README.md`](../deployment/README.md) — the two encryption keys, and what the data volume holds

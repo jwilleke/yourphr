@@ -4,9 +4,10 @@ Three pages, and it matters which one you need:
 
 | Page | Answers |
 |---|---|
-| __This page__ | How do I run a backup or a restore? Buttons, endpoints, schedule, configuration. |
+| __This page__ | How do I run a backup or a restore? Buttons, endpoints, schedule, configuration, and what to do if a key is kept or lost. |
 | [`data-recovery.md`](data-recovery.md) | __Can my instance actually come back?__ The restore drill — start here before relying on any of the above. |
 | [`backup-model.md`](backup-model.md) | What is in a backup, what is deliberately not, and why. |
+| [`raw-database-key.md`](raw-database-key.md) | Changing an existing database key from a password-style value to the raw form. Not an ordinary restore. |
 
 > __A backup you have never restored is not a backup.__ It is a file you hope is a backup. This page covers the buttons; [`data-recovery.md`](data-recovery.md) covers proving they work on *your* instance.
 
@@ -68,13 +69,15 @@ They sort chronologically by name. The file is encrypted with the backup key (`Y
 
 ### Destination folder
 
-The destination is __any absolute server folder__ the app can write to. Set it in the card by typing a path or using __Browse__ (an admin-only server-folder navigator, `GET /api/secure/admin/database/browse?path=…`). It is stored until you change it, and is used by both the schedule and "Back up to server now". Blank falls back to `<data>/backups`.
+The destination is __any absolute server folder__ the app can write to. Set it in the card by typing a path or using __Browse__ (an admin-only server-folder navigator, `GET /api/secure/admin/database/browse?path=…`). It is stored until you change it, and is used by both the schedule and "Back up to server now".
 
 The shipped default is `${YOURPHR_SLOW_STORAGE}/backups`. `YOURPHR_SLOW_STORAGE` and `YOURPHR_FAST_STORAGE` are ordinary environment variables, not configuration keys. If you do not set the slow root, it defaults to the data directory. The published image sets both to `/opt/yourphr/data`, so backups land on the same volume as the databases unless you change the destination or set `YOURPHR_SLOW_STORAGE` to a path you have mounted off that volume.
 
+If you __save a blank destination__ on the card, that empty value is stored and the server falls back to `<data>/backups` — not to `${YOURPHR_SLOW_STORAGE}/backups`. Leave the shipped default in place, or type the slow path, if that is where you want the files.
+
 __Test path__ on the card (`POST /api/secure/admin/database/backup/test`) writes a small probe file into the folder and removes it. If the folder does not exist or is not writable, it reports the operating-system error. Saving the schedule does not run this check; press __Test path__ before you rely on a new destination. A "Backup now" will create a missing folder if it can; the test will not.
 
-> On Kubernetes the only persistent, writable path is usually the data volume. To back up __off__ that volume, mount external storage into the pod and point the destination there — see [Production](#production-kubernetes).
+> On Kubernetes the only persistent, writable path is usually the data volume. To back up __off__ that volume, mount external storage into the pod and point the destination there — see [Kubernetes](#kubernetes).
 
 ## Restore
 
@@ -92,7 +95,7 @@ In the UI: __Restore…__ on a backup row → type `restore` to confirm → "Sta
 
 __Restore onto a copy first__, not onto the instance that holds your only live records. Practise on a separate empty instance (see [`data-recovery.md`](data-recovery.md)). Even on the live instance, the automatic backup taken just before staging, and the `*.pre-restore` files after the restart, are your way back if the restored data is not what you expected.
 
-To change the __form__ of the database key on an existing instance (password-style to the raw `x'…'` form), do not use Admin → Restore: it keeps the current key. Use the procedure in [`raw-database-key.md`](raw-database-key.md) (yourphr#1040).
+To change the __form__ of the database key on an existing instance (password-style to the raw `x'…'` form), do not use Admin → Restore: it keeps the current key. Use the procedure in [`raw-database-key.md`](raw-database-key.md) ([#1040](https://github.com/jwilleke/yourphr/issues/1040), shipped in [#1060](https://github.com/jwilleke/yourphr/issues/1060)).
 
 A backup never includes `<data>/.env`. After a restore onto a new instance you must supply, at least:
 
@@ -139,7 +142,25 @@ There is no `backup.label` / `YOURPHR_BACKUP_LABEL`, and filenames are not stamp
 | `GET /api/secure/admin/database/browse?path=` | List a server folder's subdirs | admin |
 | `POST /api/secure/admin/database/restore` | Start staging a restore (`202`; applied on the next start) | admin |
 
-## Production (Kubernetes)
+## By deployment
+
+The backup buttons and the restore staging steps are the same on every install. What changes is where the data lives, where the backup file should go, and how you restart so a staged restore is applied. Only the server start applies staged files — `compact`, `reindex`, `migrate` and `reset-password` never do. See also [`docs/deployment/README.md`](../deployment/README.md).
+
+### Bare metal
+
+- __Data:__ the directory in `YOURPHR_FAST_STORAGE` (the shipped default is `./data` under the process working directory; [`.env.baremetal.example`](../../.env.baremetal.example) uses `/var/lib/yourphr`). That directory holds `records.db`, `spike.db`, `phd-samples.db` when present, `config/`, `.env`, and notifications.
+- __Off-disk backups:__ point __Admin → Database__ at a destination on another disk or a NAS mount, or set `YOURPHR_SLOW_STORAGE` to that path so the shipped default `${YOURPHR_SLOW_STORAGE}/backups` lands there. A backup that only exists under the data directory dies with it.
+- __Restart after a staged restore:__ stop the process (`SIGTERM` / Ctrl-C) and start it again (`npm start` from the checkout, or whatever command you use to run `node dist/server/main.js`). Do not use a CLI tool to "apply" the restore.
+
+### Docker
+
+- __Data:__ `/opt/yourphr/data` on the volume you mount there. The published image sets both `YOURPHR_FAST_STORAGE` and `YOURPHR_SLOW_STORAGE` to that path, so backups land on the same volume unless you change the destination or mount a second path.
+- __Off-volume backups:__ mount a second volume (or a host path) and point the card's destination at it, for example `-v /path/on/host/backups:/nas-backup` and destination `/nas-backup`.
+- __Restart after a staged restore:__ `docker restart <container>`, or the equivalent Compose restart. That is a start of the server, which applies the staged files.
+
+A throwaway drill instance is spelled out in [`data-recovery.md`](data-recovery.md).
+
+### Kubernetes
 
 The published image is `ghcr.io/jwilleke/yourphr`. Deploys on the maintainer's instance are __release-gated__ (see the deployment contract). The serving Deployment there is `yourphr-ts` in the `yourphr` namespace.
 
@@ -164,12 +185,30 @@ Only after that copy looks right should you stage the same backup on the live in
 
 ### Rebuild from total loss (volume or node gone)
 
-1. Stand up a fresh instance from the released image, with a new data volume and the same off-volume backup mount.
-2. Put the backup key (and, for passkeys, the original `YOURPHR_CREDENTIALS_KEY`) in the new volume's `.env` *before* the first start if you already have them, or supply them in the environment.
+1. Stand up a fresh instance from the released image, with a new data volume and the same off-volume backup mount. The same steps work on bare metal or Docker with a new data directory.
+2. Put the backup key (and, for passkeys, the original `YOURPHR_CREDENTIALS_KEY`) in the new volume's `.env` *before* the first start if you already have them, or supply them in the environment. You do not need the old database key: give this new instance its own, and the restore will write the files under it.
 3. Put the chosen backup in the destination folder (it should be on the NAS, off the lost volume — that is the point).
 4. Restore + restart as above, then re-add any `.env` secrets the backup never carried.
 
-This is why backups must live __off__ the data volume: a backup on the same `local-path` PVC dies with the databases.
+This is why backups must live __off__ the data volume: a backup on the same disk, Docker volume, or `local-path` PVC dies with the databases.
+
+## Keys: kept vs lost
+
+A restore opens the backup under the __backup__ key and writes new database files under __this instance's database key__. Those two secrets are independent. Record both off the instance. The table is the whole of what the product can do — there is no back door if the backup key is gone.
+
+| What you still have | What happens |
+|---|---|
+| The backup file and the backup key | You can restore onto a new instance. Give that instance a database key — the original one, or a new one. The staged files are encrypted under whatever database key the instance has at restore time. |
+| The backup file, but not the backup key | The file cannot be opened. The server refuses the restore. There is no recovery path in the product. |
+| The backup and backup key, but not the original database key | Still restorable, with a new database key, as in the row above. The old database key is not needed to read a backup. |
+| The databases, but not the backup key | The live files still open under the database key. New backups cannot be written until a backup key is set. Existing backup files stay unreadable. |
+| Everything except `YOURPHR_CREDENTIALS_KEY` | Password sign-in still works. Passkey rows from the backup will not verify until the original credentials key is supplied. People can register a new passkey after signing in with a password. |
+| Everything except `YOURPHR_SESSION_SECRET` | Everyone signs in again. Records are unaffected. |
+| Everything except some other `.env` secret (mail, relay, a SMART private key) | Re-add it by hand. The backup never carried those values. |
+
+To change only the __form__ of an existing database key (a password-style value to the raw `x'…'` form), Admin → Restore cannot help: it re-locks the files with the key the server is already using. Use [`raw-database-key.md`](raw-database-key.md).
+
+Prove whichever of these you rely on with the drill in [`data-recovery.md`](data-recovery.md), using the copy of the key you keep off the instance — not the copy in `<data>/.env`.
 
 ## Security & limitations
 
