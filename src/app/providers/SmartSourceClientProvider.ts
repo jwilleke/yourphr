@@ -1,13 +1,14 @@
 /** The SMART on FHIR source client (yourphr#612, #613) over src/smart (authorize, exchange, refresh) and src/sync (paging). */
 import { randomUUID } from 'node:crypto';
 import {
-  FhirHttpError, clientKeyFor, SmartClient, generateVerifier, plainSearch, readCapability, refusalReason, refusalWantsMoreParameters, searchesAfterRefusal, syncFrom, syncResource,
-  type ClientKey, type Endpoints, type SmartConfig, type SourceCapability,
+  FhirHttpError, clientKeyFor, SmartClient, generateVerifier, plainSearch, readCapability, refusalReason, refusalWantsMoreParameters, searchesAfterRefusal, syncFrom, syncResource, fetchAttachment,
+  type AttachmentRef, type ClientKey, type Endpoints, type SmartConfig, type SourceCapability,
 } from '../../sources/index.js';
 import { BaseSourceClientProvider, SourceClientError, type AuthorizationResult, type AuthorizationStart, type FetchReport, type RefreshedTokens, type SmartApp } from './BaseSourceClientProvider.js';
 import type { EgressPolicy, Transport } from '../../http/index.js';
 import type { ConnectedSource } from './BaseSourcesProvider.js';
 import type { RecordsWriter } from './BaseRecordsProvider.js';
+import type { Binary } from '@medplum/fhirtypes';
 
 export class SmartSourceClientProvider extends BaseSourceClientProvider {
   readonly name = 'smart';
@@ -152,5 +153,10 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
         + (refused.length ? `, refused ${refused.join(', ')}` : '');
       return total;
     }
+  }
+
+  /** A document's `Binary`, read as the provider's own FHIR server serves it, with the source's token (yourphr#776). */
+  async fetchDocument(_source: ConnectedSource, accessToken: string, ref: AttachmentRef, maxBytes: number): Promise<Binary> {
+    return fetchAttachment(ref, { accessToken, maxBytes, policy: this.options.policy, transport: this.options.transport });
   }
 }

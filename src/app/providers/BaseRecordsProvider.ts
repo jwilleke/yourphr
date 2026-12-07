@@ -33,6 +33,13 @@ export interface RecordsWriter {
    */
   upsert(resource: Resource): Promise<'created' | 'updated' | 'unchanged'>;
   exists(resourceType: string, id: string): Promise<boolean>;
+  /**
+   * Who holds a record, as this writer sees it (yourphr#776): `here` — under the source it is bound
+   * to — `elsewhere` — under another of the account's sources, which an upsert would refuse — or
+   * `no`. `exists` cannot tell the first two apart, and a sync deciding whether it has already
+   * fetched something must not take another provider's record of the same id for its own.
+   */
+  holds(resourceType: string, id: string): Promise<'here' | 'elsewhere' | 'no'>;
 }
 
 export abstract class BaseRecordsProvider {

@@ -43,6 +43,42 @@ export interface DynamicClient {
   registrationClientUri: string;
 }
 
+/**
+ * Where a document a source's records point at stands (yourphr#776). Bookkeeping about the FETCH,
+ * never the document: the bytes are a `Binary` in the records store, and a record held there is
+ * what "stored" means. This is what lets a sync leave a failed document alone until it is worth
+ * asking again, and say why.
+ *
+ *   - `stored`       the Binary is held.
+ *   - `retry`        the provider did not answer, or answered something a second try may change.
+ *   - `unavailable`  refused (403) or gone (404/410), or held by another connected source. Asked again
+ *                    rarely, and at once if the grant changes.
+ *   - `too-large`    bigger than this instance keeps; asked again only if the limit is raised.
+ *   - `invalid`      arrived empty or not matching the hash the DocumentReference states.
+ */
+export type DocumentState = 'stored' | 'retry' | 'unavailable' | 'too-large' | 'invalid';
+
+export interface DocumentStatus {
+  /** The `Binary` id the attachment names — with the source, what identifies one document. */
+  binaryId: string;
+  /** The record that points at it, as "Type/id" (the first one found, when several do). */
+  owner: string;
+  state: DocumentState;
+  /** Why, in the provider's or this client's words; '' when stored. Holds no record content. */
+  reason: string;
+  httpStatus: number;
+  attempts: number;
+  /** unix seconds. */
+  lastAttemptAt: number;
+  /** unix seconds; do not ask again before this. 0 = whenever the next sync comes. */
+  nextAttemptAt: number;
+  /** Bytes of content when known: stored, or the size that was too large. */
+  sizeBytes: number;
+  contentType: string;
+}
+
+export type DocumentCounts = Record<DocumentState, number>;
+
 export abstract class BaseSourcesProvider {
   abstract initialize(): Promise<void>;
   abstract add(source: NewSource): Promise<ConnectedSource>;
@@ -58,4 +94,14 @@ export abstract class BaseSourcesProvider {
   abstract remove(id: number): Promise<void>;
   abstract saveDynamicClient(sourceId: number, client: DynamicClient): Promise<void>;
   abstract dynamicClientFor(sourceId: number): Promise<DynamicClient | undefined>;
+
+  /** Every document status a source has, by Binary id. */
+  abstract documentStatuses(sourceId: number): Promise<Map<string, DocumentStatus>>;
+  abstract saveDocumentStatus(sourceId: number, status: DocumentStatus): Promise<void>;
+  abstract documentCounts(sourceId: number): Promise<DocumentCounts>;
+  /**
+   * Let the documents that were refused or failed be asked for at the next sync — what a changed
+   * grant calls for, since a refusal may have been the old grant's.
+   */
+  abstract resetDocumentRetries(sourceId: number): Promise<void>;
 }

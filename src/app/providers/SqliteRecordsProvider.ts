@@ -419,6 +419,10 @@ export class SqliteRecordsProvider extends BaseRecordsProvider {
         return !existed ? 'created' : changed ? 'updated' : 'unchanged';
       },
       exists: async (resourceType, id) => (await this.read(userId, resourceType, id)) !== undefined,
+      holds: async (resourceType, id) => {
+        const held = await this.read(userId, resourceType, id);
+        return !held ? 'no' : held.sourceId === sourceId ? 'here' : 'elsewhere';
+      },
     };
   }
 

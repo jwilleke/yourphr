@@ -151,7 +151,7 @@ async function getWithOneRetry(http: OutboundHttp, url: string, accessToken: str
 }
 
 /** A guard refusal is not transient and must never be retried; anything else thrown here is. */
-function isTransient(err: unknown): boolean {
+export function isTransient(err: unknown): boolean {
   const message = (err as Error)?.message ?? '';
   return !/refusing to connect|internal address|blocked/i.test(message);
 }

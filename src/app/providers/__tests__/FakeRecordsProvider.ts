@@ -121,6 +121,10 @@ export class FakeRecordsProvider extends BaseRecordsProvider {
         return existing ? 'updated' : 'created';
       },
       exists: async (resourceType, id) => this.rows.has(this.key(userId, resourceType, id)),
+      holds: async (resourceType, id) => {
+        const held = this.rows.get(this.key(userId, resourceType, id));
+        return !held ? 'no' : held.sourceId === sourceId ? 'here' : 'elsewhere';
+      },
     };
   }
   async compact(options: { dryRun?: boolean } = {}): Promise<CompactReport> {
