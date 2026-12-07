@@ -127,6 +127,11 @@ export interface CompactReport {
   historyBefore: number;
   /** History rows identical to the version before them — removed, or that would be on a dry run. */
   duplicates: number;
+  /**
+   * History rows of a stored document (Binary) that still held a full copy of its bytes, rewritten to
+   * the summary history keeps now (yourphr#776) — or that would be, on a dry run.
+   */
+  slimmedBinaries: number;
   historyAfter: number;
   /** Records whose current version was a duplicate, repointed to the first copy of that content. */
   repointed: number;

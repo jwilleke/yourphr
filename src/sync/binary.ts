@@ -43,3 +43,21 @@ export function normalizeContentType(value: string | undefined): string {
   if (!/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/.test(type)) return '';
   return [type.toLowerCase(), ...params].join('; ');
 }
+
+/**
+ * What `resource_history` keeps of a stored `Binary` (yourphr#776, decided by Jim 2026-12-07): a
+ * summary, never the bytes. The current copy in `resources` holds the document; a second, identical
+ * copy in history cost as much again on disk (2.67x the document's size measured, against 1.34x
+ * without it) and answers no question a patient asks — a document's content does not change under
+ * its id, and a provider that changes it sends a new one.
+ *
+ * What survives is what provenance and compaction read: the id, the version and when it was stored
+ * (`meta`), the source, the content type, the size and the SHA-1 of the bytes. This is NOT a FHIR
+ * resource and nothing serves it as one; `yourphrHistory.dataOmitted` says so for whoever reads the
+ * row. `resource_history` has no source column, so the source rides in the summary.
+ */
+export function binaryHistoryContent(binary: Binary, source: string): string {
+  const bytes = bytesOf(binary);
+  const { data: _data, ...rest } = binary;
+  return JSON.stringify({ ...rest, yourphrHistory: { dataOmitted: true, size: bytes.length, sha1: sha1Base64(bytes), source } });
+}

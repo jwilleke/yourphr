@@ -58,7 +58,7 @@ The stored shape is a FHIR `Binary` (`contentType` and base64 `data`) in `record
 - __Retries are paced.__ A transient failure is asked again after 15 minutes, doubling to a day. A refusal is asked again after a week, and at once when a token refresh restates the grant. A document over the size limit is asked again only when the limit is raised.
 - __Backlogs are paced.__ `yourphr.sync.max-documents-per-sync` documents and `yourphr.sync.max-document-seconds` seconds per sync; the rest wait for the next one. `0` turns document fetching off.
 - __The grant decides.__ With a stated grant that has no `Binary` read (`patient/Binary.read`, `.rs`, or a wildcard), the pass says so and asks for nothing. `Binary` is never searched by patient.
-- __Storage.__ The document is stored as base64 in `resources` and again in `resource_history`, which measures about 2.7 times its size on disk and in a backup.
+- __Storage.__ The document is stored as base64 in `resources` only, which measures about 1.34 times its size on disk and in a backup (20 files of 500 KB: 10.0 MB of content, 13.4 MB of database growth). `resource_history` keeps a summary row for it — id, version, when stored, source, content type, size and SHA-1 — and never the bytes (`binaryHistoryContent`); a first build of this feature copied them there and measured 2.67 times. `yourphr compact` rewrites any full copy an earlier build left behind. Provenance (first received, versions) reads those summary rows as it reads any other.
 
 ## How records are kept
 
