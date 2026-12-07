@@ -124,6 +124,8 @@ export class BinaryComponent implements OnInit, FhirCardComponentInterface {
       case 'application/json': return 'json'
       case 'image/jpeg': return 'jpg'
       case 'image/png': return 'png'
+      case 'image/gif': return 'gif'
+      case 'image/webp': return 'webp'
       case 'application/dicom': return 'dcm'
       default: return ''
     }

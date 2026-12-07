@@ -5,8 +5,11 @@ import { Engine } from '../../../framework/Engine.js';
 import { ApiContext } from '../../../framework/ApiContext.js';
 import { RecordsManager } from '../RecordsManager.js';
 import { JobsManager } from '../../../framework/managers/JobsManager.js';
-import { MANUAL_PLATFORM_TYPE, MANUAL_SOURCE_DISPLAY, SourcesManager, TEST_ACCOUNT_MISMATCH_NOTICE, cleanFilename, isDisconnected, sourceShape, type NewSource } from '../SourcesManager.js';
+import { MANUAL_PLATFORM_TYPE, MANUAL_SOURCE_DISPLAY, UPLOADED_DOCUMENTS_DISPLAY, uploadSummary, SourcesManager, TEST_ACCOUNT_MISMATCH_NOTICE, cleanFilename, isDisconnected, sourceShape, type NewSource } from '../SourcesManager.js';
 import { BaseDocumentConverterProvider, type ConverterStatus } from '../../providers/BaseDocumentConverterProvider.js';
+import { DocumentFileConverterProvider } from '../../providers/DocumentFileConverterProvider.js';
+import { syntheticDicom, syntheticPdf, syntheticPng } from '../../../upload/__tests__/document-fixtures.js';
+import { buildZip } from '../../../upload/__tests__/zip-fixture.js';
 import { ApiError } from '../../../framework/ApiContext.js';
 import { EventBus, type SourceEvent } from '../../../events/index.js';
 import { FakeRecordsProvider } from '../../providers/__tests__/FakeRecordsProvider.js';
@@ -137,7 +140,7 @@ beforeEach(async () => {
   records = new RecordsManager(engine, recordsProvider);
   jobs = new JobsManager(engine, jobsProvider);
   converter = new ScriptedConverter();
-  sources = new SourcesManager(engine, sourcesProvider, client, { maxPages: 5, events, log: (l) => lines.push(l), converters: [converter] });
+  sources = new SourcesManager(engine, sourcesProvider, client, { maxPages: 5, events, log: (l) => lines.push(l), converters: [converter, new DocumentFileConverterProvider(() => 1024 * 1024)] });
   engine.register('configuration', new ConfigurationManager(engine, new FakeConfigProvider(), { env: {} }))
     .register('policy', new PolicyManager(engine));
   engine.register('records', records).register('jobs', jobs).register('sources', sources);
@@ -717,7 +720,7 @@ describe('SourcesManager — upload (yourphr#736) and C-CDA (yourphr#735)', () =
   });
 
   it('a file that cannot be read is a 400 that leaves no source behind', async () => {
-    for (const bytes of [Buffer.from('%PDF-1.7'), Buffer.from('{"resourceType":"Bundle","entry":[]}')]) {
+    for (const bytes of [Buffer.from('just some text'), Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), Buffer.from('{"resourceType":"Bundle","entry":[]}')]) {
       const err = await sources.importUpload(alice, { filename: 'x', bytes }, NOW).catch((e: ApiError) => e);
       expect(err).toBeInstanceOf(ApiError);
       expect((err as ApiError).status).toBe(400);
@@ -753,6 +756,65 @@ describe('SourcesManager — upload (yourphr#736) and C-CDA (yourphr#735)', () =
     expect(await sources.manualSource(alice)).toEqual(own); // found, not re-created
     expect(await sources.isManual(alice, `source-${own.id}`)).toBe(true);
     expect(await sources.isManual(alice, 'source-999')).toBe(false);
+  });
+
+  // --- PDF, DICOM and images kept as documents (yourphr#737) ---
+
+  it('a PDF is kept as a document: a Binary and a DocumentReference about the account holder, in the one documents source', async () => {
+    const out = await sources.importUpload(alice, { filename: 'C:\\scans\\Letter.pdf', bytes: syntheticPdf() }, NOW);
+    expect(out.data).toEqual({ format: 'document', received: 2, created: 2, updated: 0, unchanged: 0, collisions: 0, skipped: 0 });
+    expect(out.source).toMatchObject({ platform_type: MANUAL_PLATFORM_TYPE, display: UPLOADED_DOCUMENTS_DISPLAY, patient: '' });
+    const id = String(out.source['id']);
+    const held = [...recordsProvider.rows.values()].filter((r) => r.sourceId === id);
+    expect(held.map((r) => r.resourceType).sort()).toEqual(['Binary', 'DocumentReference']);
+    const doc = held.find((r) => r.resourceType === 'DocumentReference')!.resource as { subject?: { reference: string }; content: { attachment: { title: string; url: string } }[] };
+    const self = await records.selfPatient(alice);
+    expect(doc.subject).toEqual({ reference: self.reference });
+    expect(doc.content[0]!.attachment.title).toBe('Letter.pdf'); // the base name only
+    // The viewer fetches the Binary by the id in the attachment url — and gets the Binary, not the DocumentReference.
+    const binaryId = doc.content[0]!.attachment.url.replace('Binary/', '');
+    expect(await records.detail(alice, binaryId)).toMatchObject({ source_resource_type: 'Binary' });
+  });
+
+  it('the same document again is "already there"; another lands in the same documents source', async () => {
+    const first = await sources.importUpload(alice, { filename: 'a.pdf', bytes: syntheticPdf() }, NOW);
+    const again = await sources.importUpload(alice, { filename: 'a.pdf', bytes: syntheticPdf() }, NOW + 60);
+    expect(again.source['id']).toBe(first.source['id']);
+    expect(again.data).toMatchObject({ created: 0, updated: 0, unchanged: 2, collisions: 0 });
+    expect(uploadSummary(again.data)).toBe('You already had this document; nothing changed.');
+    const dicom = await sources.importUpload(alice, { filename: 'IM0001', bytes: syntheticDicom() }, NOW + 120);
+    expect(dicom.source['id']).toBe(first.source['id']);
+    expect(dicom.data).toMatchObject({ format: 'document', created: 2 });
+    expect(uploadSummary(dicom.data)).toContain(UPLOADED_DOCUMENTS_DISPLAY);
+    expect((await sources.list(alice)).filter((s) => s.display === UPLOADED_DOCUMENTS_DISPLAY)).toHaveLength(1);
+  });
+
+  it('documents are per account: the same file for another member is theirs alone, and neither can read the other\'s', async () => {
+    const a = await sources.importUpload(alice, { filename: 'x.png', bytes: syntheticPng() }, NOW);
+    const b = await sources.importUpload(bob, { filename: 'x.png', bytes: syntheticPng() }, NOW);
+    expect(b.data).toMatchObject({ created: 2, collisions: 0 });
+    expect(b.source['id']).not.toBe(a.source['id']);
+    const binary = [...recordsProvider.rows.values()].find((r) => r.resourceType === 'Binary' && r.sourceId === a.source['id'])!;
+    expect(await sources.get(bob, String(a.source['id']))).toBeUndefined();
+    await expect(records.detail(ApiContext.from({ username: 'carol', role: 'user' }, engine), binary.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('a document over its cap is a 413 that leaves no source behind', async () => {
+    const big = Buffer.concat([syntheticPdf(), Buffer.alloc(1024 * 1024)]);
+    const err = await sources.importUpload(alice, { filename: 'big.pdf', bytes: big }, NOW).catch((e: ApiError) => e);
+    expect((err as ApiError).status).toBe(413);
+    expect(await sources.list(alice)).toEqual([]);
+  });
+
+  it('a PDF or image inside a portal zip is passed over, as before — only the records in it import', async () => {
+    const zip = buildZip([
+      { name: 'export/record.json', data: JSON.stringify({ resourceType: 'Bundle', entry: [{ resource: { resourceType: 'Patient', id: 'p-z' } }] }) },
+      { name: 'export/printable.pdf', data: syntheticPdf() },
+      { name: 'export/viewer/logo.png', data: syntheticPng() },
+    ]);
+    const out = await sources.importUpload(alice, { filename: 'export.zip', bytes: zip }, NOW);
+    expect(out.data).toMatchObject({ format: 'zip', created: 1 });
+    expect([...recordsProvider.rows.values()].some((r) => r.resourceType === 'Binary')).toBe(false);
   });
 
   it('cleans a filename down to something fit to name a source', () => {

@@ -705,6 +705,9 @@ export async function openStores(dataDir: string, env: Record<string, string | u
     url: config.getString(CDA_SETTING_KEYS.url),
     timeoutSeconds: config.getInt(CDA_SETTING_KEYS.timeoutSeconds),
   }));
+  // PDF, DICOM and images kept as documents (yourphr#737): no service needed, only a size cap.
+  const { DocumentFileConverterProvider, DOCUMENT_MAX_BYTES_KEY } = await import('./app/providers/DocumentFileConverterProvider.js');
+  const documentConverter = new DocumentFileConverterProvider(() => config.getInt(DOCUMENT_MAX_BYTES_KEY));
   engine.register('sources', new SourcesManager(engine, new SqliteSourcesProvider(db), sourceClient, {
     maxPages: config.getInt('yourphr.sync.max-pages'),
     maxPagesPerSync: config.getInt('yourphr.sync.max-pages-per-sync'),
@@ -713,7 +716,7 @@ export async function openStores(dataDir: string, env: Record<string, string | u
     maxDocumentSeconds: config.getInt('yourphr.sync.max-document-seconds'),
     events,
     log: (line) => appLog.info(line),
-    converters: [cdaConverter],
+    converters: [cdaConverter, documentConverter],
   }));
   // 8. Catalog (yourphr#613): what the instance can connect to; connects through Sources and the same client.
   // The SMART OAuth relay (yourphr#700): derives redirect_uri and polls the authorization code

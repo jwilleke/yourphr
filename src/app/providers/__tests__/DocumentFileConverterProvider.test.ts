@@ -1,0 +1,35 @@
+/** The document converter (yourphr#737): claims by content, caps by size, needs no service. */
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../../../framework/ApiContext.js';
+import { DEFAULT_DOCUMENT_MAX_BYTES, DOCUMENT_FORMAT_ID, DocumentFileConverterProvider } from '../DocumentFileConverterProvider.js';
+import { syntheticDicom, syntheticPdf } from '../../../upload/__tests__/document-fixtures.js';
+
+describe('DocumentFileConverterProvider', () => {
+  it('claims a PDF or DICOM file whatever it is called, and not a FHIR file called .pdf', () => {
+    const c = new DocumentFileConverterProvider();
+    expect(c.formatId).toBe(DOCUMENT_FORMAT_ID);
+    expect(c.canHandle(syntheticPdf())).toBe(true);
+    expect(c.canHandle(syntheticDicom())).toBe(true);
+    expect(c.canHandle(Buffer.from('{"resourceType":"Bundle"}'))).toBe(false);
+  });
+
+  it('is always ready — nothing runs elsewhere', () => {
+    expect(new DocumentFileConverterProvider().status()).toEqual({ enabled: true, ready: true, setup_hint: '' });
+  });
+
+  it('wraps the file in a Bundle, titled with the upload name', async () => {
+    const out = JSON.parse((await new DocumentFileConverterProvider().convert(syntheticPdf(), 'letter.pdf')).toString('utf8'));
+    expect(out.entry.map((e: { resource: { resourceType: string } }) => e.resource.resourceType)).toEqual(['Binary', 'DocumentReference']);
+    expect(out.entry[1].resource.content[0].attachment.title).toBe('letter.pdf');
+  });
+
+  it('refuses a document over its cap with a 413 that names the setting; an unset cap falls back to the default', async () => {
+    const small = new DocumentFileConverterProvider(() => 10);
+    const err = await small.convert(syntheticPdf(), 'big.pdf').catch((e: ApiError) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(413);
+    expect((err as ApiError).message).toContain('yourphr.sources.upload.document-max-bytes');
+    await expect(new DocumentFileConverterProvider(() => Number.NaN).convert(syntheticPdf())).resolves.toBeInstanceOf(Buffer);
+    expect(DEFAULT_DOCUMENT_MAX_BYTES).toBe(32 * 1024 * 1024);
+  });
+});

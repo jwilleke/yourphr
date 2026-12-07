@@ -7,6 +7,7 @@
  */
 import { startFakeProvider } from './lib/fake-provider.js';
 import { buildZip } from '../src/upload/__tests__/zip-fixture.js';
+import { syntheticDicom, syntheticPdf } from '../src/upload/__tests__/document-fixtures.js';
 import { reporter } from './lib/scrub.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -1135,12 +1136,45 @@ async function main(): Promise<void> {
     `${JSON.stringify(again)} notice ${JSON.stringify(secondNotice)} sources ${sourcesBefore} -> ${sourcesAfter}`);
 
   const notMultipart = await fetch(`${base}/api/secure/source/manual`, { method: 'POST', headers: { authorization: `Bearer ${upToken}`, 'content-type': 'application/json' }, body: upBundle });
-  const pdf = await upload(upToken, 'scan.pdf', '%PDF-1.7 not really', 'application/pdf');
+  // Named .pdf, typed application/pdf — and an SVG inside: the type is read from the content (yourphr#737).
+  const pdf = await upload(upToken, 'scan.pdf', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'application/pdf');
   const anonUpload = await fetch(`${base}/api/secure/source/manual`, { method: 'POST', body: new FormData() });
   const sourcesAfterRefusals = ((await (await fetch(`${base}/api/secure/source`, authed(upToken))).json()) as { data: unknown[] }).data.length;
-  check('refusals: not multipart 400, a PDF 400, no session 401 — and a refused file leaves no source behind',
+  check('refusals: not multipart 400, an SVG named .pdf 400, no session 401 — and a refused file leaves no source behind',
     notMultipart.status === 400 && pdf.status === 400 && anonUpload.status === 401 && sourcesAfterRefusals === sourcesAfter,
     `multipart ${notMultipart.status} pdf ${pdf.status} anon ${anonUpload.status} sources ${sourcesAfter} -> ${sourcesAfterRefusals}`);
+
+  // --- PDF, DICOM and images kept as documents (yourphr#737) ---
+  // Over HTTP and the real encrypted store: upload, find the DocumentReference, fetch the Binary the
+  // way the viewer does, and check nobody else can.
+  const docNotices = (file: string) => app.engine.managers.notifications.getUserNotifications('carol').filter((n) => n.title === `${file} imported`);
+  const docDone = async (file: string, count = 1) => { for (let i = 0; i < 200; i++) { const all = docNotices(file); if (all.length >= count) return all[all.length - 1]; await new Promise((r) => setTimeout(r, 20)); } return undefined; };
+  const pdfBytes = syntheticPdf();
+  const docRes = await upload(upToken, 'Synthetic letter.pdf', pdfBytes, 'application/octet-stream');
+  const docBody = (await docRes.json()) as { source?: { id?: string; display?: string } };
+  const docNotice = await docDone('Synthetic letter.pdf');
+  check('a PDF upload is kept as a document in the "Uploaded documents" source, and the notice says so',
+    docRes.status === 202 && docBody.source?.display === 'Uploaded documents' && docNotice?.message.startsWith('Kept as a document') === true,
+    `status ${docRes.status} ${JSON.stringify(docBody)} notice ${JSON.stringify(docNotice)}`);
+  const docRefs = (await (await fetch(`${base}/api/secure/resource/fhir?sourceResourceType=DocumentReference&sourceID=${encodeURIComponent(docBody.source?.id ?? '')}`, authed(upToken))).json()) as { data: { resource_raw?: { subject?: { reference?: string }; content?: { attachment?: { url?: string; title?: string; contentType?: string } }[] } }[] };
+  const attachment = docRefs.data[0]?.resource_raw?.content?.[0]?.attachment;
+  const binaryId = (attachment?.url ?? '').replace('Binary/', '');
+  const binaryRes = await fetch(`${base}/api/secure/resource/fhir/${encodeURIComponent(docBody.source?.id ?? '')}/${encodeURIComponent(binaryId)}`, authed(upToken));
+  const binary = (await binaryRes.json()) as { data?: { source_resource_type?: string; resource_raw?: { contentType?: string; data?: string } } };
+  check('the DocumentReference names the file and the account holder, and the viewer\'s fetch of its Binary returns the exact bytes',
+    attachment?.title === 'Synthetic letter.pdf' && attachment?.contentType === 'application/pdf' && String(docRefs.data[0]?.resource_raw?.subject?.reference).startsWith('Patient/')
+      && binaryRes.status === 200 && binary.data?.source_resource_type === 'Binary' && binary.data?.resource_raw?.contentType === 'application/pdf'
+      && Buffer.from(binary.data?.resource_raw?.data ?? '', 'base64').equals(pdfBytes),
+    `${JSON.stringify(attachment)} binary ${binaryRes.status} ${binary.data?.source_resource_type}`);
+  const foreign = await fetch(`${base}/api/secure/resource/fhir/${encodeURIComponent(docBody.source?.id ?? '')}/${encodeURIComponent(binaryId)}`, authed(adminToken));
+  check('another account, even the admin, cannot read the uploaded document', foreign.status === 404, `status ${foreign.status}`);
+  const dicomRes = await upload(upToken, 'IM0001', syntheticDicom(), '');
+  const dicomBody = (await dicomRes.json()) as { source?: { id?: string } };
+  await docDone('IM0001');
+  const sourcesAfterDocs = ((await (await fetch(`${base}/api/secure/source`, authed(upToken))).json()) as { data: unknown[] }).data.length;
+  check('a DICOM file with no extension lands in the same documents source',
+    dicomRes.status === 202 && dicomBody.source?.id === docBody.source?.id && sourcesAfterDocs === sourcesAfterRefusals + 1,
+    `status ${dicomRes.status} ${JSON.stringify(dicomBody)} sources ${sourcesAfterRefusals} -> ${sourcesAfterDocs}`);
 
   // --- "Add record": a vital the patient measured at home (yourphr#696) ---
   // The button is a primary call to action in three places and its form used to 404.

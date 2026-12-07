@@ -50,11 +50,11 @@
             (dragleave)="dragActive = false"
             (drop)="!isDemoAccount && onBundleDrop($event)">
             <input #bundleInput type="file" class="d-none"
-              accept=".zip,.json,.phr,.ndjson,.jsonl,.xml,.ccd,.ccda,.cda" multiple
+              accept=".zip,.json,.phr,.ndjson,.jsonl,.xml,.ccd,.ccda,.cda,.pdf,.dcm,.dicom,.png,.jpg,.jpeg,.gif,.webp" multiple
               (change)="onBundleInput(bundleInput)">
             @if (!uploadedFile.length) {
               <i class="fas fa-cloud-upload-alt"></i>
-              <span>Select or drop your downloaded records (a .zip, or .json / .xml files)</span>
+              <span>Select or drop your downloaded records (a .zip, or .json / .xml files), or documents to keep (PDF, DICOM, or a photo or scan)</span>
             } @else {
               @for (f of uploadedFile; track f) {
                 <span>{{ f.name }} ({{ f.type || 'unknown type' }})</span>

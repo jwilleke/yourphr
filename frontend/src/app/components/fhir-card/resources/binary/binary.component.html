@@ -34,7 +34,7 @@
   displayModel?.content_type == 'text/rtf' ? showRtf :
   (displayModel?.content_type == 'text/html' || displayModel?.content_type == 'application/html') ? showHtml :
   (displayModel?.content_type == 'application/xml' || displayModel?.content_type == 'application/json') ? showHighlight :
-  (displayModel?.content_type == 'image/jpeg' || displayModel?.content_type == 'image/png') ? showImg :
+  (displayModel?.content_type == 'image/jpeg' || displayModel?.content_type == 'image/png' || displayModel?.content_type == 'image/gif' || displayModel?.content_type == 'image/webp') ? showImg :
   showEmpty
 "></ng-container>
 }
