@@ -445,22 +445,28 @@ export function createYourPhrServer(options: ServerOptions) {
     let errorId: string | undefined;
     let requestLogLevel: LogLevel | 'off' = 'info';
     let slowRequestMs = 1000;
-    res.once('finish', () => {
+    const logRequest = (aborted: boolean): void => {
       endTracking();
+      const { path } = inFlight;
+      // An established event stream normally ends when the browser disconnects.
+      const eventStream = path === '/api/secure/events/stream' && res.headersSent && res.statusCode === 200;
+      if (aborted && eventStream) return;
       const elapsed = performance.now() - started;
       const duration = Math.round(elapsed);
-      const { path } = inFlight;
       const request = `${method} ${path}`;
       if (requestLogLevel !== 'off') {
-        appLog.log(requestLogLevel, `http: ${request} ${res.statusCode} ${duration}ms${errorId ? ` [${errorId}]` : ''}`);
+        const outcome = aborted ? 'aborted' : res.statusCode;
+        appLog.log(requestLogLevel, `http: ${request} ${outcome} ${duration}ms${errorId ? ` [${errorId}]` : ''}`);
       }
       // The lifetime of an open event stream measures the subscription, not request latency.
-      const eventStream = path === '/api/secure/events/stream' && res.statusCode === 200;
       if (elapsed >= slowRequestMs && !eventStream) {
-        appLog.warn(`http: ${request} took ${duration}ms`);
+        appLog.warn(`http: ${request} ${aborted ? 'aborted after' : 'took'} ${duration}ms`);
       }
+    };
+    res.once('finish', () => logRequest(false));
+    res.once('close', () => {
+      if (!res.writableFinished) logRequest(true);
     });
-    res.once('close', endTracking);
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
       inFlight.path = url.pathname;
