@@ -38,6 +38,8 @@ export default meta;
 type Story = StoryObj<ToastComponent>;
 
 // More on writing stories with args: https://storybook.js.org/docs/angular/writing-stories/args
+// The stories stub ToastService with only what the toast view reads (toasts, remove). ToastService
+// also has members the view never calls, including a private one, so each stub is cast to it.
 export const Success: Story = {
 
   args: {
@@ -53,7 +55,7 @@ export const Success: Story = {
       show: (toastNotification: ToastNotification) => {},
       remove: (toastNotification: ToastNotification) => {},
       clear: () => {}
-    }
+    } as ToastService
   }
 };
 
@@ -72,7 +74,7 @@ export const Error: Story = {
       show: (toastNotification: ToastNotification) => {},
       remove: (toastNotification: ToastNotification) => {},
       clear: () => {}
-    }
+    } as ToastService
   }
 };
 
@@ -95,6 +97,6 @@ export const Link: Story = {
       show: (toastNotification: ToastNotification) => {},
       remove: (toastNotification: ToastNotification) => {},
       clear: () => {}
-    }
+    } as ToastService
   }
 };
