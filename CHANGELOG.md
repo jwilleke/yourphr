@@ -1,16 +1,23 @@
 # Changelog
 
-## [3.27.1](https://github.com/jwilleke/yourphr/compare/v3.27.0...v3.27.1) (2026-12-09)
+## [3.28.0](https://github.com/jwilleke/yourphr/compare/v3.27.0...v3.28.0) (2026-12-09)
 
-__A request the browser gives up on is now logged, and the health-records add-on builds against the current ngdpbase types.__
+__A sync now fetches the documents its records point at, a request the client abandons is logged, and the health-records add-on builds against the current ngdpbase types.__
+
+### Features
+
+- __A sync fetches the documents behind its records__ ([#1125](https://github.com/jwilleke/yourphr/pull/1125), [#776](https://github.com/jwilleke/yourphr/issues/776)): a sync used to store the titles of documents and reports but not the documents, so you saw a title you could not open. After a source's records are stored, the sync now follows each attachment to the provider's own server with that source's token and keeps the document, so it opens. A source connected before this gets its documents on its next sync. One document that fails never fails the sync, and a provider that refuses outright ends the fetching for that sync. New settings, with defaults: `yourphr.sync.max-documents-per-sync` (1000, `0` turns fetching off), `yourphr.sync.max-document-bytes` (20 MiB) and `yourphr.sync.max-document-seconds` (600). Documents are kept inside the encrypted database, so budget about 1.4 times their size in disk and in backups.
+- __A stored document costs about half the disk it did__ ([#1125](https://github.com/jwilleke/yourphr/pull/1125)): record history now keeps a short summary row for a document instead of a second full copy, taking a stored file from 2.67 times its size to 1.34 times in the synthetic test. Copies an earlier build left behind are rewritten by `yourphr compact`.
 
 ### Bug Fixes
 
 - __A request that the client abandons is logged__ ([#1119](https://github.com/jwilleke/yourphr/pull/1119), [#909](https://github.com/jwilleke/yourphr/issues/909)): when a browser or app closes the connection before the server finishes responding, the server writes one request line marked `aborted` with the time elapsed, and a slow one also warns. Before, such a request left no line at all. Query strings, headers and bodies are still never logged, and closing an event-stream tab, which is a normal end, writes nothing.
+- __The Documents tile counts each document once__ ([#1125](https://github.com/jwilleke/yourphr/pull/1125)): the dashboard tile added document records, media and stored files together, so each stored file counted twice. It now counts document records and media.
 - __The health-records add-on builds against ngdpbase-types 5.52.0__ ([#1123](https://github.com/jwilleke/yourphr/pull/1123), [#1121](https://github.com/jwilleke/yourphr/issues/1121)): the add-on's two access refusals now carry an empty `policyIds` list, which 5.52.0 requires. Both still refuse exactly as before.
 
 ### Internal
 
+- A new `document_fetches` table in the app database records, per source and document, what the last fetch did and when to ask again.
 - A backup check keeps persistent logs out of instance backups ([#1118](https://github.com/jwilleke/yourphr/pull/1118), [#893](https://github.com/jwilleke/yourphr/issues/893)): the app test harness now confirms an instance backup holds the configuration but not the on-disk log.
 
 ## [3.27.0](https://github.com/jwilleke/yourphr/compare/v3.26.0...v3.27.0) (2026-12-08)
