@@ -45,12 +45,16 @@ function environmentOf(ctx: ApiContext): 'sandbox' | 'production' {
 }
 /** The display of the ONE source holding what the patient wrote themselves (yourphr#683). */
 export const MANUAL_SOURCE_DISPLAY = 'Added by you';
+/** What one document may weigh when nothing is configured (yourphr#776): 20 MiB of content. */
+const DEFAULT_MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 import type { BaseSourceClientProvider } from '../providers/BaseSourceClientProvider.js';
+import type { RecordsWriter } from '../providers/BaseRecordsProvider.js';
 import type { BaseDocumentConverterProvider, ConverterStatus } from '../providers/BaseDocumentConverterProvider.js';
 import type { EventBus } from '../../events/index.js';
 import { providerRequiresLegalConsent } from '../../account/index.js';
 import { emptySyncReport, storeEntries } from '../../sync/index.js';
-import { FhirHttpError, decodeCapability, encodeCapability, narrowTypes } from '../../sources/index.js';
+import { documentSummary, fetchDocuments, type DocumentPassReport } from '../../sync/documents.js';
+import { ATTACHMENT_OWNER_TYPES, FhirHttpError, attachmentRefs, decodeCapability, encodeCapability, narrowTypes, type AttachmentRef } from '../../sources/index.js';
 import { resourceTypesFromScopes } from '../../migrate/index.js';
 import { UploadFormatError, isCdaDocument, parseFhirUpload, patientOf, type ParsedUpload } from '../../upload/index.js';
 import { isZip, readZip } from '../../upload/zip.js';
@@ -98,6 +102,18 @@ export interface SourcesOptions {
    * per-category fan-out multiplies the searches a single type makes.
    */
   maxPagesPerSync?: number;
+  /**
+   * Documents one source's sync may fetch (yourphr#776): the Binaries its DocumentReferences and
+   * DiagnosticReports point at. A provider with thousands is worked through over several syncs, this
+   * many at a time. 0 or absent: documents are not fetched — the records keep their metadata only.
+   */
+  maxDocumentsPerSync?: number;
+  /** The largest document, in bytes of content, this instance keeps (yourphr#776). */
+  maxDocumentBytes?: number;
+  /** Seconds one sync may spend fetching documents before it leaves the rest for the next one (yourphr#776). */
+  maxDocumentSeconds?: number;
+  /** Documents requested at once (yourphr#776). */
+  documentConcurrency?: number;
   log?: (line: string) => void;
   events?: EventBus;
   /**
@@ -184,6 +200,17 @@ export function cleanFilename(name: string): string {
 /** No access token and no refresh token: the source was disconnected, not merely expired. */
 export function isDisconnected(source: ConnectedSource): boolean {
   return source.accessToken === '' && source.refreshToken === '';
+}
+
+/**
+ * Whether a grant lets the app read a Binary (yourphr#776). The record screens ask for types by
+ * `patient/<Type>.read`, and a wildcard covers Binary as it covers every other type; SMART v2 writes
+ * the same thing as `.rs` or `.cruds`. '' — a server that never stated its grant — is not a no: the
+ * catalog entry's request stands and a refusal will say so.
+ */
+export function grantsBinaryRead(grantedScopes: string): boolean {
+  if (grantedScopes.trim() === '') return true;
+  return grantedScopes.split(/\s+/).some((scope) => /^(patient|user|system)\/(Binary|\*)\.(read|\*|[cruds]*r[cruds]*)$/.test(scope));
 }
 
 export class SourcesManager extends BaseManager {
@@ -829,10 +856,62 @@ export class SourcesManager extends BaseManager {
         }
       }
     }
-    if (!capability) return wanted;
-    const { keep, dropped } = narrowTypes(capability, wanted);
+    // Binary is read by id from an attachment's URL, never searched for (yourphr#776): asking for
+    // `Binary?patient=` would be refused, and its scope is what lets the document pass run.
+    const searchable = wanted.filter((t) => t !== 'Binary');
+    if (!capability) return searchable;
+    const { keep, dropped } = narrowTypes(capability, searchable);
     if (dropped.length) notes.push(`not asking for ${dropped.map((d) => `${d.type} (${d.reason})`).join(', ')}`);
     return keep;
+  }
+
+  /**
+   * The documents the source's records point at (yourphr#776): follow each attachment to its Binary,
+   * store it, and say what happened. Runs after the records are in, from what is STORED — so a
+   * source connected before this existed gets its documents on its next sync, with no re-import.
+   *
+   * It can never fail a sync. A document the provider refuses is recorded and left; a whole pass
+   * that cannot run (no grant, a store error) is a note on the job, because the records the sync
+   * brought in are real whatever happens to the documents behind them.
+   */
+  private async documentPass(ctx: ApiContext, source: ConnectedSource, accessToken: string, writer: RecordsWriter, now: number): Promise<string> {
+    const budget = this.options.maxDocumentsPerSync ?? 0;
+    if (budget <= 0 || source.platformType === MANUAL_PLATFORM_TYPE || source.platformType === DEVICE_PLATFORM_TYPE) return '';
+    if (!grantsBinaryRead(source.grantedScopes)) {
+      return 'documents not fetched: the grant does not include Binary read (patient/Binary.read) — reconnect once the catalog entry asks for it';
+    }
+    try {
+      const publicId = `source-${source.id}`;
+      const records = this.engine.managers.records;
+      const refs = new Map<string, AttachmentRef>();
+      const cannot = new Map<string, number>();
+      for (const type of ATTACHMENT_OWNER_TYPES) {
+        for (const resource of await records.heldBySource(ctx, publicId, type)) {
+          const found = attachmentRefs(resource, source.fhirBaseUrl);
+          for (const ref of found.refs) if (!refs.has(ref.binaryId)) refs.set(ref.binaryId, ref);
+          for (const skip of found.skipped) cannot.set(skip.reason, (cannot.get(skip.reason) ?? 0) + 1);
+        }
+      }
+      const maxBytes = this.options.maxDocumentBytes ?? DEFAULT_MAX_DOCUMENT_BYTES;
+      const report: DocumentPassReport = await fetchDocuments({
+        refs: [...refs.values()], writer, now, maxBytes,
+        statuses: await this.provider.documentStatuses(source.id),
+        saveStatus: (status) => this.provider.saveDocumentStatus(source.id, status),
+        fetchOne: (ref) => this.client.fetchDocument(source, accessToken, ref, maxBytes),
+        maxDocuments: budget, concurrency: this.options.documentConcurrency, maxSeconds: this.options.maxDocumentSeconds,
+      });
+      const left = [...cannot.entries()].map(([reason, n]) => `${n} not followed (${reason})`);
+      return [documentSummary(report), ...left].filter(Boolean).join('; ');
+    } catch (err) {
+      this.log(`sync: source ${source.id} (${source.display}): documents: ${(err as Error).message}`);
+      return `documents: the pass stopped (${(err as Error).message.slice(0, 120)}); what was fetched is kept`;
+    }
+  }
+
+  /** Where a source's documents stand (yourphr#776) — counts by state, for the source page. */
+  async documentCounts(ctx: ApiContext, publicId: string): Promise<Record<string, number> | undefined> {
+    const s = await this.get(ctx, publicId);
+    return s ? { ...(await this.provider.documentCounts(s.id)) } : undefined;
   }
 
   /** Records what a sync did, marks the source synced when it worked, and says it once in the log. */
@@ -882,6 +961,7 @@ export class SourcesManager extends BaseManager {
             // A re-consent can widen or narrow the grant, and the refresh restates it (yourphr#757).
             if (fresh.scope !== '' && fresh.scope !== source.grantedScopes) {
               await this.provider.updateGrantedScopes(source.id, fresh.scope);
+              await this.provider.resetDocumentRetries(source.id); // a refusal may have been the old grant's (yourphr#776)
               this.log(`grant: source ${source.id} (${source.display}): the provider restated it as ${fresh.scope}`);
               source = { ...source, grantedScopes: fresh.scope };
             }
@@ -928,9 +1008,10 @@ export class SourcesManager extends BaseManager {
       if (!fatal && types.length > 0 && decodeCapability(source.capability)?.everything) {
         try {
           const all = await this.client.fetchEverything(source, accessToken, writer, Math.min(this.options.maxPages, pagesLeft));
+          const documents = await this.documentPass(ctx, source, accessToken, writer, now);
           const job = await this.recordJob(ctx, source, now, {
             received: all.received, created: all.created, updated: all.updated, unchanged: all.unchanged,
-            detail: `fetched through Patient/$everything${all.truncated ? ' — stopped at the page cap, this provider has more than the budget allows' : ''}`,
+            detail: [`fetched through Patient/$everything${all.truncated ? ' — stopped at the page cap, this provider has more than the budget allows' : ''}`, documents].filter(Boolean).join('; '),
           });
           return job;
         } catch (err) {
@@ -967,6 +1048,12 @@ export class SourcesManager extends BaseManager {
       }
       if (notFetched.length) notes.push(`the page budget ran out: ${notFetched.join(', ')} not fetched this cycle`);
       const ok = !fatal && (succeeded > 0 || types.length === 0);
+      // The documents behind the records just stored (yourphr#776). Skipped when the token was
+      // refused — every request would be — and never part of whether the sync succeeded.
+      if (!fatal) {
+        const documents = await this.documentPass(ctx, source, accessToken, writer, now);
+        if (documents) notes.push(documents);
+      }
       const detail = [fatal, ...(skipped.length ? [`skipped ${skipped.length} of ${types.length} types: ${skipped.join('; ')}`] : []), ...notes].filter(Boolean).join('; ');
       // One line per sync, success or not: the job row alone was the only trace, and the container
       // log said nothing when an import came back empty.

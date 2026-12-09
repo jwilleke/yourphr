@@ -1,3 +1,4 @@
+import type { Binary } from '@medplum/fhirtypes';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SourceCapability } from '../../../sources/capability.js';
 import { Engine } from '../../../framework/Engine.js';
@@ -62,6 +63,7 @@ class ScriptedClient extends BaseSourceClientProvider {
   grantedScope = '';
   async readCapability(): Promise<{ capability?: SourceCapability; reason: string }> { return this.capability ? { capability: this.capability, reason: '' } : { reason: 'no statement in this spec' }; }
   async fetchEverything(): Promise<FetchReport> { return { received: 0, created: 0, updated: 0 }; }
+  async fetchDocument(): Promise<Binary> { throw new Error('not in this spec'); }
   async fetchPages(): Promise<FetchReport> { return { received: 0, created: 0, updated: 0 }; }
 }
 

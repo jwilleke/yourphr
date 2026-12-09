@@ -161,4 +161,21 @@ describe('DashboardComponent', () => {
     const tile = component.tiles.find((t) => t.id === 'care-team');
     expect(tile.count).toEqual(2);
   });
+
+  // The sync stores each fetched document's file as a Binary next to its DocumentReference (#776).
+  // The tile counts documents; counting the file bodies too showed 20 documents as 40.
+  it('should count a document once, not again for the stored file behind it', () => {
+    component['populateTileCounts']({
+      resource_type_counts: [
+        {resource_type: 'DocumentReference', count: 20},
+        {resource_type: 'Binary', count: 20},
+        {resource_type: 'Media', count: 3},
+      ],
+    } as any);
+
+    const tile = component.tiles.find((t) => t.id === 'documents');
+    expect(tile.resourceTypes).not.toContain('Binary');
+    expect(tile.count).toEqual(23);
+    for (const t of DEFAULT_TILES) expect(t.resourceTypes).not.toContain('Binary');
+  });
 });

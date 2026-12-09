@@ -1,3 +1,4 @@
+import type { Binary } from '@medplum/fhirtypes';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Resource } from '@medplum/fhirtypes';
 import { Engine } from '../../../framework/Engine.js';
@@ -69,6 +70,7 @@ class ScriptedClient extends BaseSourceClientProvider {
     return { received: 3, created, updated: 3 - created, pages: 1 };
   }
 
+  async fetchDocument(): Promise<Binary> { throw new Error('not in this spec'); }
   async fetchPages(source: ConnectedSource, resourceType: string, accessToken: string, writer: RecordsWriter, maxPages: number): Promise<FetchReport> {
     this.fetches.push(`${source.id}:${resourceType}:${accessToken}`);
     this.budgets.push(maxPages);

@@ -53,3 +53,48 @@ describe('SqliteSourcesProvider — the connected_sources and dynamic_clients ta
     expect(await provider.dynamicClientFor(1)).toBeUndefined();
   });
 });
+
+describe('SqliteSourcesProvider — document_fetches (yourphr#776)', () => {
+  const status = (binaryId: string, over: Record<string, unknown> = {}) => ({
+    binaryId, owner: `DocumentReference/dr-${binaryId}`, state: 'stored' as const, reason: '', httpStatus: 200, attempts: 1,
+    lastAttemptAt: 100, nextAttemptAt: 0, sizeBytes: 10, contentType: 'application/pdf', ...over,
+  });
+
+  it('keeps one row per source and document, updated in place', async () => {
+    await provider.saveDocumentStatus(1, status('a', { state: 'retry', reason: 'HTTP 503', httpStatus: 503, nextAttemptAt: 900 }));
+    await provider.saveDocumentStatus(1, status('a', { attempts: 2 }));
+    await provider.saveDocumentStatus(2, status('a'));
+    expect((await provider.documentStatuses(1)).get('a')).toMatchObject({ state: 'stored', attempts: 2, reason: '', nextAttemptAt: 0 });
+    expect((await provider.documentStatuses(1)).size).toBe(1);
+    expect((await provider.documentStatuses(2)).size).toBe(1);
+  });
+
+  it('counts by state, zero for a state with none', async () => {
+    await provider.saveDocumentStatus(1, status('a'));
+    await provider.saveDocumentStatus(1, status('b'));
+    await provider.saveDocumentStatus(1, status('c', { state: 'unavailable', httpStatus: 403 }));
+    expect(await provider.documentCounts(1)).toEqual({ stored: 2, retry: 0, unavailable: 1, 'too-large': 0, invalid: 0 });
+    expect(await provider.documentCounts(9)).toEqual({ stored: 0, retry: 0, unavailable: 0, 'too-large': 0, invalid: 0 });
+  });
+
+  it('lets what was refused or failed be asked for at the next sync, and leaves what is stored or too large alone', async () => {
+    await provider.saveDocumentStatus(1, status('r', { state: 'retry', nextAttemptAt: 5000 }));
+    await provider.saveDocumentStatus(1, status('u', { state: 'unavailable', nextAttemptAt: 5000 }));
+    await provider.saveDocumentStatus(1, status('i', { state: 'invalid', nextAttemptAt: 5000 }));
+    await provider.saveDocumentStatus(1, status('t', { state: 'too-large', nextAttemptAt: 0, sizeBytes: 99 }));
+    await provider.saveDocumentStatus(1, status('s'));
+    await provider.resetDocumentRetries(1);
+    const rows = await provider.documentStatuses(1);
+    expect(['r', 'u', 'i', 't', 's'].map((id) => rows.get(id)!.nextAttemptAt)).toEqual([0, 0, 0, 0, 0]);
+    expect(rows.get('t')).toMatchObject({ state: 'too-large', sizeBytes: 99 });
+  });
+
+  it('forgets a source\'s documents when the source is removed, and only that source\'s', async () => {
+    await provider.add(src('alice'));
+    await provider.saveDocumentStatus(1, status('a'));
+    await provider.saveDocumentStatus(2, status('a'));
+    await provider.remove(1);
+    expect((await provider.documentStatuses(1)).size).toBe(0);
+    expect((await provider.documentStatuses(2)).size).toBe(1);
+  });
+});

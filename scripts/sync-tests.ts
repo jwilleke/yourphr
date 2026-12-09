@@ -20,7 +20,9 @@ import { SqliteRecordsProvider } from '../src/app/providers/SqliteRecordsProvide
 import { FhirHttpError, syncFrom, nextPageUrl } from '../src/sources/index.js';
 import { SmartSourceClientProvider } from '../src/app/providers/SmartSourceClientProvider.js';
 import type { ConnectedSource } from '../src/app/providers/BaseSourcesProvider.js';
-import { narrowTypes, readCapability } from '../src/sources/index.js';
+import { narrowTypes, readCapability, attachmentRefs, ATTACHMENT_OWNER_TYPES, type AttachmentRef } from '../src/sources/index.js';
+import { fetchDocuments } from '../src/sync/documents.js';
+import { sha1Base64 } from '../src/sync/binary.js';
 import { fakeOrigin, fakeHostTransport } from './lib/fake-hosts.js';
 
 /** Reaches the fake servers below by name, through the injected transport (yourphr#899) — no switch on the guard. */
@@ -417,6 +419,68 @@ async function main(): Promise<void> {
   check('a provider that always returns a next link is TRUNCATED, not thrown away',
     capped2.truncated === true && capped2.pages === 3 && capped2.created === 3, `${capped2.pages} pages, ${capped2.created} created, truncated=${capped2.truncated}`);
   endless.close();
+
+  console.log('\ndocuments behind the records (yourphr#776)\n');
+  // A synthetic provider: DocumentReferences that point at Binaries, one served as the native file,
+  // one as FHIR JSON, one refused. Nothing here is a real record.
+  const pdfBytes = Buffer.from('%PDF-1.4\nsynthetic document for the sync harness\n%%EOF', 'utf8');
+  const noteBytes = Buffer.from('synthetic note for the sync harness', 'utf8');
+  let binaryHits = 0;
+  const docServer = createServer((req, res) => {
+    const origin = fakeOrigin((docServer.address() as AddressInfo).port);
+    const url = new URL(req.url ?? '', origin);
+    if (url.pathname === '/DocumentReference') {
+      res.writeHead(200, { 'content-type': 'application/fhir+json' });
+      res.end(JSON.stringify({ resourceType: 'Bundle', type: 'searchset', entry: [
+        { resource: { resourceType: 'DocumentReference', id: 'dr-pdf', status: 'current', content: [{ attachment: { contentType: 'application/pdf', url: `${origin}/Binary/doc-pdf`, hash: sha1Base64(pdfBytes) } }] } },
+        { resource: { resourceType: 'DocumentReference', id: 'dr-note', status: 'current', content: [{ attachment: { contentType: 'text/plain', url: 'Binary/doc-note' } }] } },
+        { resource: { resourceType: 'DocumentReference', id: 'dr-denied', status: 'current', content: [{ attachment: { contentType: 'application/pdf', url: 'Binary/doc-denied' } }] } },
+      ] }));
+      return;
+    }
+    binaryHits++;
+    if (url.pathname === '/Binary/doc-pdf' && req.headers.authorization === 'Bearer doc-token') { res.writeHead(200, { 'content-type': 'application/pdf' }); res.end(pdfBytes); return; }
+    if (url.pathname === '/Binary/doc-note' && req.headers.authorization === 'Bearer doc-token') {
+      res.writeHead(200, { 'content-type': 'application/fhir+json' });
+      res.end(JSON.stringify({ resourceType: 'Binary', id: 'doc-note', contentType: 'text/plain', data: noteBytes.toString('base64') }));
+      return;
+    }
+    res.writeHead(403, { 'content-type': 'application/fhir+json' });
+    res.end(JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'forbidden', diagnostics: 'insufficient_scope' }] }));
+  });
+  const docBase = await listen(docServer);
+  const docSource = { id: 7, fhirBaseUrl: docBase, patient: 'p1' } as unknown as ConnectedSource;
+  const docClient = new SmartSourceClientProvider({ transport });
+  const docWriter = writerFor('source-7');
+  await docClient.fetchPages(docSource, 'DocumentReference', 'doc-token', docWriter, 5);
+  const heldDocRefs = (await records.list(repo.userId ?? '', { resourceType: 'DocumentReference', sourceId: 'source-7' })).map((r) => r.resource);
+  const refs = new Map<string, AttachmentRef>();
+  for (const r of heldDocRefs) for (const ref of attachmentRefs(r, docBase).refs) refs.set(ref.binaryId, ref);
+  check('the attachments are found on the stored DocumentReferences (absolute and relative urls)', refs.size === 3 && ATTACHMENT_OWNER_TYPES.includes('DocumentReference'), [...refs.keys()].join(', '));
+
+  const statuses = new Map();
+  const saved: string[] = [];
+  const pass = () => fetchDocuments({
+    refs: [...refs.values()], writer: docWriter, now: 1000, maxBytes: 1_000_000, maxDocuments: 50, statuses,
+    saveStatus: async (st) => { statuses.set(st.binaryId, st); saved.push(`${st.binaryId}:${st.state}`); },
+    fetchOne: (ref) => docClient.fetchDocument(docSource, 'doc-token', ref, 1_000_000),
+  });
+  const first1 = await pass();
+  check('the documents are fetched and stored; the refused one is recorded, not fatal', first1.stored === 2 && first1.failed.unavailable === 1, JSON.stringify(first1));
+  const pdfRow = await records.read(repo.userId ?? '', 'Binary', 'doc-pdf');
+  check('a Binary the provider served as the native file is stored with its bytes, type and id', pdfRow?.sourceId === 'source-7' && (pdfRow.resource as { contentType?: string }).contentType === 'application/pdf'
+    && Buffer.from((pdfRow.resource as { data?: string }).data ?? '', 'base64').equals(pdfBytes));
+  const noteRow = await records.read(repo.userId ?? '', 'Binary', 'doc-note');
+  check('a Binary the provider served as FHIR JSON is stored as it sent it', (noteRow?.resource as { contentType?: string } | undefined)?.contentType === 'text/plain');
+  check('the refused document left nothing behind but its status', (await records.read(repo.userId ?? '', 'Binary', 'doc-denied')) === undefined && statuses.get('doc-denied')?.state === 'unavailable');
+
+  const hitsBefore = binaryHits;
+  const versionsBefore = (await records.history(repo.userId ?? '', 'Binary', 'doc-pdf')).versions;
+  const second1 = await pass();
+  check('a resync fetches nothing it already holds and writes nothing again', binaryHits === hitsBefore && second1.stored === 0 && second1.alreadyHeld === 2
+    && (await records.history(repo.userId ?? '', 'Binary', 'doc-pdf')).versions === versionsBefore, `${binaryHits - hitsBefore} requests, ${second1.waiting} waiting`);
+  check('and does not ask the refusing document again until it is due', second1.waiting === 1);
+  docServer.close();
 
   repo.db.close();
   rmSync(dir, { recursive: true, force: true });

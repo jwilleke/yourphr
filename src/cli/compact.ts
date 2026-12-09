@@ -60,6 +60,7 @@ export async function compact(argv: string[]): Promise<number> {
     console.log(`  records:            ${r.resources} (unchanged)`);
     console.log(`  history rows:       ${r.historyBefore} -> ${r.historyAfter}${dryRun ? ' (dry run: nothing removed)' : ''}`);
     console.log(`  identical copies:   ${r.duplicates}${dryRun ? ' would be removed' : ' removed'}`);
+    if (r.slimmedBinaries > 0) console.log(`  stored documents:   ${r.slimmedBinaries} history ${r.slimmedBinaries === 1 ? 'copy' : 'copies'} of a file's bytes ${dryRun ? 'would be' : ''} reduced to a summary (the document itself is untouched)`);
     console.log(`  current versions repointed to the first copy of their content: ${r.repointed}`);
     if (r.skippedShared > 0) console.log(`  left untouched:     ${r.skippedShared} record id(s) held by more than one person — their histories share one bucket and cannot be told apart`);
     console.log(`  file size:          ${mb(r.bytesBefore)} -> ${mb(r.bytesAfter)}${r.vacuumed ? '' : dryRun ? '' : ' (not vacuumed; run again without --no-vacuum to reclaim)'}`);

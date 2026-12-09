@@ -33,6 +33,13 @@ export interface RecordsWriter {
    */
   upsert(resource: Resource): Promise<'created' | 'updated' | 'unchanged'>;
   exists(resourceType: string, id: string): Promise<boolean>;
+  /**
+   * Who holds a record, as this writer sees it (yourphr#776): `here` — under the source it is bound
+   * to — `elsewhere` — under another of the account's sources, which an upsert would refuse — or
+   * `no`. `exists` cannot tell the first two apart, and a sync deciding whether it has already
+   * fetched something must not take another provider's record of the same id for its own.
+   */
+  holds(resourceType: string, id: string): Promise<'here' | 'elsewhere' | 'no'>;
 }
 
 export abstract class BaseRecordsProvider {
@@ -120,6 +127,11 @@ export interface CompactReport {
   historyBefore: number;
   /** History rows identical to the version before them — removed, or that would be on a dry run. */
   duplicates: number;
+  /**
+   * History rows of a stored document (Binary) that still held a full copy of its bytes, rewritten to
+   * the summary history keeps now (yourphr#776) — or that would be, on a dry run.
+   */
+  slimmedBinaries: number;
   historyAfter: number;
   /** Records whose current version was a duplicate, repointed to the first copy of that content. */
   repointed: number;

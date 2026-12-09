@@ -41,6 +41,25 @@ When a server refuses a plain patient search because it wants more parameters (a
 
 Sync budgets: `yourphr.sync.max-pages` per resource type, `yourphr.sync.max-pages-per-sync` per source, `yourphr.sync.interval-seconds` for the worker.
 
+### Documents behind the records
+
+A `DocumentReference` or `DiagnosticReport` is metadata; the document is a `Binary` the provider serves separately ([#776](https://github.com/jwilleke/yourphr/issues/776)). After a sync stores the records, `SourcesManager.documentPass` reads the attachments off the stored records and keeps each one:
+
+| Step | Code |
+|---|---|
+| Find the attachments: `DocumentReference.content[].attachment` and `DiagnosticReport.presentedForm[]` that carry a `url` and no inline `data`. Only a `Binary` on the provider's own origin is followed, because the source's token is sent with the request | `attachmentRefs`, `resolveBinaryUrl` in `src/sources/attachments.ts` |
+| Fetch one, as the native file or as a FHIR `Binary`, checked against the attachment's `size` and `hash`, capped at `yourphr.sync.max-document-bytes` | `fetchAttachment`, through `SmartSourceClientProvider.fetchDocument` |
+| Store it as a `Binary` under the id the attachment URL names, through the same writer as every record, and record what happened | `fetchDocuments` in `src/sync/documents.ts`, the `document_fetches` table behind `BaseSourcesProvider.documentStatuses` |
+
+The stored shape is a FHIR `Binary` (`contentType` and base64 `data`) in `records.db`, which is what the Angular app opens (`FastenApiService.getBinaryModel`) and what an uploaded PDF, DICOM file or image ([#737](https://github.com/jwilleke/yourphr/issues/737)) is stored as. `src/sync/binary.ts` is the one place that builds it.
+
+- __Idempotent.__ A document already held under this source is not fetched again. A Binary held under another of the account's sources is reported and never overwritten.
+- __One document never fails the sync.__ A refusal (403), a vanished document (404/410), a timeout, a hash mismatch and an oversized document each get a status and the pass goes on. Only a refused token (401) ends the pass, and a provider that refuses the first five documents outright is not asked for the rest.
+- __Retries are paced.__ A transient failure is asked again after 15 minutes, doubling to a day. A refusal is asked again after a week, and at once when a token refresh restates the grant. A document over the size limit is asked again only when the limit is raised.
+- __Backlogs are paced.__ `yourphr.sync.max-documents-per-sync` documents and `yourphr.sync.max-document-seconds` seconds per sync; the rest wait for the next one. `0` turns document fetching off.
+- __The grant decides.__ With a stated grant that has no `Binary` read (`patient/Binary.read`, `.rs`, or a wildcard), the pass says so and asks for nothing. `Binary` is never searched by patient.
+- __Storage.__ The document is stored as base64 in `resources` only, which measures about 1.34 times its size on disk and in a backup (20 files of 500 KB: 10.0 MB of content, 13.4 MB of database growth). `resource_history` keeps a summary row for it — id, version, when stored, source, content type, size and SHA-1 — and never the bytes (`binaryHistoryContent`); a first build of this feature copied them there and measured 2.67 times. `yourphr compact` rewrites any full copy an earlier build left behind. Provenance (first received, versions) reads those summary rows as it reads any other.
+
 ## How records are kept
 
 `records.db`, through `SqliteRecordsProvider` over `SqliteFhirRepository`: the raw resource, a version in `resource_history` each time it changes, and a generic search index built by evaluating every FHIR-defined `SearchParameter`'s FHIRPath expression. Chained parameters, `_include`/`_revInclude` and composite parameters throw rather than return a partial answer. Details: [storage-developer-guide.md](storage-developer-guide.md).

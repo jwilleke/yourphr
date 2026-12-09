@@ -27,7 +27,8 @@ import {
 import type { Filter, SearchRequest, WithId } from '@medplum/core';
 import { readJson } from '@medplum/definitions';
 import { FhirRepository, type RepositoryMode } from '@medplum/fhir-router';
-import type { Bundle, Reference, Resource, ResourceType, SearchParameter } from '@medplum/fhirtypes';
+import type { Binary, Bundle, Reference, Resource, ResourceType, SearchParameter } from '@medplum/fhirtypes';
+import { binaryHistoryContent } from './sync/binary.js';
 import { textFor } from './app/providers/record-text.js';
 import Database from 'better-sqlite3-multiple-ciphers';
 import fhirpath from 'fhirpath';
@@ -503,7 +504,9 @@ export class SqliteFhirRepository extends FhirRepository {
           `INSERT INTO resource_history (resource_type, id, user_id, version_id, last_updated, content)
            VALUES (?, ?, ?, ?, ?, ?)`
         )
-        .run(stored.resourceType, stored.id, this.userId ?? '', versionId, lastUpdated, content);
+        .run(stored.resourceType, stored.id, this.userId ?? '', versionId, lastUpdated,
+          // A stored document's bytes live in `resources` alone; history keeps a summary of it (yourphr#776).
+          stored.resourceType === 'Binary' ? binaryHistoryContent(stored as unknown as Binary, source) : content);
       this.indexResource(stored);
     });
     tx();

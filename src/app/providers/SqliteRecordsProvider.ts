@@ -6,12 +6,13 @@
  * store-boundary lint keeps it that way.
  */
 import Database from 'better-sqlite3-multiple-ciphers';
-import type { Bundle, Resource } from '@medplum/fhirtypes';
+import type { Binary, Bundle, Resource } from '@medplum/fhirtypes';
 import type { SearchRequest, WithId } from '@medplum/core';
 import { SEARCH_INDEX_VERSION, SqliteFhirRepository, sameContent } from '../../SqliteFhirRepository.js';
 import { dirname } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
 import { backupFiles, readBackupPayloads, stageInstanceRestoreOffThread, RECORDS_LEDGER_TABLE, type BackupPayload, type BackupResult, type DatabaseFile } from './sqlite-backup.js';
+import { binaryHistoryContent } from '../../sync/binary.js';
 import { ftsQuery } from './record-text.js';
 import { quickCheck } from './sqlite-integrity.js';
 import { runMigrations, type Migration, type MigrationReport } from '../../framework/providers/sqlite-migrations.js';
@@ -419,6 +420,10 @@ export class SqliteRecordsProvider extends BaseRecordsProvider {
         return !existed ? 'created' : changed ? 'updated' : 'unchanged';
       },
       exists: async (resourceType, id) => (await this.read(userId, resourceType, id)) !== undefined,
+      holds: async (resourceType, id) => {
+        const held = await this.read(userId, resourceType, id);
+        return !held ? 'no' : held.sourceId === sourceId ? 'here' : 'elsewhere';
+      },
     };
   }
 
@@ -523,6 +528,26 @@ export class SqliteRecordsProvider extends BaseRecordsProvider {
     for (const r of db.prepare("SELECT DISTINCT resource_type, id FROM resource_history WHERE user_id = ''").iterate() as Iterable<{ resource_type: string; id: string }>) {
       shared.add(`${r.resource_type}/${r.id}`);
     }
+    // Stored documents (yourphr#776): history keeps a summary of a Binary, never its bytes. A history
+    // written before that carries a full copy, which is the same size again as the document — it is
+    // rewritten to the summary here, before the duplicate pass below has to parse it.
+    const fullBinaryHistory = "resource_type = 'Binary' AND json_type(content, '$.data') IS NOT NULL";
+    let slimmed = count(`SELECT COUNT(*) AS n FROM resource_history WHERE ${fullBinaryHistory}`);
+    if (!dryRun && slimmed > 0) {
+      const BATCH = 200; // each row can be megabytes: a small batch bounds the memory
+      const rowsOf = db.prepare(`SELECT h.rowid AS rowid, h.content AS content, COALESCE(r.source_id, '') AS source
+        FROM resource_history h LEFT JOIN resources r ON r.resource_type = h.resource_type AND r.id = h.id AND r.user_id = h.user_id
+        WHERE h.rowid > ? AND h.resource_type = 'Binary' AND json_type(h.content, '$.data') IS NOT NULL ORDER BY h.rowid LIMIT ?`);
+      const write = db.prepare('UPDATE resource_history SET content = ? WHERE rowid = ?');
+      let after = 0;
+      for (;;) {
+        const batch = rowsOf.all(after, BATCH) as { rowid: number; content: string; source: string }[];
+        if (batch.length === 0) break;
+        db.transaction(() => { for (const row of batch) write.run(binaryHistoryContent(JSON.parse(row.content) as Binary, row.source), row.rowid); })();
+        after = batch[batch.length - 1]!.rowid;
+      }
+      slimmed = slimmed - count(`SELECT COUNT(*) AS n FROM resource_history WHERE ${fullBinaryHistory}`);
+    }
     const current = new Map<string, string>();
     for (const r of db.prepare('SELECT resource_type, id, user_id, version_id FROM resources').iterate() as Iterable<{ resource_type: string; id: string; user_id: string; version_id: string }>) {
       current.set(`${r.user_id}\u0000${r.resource_type}/${r.id}`, r.version_id);
@@ -570,7 +595,7 @@ export class SqliteRecordsProvider extends BaseRecordsProvider {
       if (after !== resources) throw new Error(`compact: the resources table changed from ${resources} to ${after} rows — nothing but history may be removed`);
     }
 
-    const vacuum = !dryRun && (options.vacuum ?? true) && doomed.length > 0;
+    const vacuum = !dryRun && (options.vacuum ?? true) && (doomed.length > 0 || slimmed > 0);
     if (vacuum) {
       db.pragma('wal_checkpoint(TRUNCATE)');
       db.exec('VACUUM');
@@ -580,6 +605,7 @@ export class SqliteRecordsProvider extends BaseRecordsProvider {
       resources,
       historyBefore,
       duplicates: doomed.length,
+      slimmedBinaries: slimmed,
       historyAfter: dryRun ? historyBefore : count('SELECT COUNT(*) AS n FROM resource_history'),
       repointed: repoint.size,
       skippedShared: shared.size,
