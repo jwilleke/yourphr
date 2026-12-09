@@ -65,6 +65,8 @@ Use the same image tag you actually run, if you can. Complete the first-run setu
 
 Do not set `YOURPHR_DATABASE_ENCRYPTION_ENABLED=false`. That variable is not used. An empty database key would leave this drill's databases in the clear; a key you choose for the drill is enough.
 
+On bare metal, use a fresh data directory instead of a container: set `YOURPHR_FAST_STORAGE` (and, if you want the default backup path there too, `YOURPHR_SLOW_STORAGE`) to an empty directory, put the same keys in that directory's `.env`, set `YOURPHR_SYNC_INTERVAL_SECONDS=0`, and start the server from a checkout of the version you run. Point `YOURPHR_WEB_STATIC_DIR` at the built app if you want the Admin page. On Kubernetes, stand up a separate Deployment and PVC, or restore into a temporary pod that mounts a scratch volume — never into the live `yourphr-ts` pod.
+
 ### 3. Restore into it
 
 Put the `*-yourphr-backup.db` file in the new instance's backup destination (the default, if you have not changed it, is `/opt/yourphr/data/backups` in the container — that is `recovery-drill/backups` on the host in the example above). Then Admin → Database → __Restore…__ on that file, type `restore`, and wait for the notice that staging is ready.
@@ -101,6 +103,23 @@ __The source-sync worker is left on.__ A restored refresh token is live. On a dr
 
 __You expected `.env` or a file in `config/` other than the settings store to come back.__ They do not. Re-add them by hand. See [`backup-model.md`](backup-model.md).
 
+## Known gaps
+
+__Uploaded PDFs, DICOM files and images do not come back.__ They are not stored as documents on main today ([#737](https://github.com/jwilleke/yourphr/issues/737)), so no backup holds them. Keep the original files. [#1126](https://github.com/jwilleke/yourphr/pull/1126) stores each upload as a `Binary` with a `DocumentReference` in `records.db`. Once it ships, uploads are in every backup and come back with the records, not as a folder of loose files, and this section goes away.
+
+Documents a sync fetched ([#1125](https://github.com/jwilleke/yourphr/pull/1125), on main) are in `records.db` and do come back. A stored file takes about 1.34 times its size in the database and in the backup. See [`backup-model.md`](backup-model.md).
+
+## If you no longer have a key
+
+Work this out before the outage, and write down which copy of each key the drill used.
+
+- __Backup key is gone.__ Every `*-yourphr-backup.db` file is unreadable. A restore will say the key is wrong, or that the file is not a backup. There is no way in the product to open it. This is why the key must live somewhere that is not the data volume.
+- __Database key is gone, backup key is not.__ You can still restore. Give the drill (or the new instance) a new database key. The restore writes the staged files under that key. You do not need the original database key to open a backup.
+- __`YOURPHR_CREDENTIALS_KEY` is gone.__ Sign in with a password from the backup. Passkeys from the backup will not work until the original key is supplied.
+- __You need to change a password-style database key to the raw form.__ That is not this drill, and Admin → Restore will not do it. See [`raw-database-key.md`](raw-database-key.md).
+
+The full table is in [`README.md`](README.md#keys-kept-vs-lost).
+
 ## What your backups contain
 
 Stated plainly, because it changes where you may put them:
@@ -122,4 +141,5 @@ The file is encrypted with the backup key. Anyone who has the file *and* that ke
 
 - [`README.md`](README.md) — the buttons, endpoints and configuration
 - [`backup-model.md`](backup-model.md) — what a backup contains and why
+- [`raw-database-key.md`](raw-database-key.md) — changing the database key to the raw form
 - [`../deployment/README.md`](../deployment/README.md) — the two encryption keys, and what the data volume holds
