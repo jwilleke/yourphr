@@ -103,7 +103,11 @@ __The source-sync worker is left on.__ A restored refresh token is live. On a dr
 
 __You expected `.env` or a file in `config/` other than the settings store to come back.__ They do not. Re-add them by hand. See [`backup-model.md`](backup-model.md).
 
-__You expected uploaded PDFs, DICOM files or images to come back as loose files.__ They do not come back as files on a disk. They are stored as FHIR records inside `records.db` — a `Binary` with a `DocumentReference` — so they come back with the records, not as a folder. A stored file takes about 1.34 times its size in the database and in the backup. See [`backup-model.md`](backup-model.md).
+## Known gaps
+
+__Uploaded PDFs, DICOM files and images do not come back.__ They are not stored as documents on main today ([#737](https://github.com/jwilleke/yourphr/issues/737)), so no backup holds them. Keep the original files. [#1126](https://github.com/jwilleke/yourphr/pull/1126) stores each upload as a `Binary` with a `DocumentReference` in `records.db`. Once it ships, uploads are in every backup and come back with the records, not as a folder of loose files, and this section goes away.
+
+Documents a sync fetched ([#1125](https://github.com/jwilleke/yourphr/pull/1125), on main) are in `records.db` and do come back. A stored file takes about 1.34 times its size in the database and in the backup. See [`backup-model.md`](backup-model.md).
 
 ## If you no longer have a key
 
