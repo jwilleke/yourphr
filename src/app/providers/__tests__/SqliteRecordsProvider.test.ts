@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -636,5 +636,53 @@ describe('a stored document keeps a summary in history, not a second copy of its
     expect(Buffer.from((JSON.parse(whole.content) as { data: string }).data, 'base64').equals(bytes)).toBe(true);
     staged.close();
     provider = new SqliteRecordsProvider(file, 'unit-key');
+  });
+});
+
+describe('a restore keeps the search index version (yourphr#1122)', () => {
+  it('a backup and restore by the same build leaves the search index current, and searchable', async () => {
+    // The store was born on this build (initialize() stamps a fresh, empty store as current).
+    expect(provider.searchIndex()).toMatchObject({ builtWith: 1, stale: false });
+    const before = await provider.textSearch('alice', '718-7', { limit: 20, offset: 0 });
+    expect(before.length).toBeGreaterThan(0);
+
+    const repo = new SqliteFhirRepository({ file: join(dir, 'records.db'), key: 'unit-key', userId: 'alice' });
+    const taken = backupDatabase(repo, { destination: join(dir, 'backups'), backupKey: 'backup-key' });
+    repo.db.close();
+
+    // The backup file itself carries the version in its header — the table copy cannot.
+    const backup = new Database(taken.file, { readonly: true });
+    backup.pragma("cipher='sqlcipher'");
+    backup.pragma("key='backup-key'");
+    expect((backup.pragma('user_version') as { user_version: number }[])[0]?.user_version).toBe(1);
+    backup.close();
+
+    await provider.close();
+    stageInstanceRestore(taken.file, 'backup-key', dir, 'unit-key');
+    // The restart that applies the restore: the staged records file takes records.db's place.
+    renameSync(join(dir, STAGED_RECORDS), join(dir, 'records.db'));
+    provider = new SqliteRecordsProvider(join(dir, 'records.db'), 'unit-key');
+    await provider.initialize();
+
+    expect(provider.searchIndex()).toMatchObject({ builtWith: 1, current: 1, stale: false });
+    const after = await provider.textSearch('alice', '718-7', { limit: 20, offset: 0 });
+    expect(after.map((h) => h.id).sort()).toEqual(before.map((h) => h.id).sort());
+  });
+
+  it('a restore leaves the other staged halves at their own header version', async () => {
+    const repo = new SqliteFhirRepository({ file: join(dir, 'records.db'), key: 'unit-key', userId: 'alice' });
+    const app = new Database(join(dir, 'spike.db'));
+    app.pragma("cipher='sqlcipher'");
+    app.pragma("key='unit-key'");
+    app.exec('CREATE TABLE auth_users (id TEXT)');
+    app.close();
+    const taken = backupDatabase(repo, { destination: join(dir, 'backups'), backupKey: 'backup-key', alsoExport: [{ file: join(dir, 'spike.db'), key: 'unit-key' }] });
+    repo.db.close();
+    stageInstanceRestore(taken.file, 'backup-key', dir, 'unit-key');
+    const stagedApp = new Database(join(dir, STAGED_APP));
+    stagedApp.pragma("cipher='sqlcipher'");
+    stagedApp.pragma("key='unit-key'");
+    expect((stagedApp.pragma('user_version') as { user_version: number }[])[0]?.user_version).toBe(0);
+    stagedApp.close();
   });
 });

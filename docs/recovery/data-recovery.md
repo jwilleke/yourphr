@@ -85,6 +85,7 @@ This is the part that matters, and the part usually skipped. Do not accept "it s
 - [ ] The operator contact and other settings you changed are yours, not the shipped defaults — this is the difference between a database-only file and a backup that also carried settings. A backup taken before settings were included keeps the drill instance's current settings and says so in the notice.
 - [ ] The backup schedule came back, if it was saved as a setting when the backup was taken
 - [ ] Connected sources are listed
+- [ ] The search index is not reported out of date (Admin → Database). This holds for a backup taken by a build with the [#1122](https://github.com/jwilleke/yourphr/issues/1122) fix; a backup taken before it still comes back marked out of date, and one rebuild from Admin → Database clears that
 - [ ] If you use passkeys, they work only when this instance has the original `YOURPHR_CREDENTIALS_KEY` in its `.env`
 
 ### 5. Write down what happened

@@ -12,7 +12,7 @@ The exporter (`src/app/providers/sqlite-backup.ts`) opens the live databases and
 
 | In the file | Source | Notes |
 |---|---|---|
-| Medical records, their history, and the search index | `records.db` | Tables `resources`, `resource_history`, `search_index`, `search_text`, `text_rowids`, and that file's migration ledger |
+| Medical records, their history, and the search index | `records.db` | Tables `resources`, `resource_history`, `search_index`, `search_text`, `text_rowids`, and that file's migration ledger. Also the file's `PRAGMA user_version`, which records which derivation built the search index, so a restore by the same build does not ask for a rebuild ([#1122](https://github.com/jwilleke/yourphr/issues/1122)). Backups taken before that fix do not carry it, and restoring one still reports the index as out of date |
 | Accounts, sources, provider tokens, the catalog, jobs, favorites, passkey rows, the access log, and the rest of the app database | `spike.db` | Everything in that file that is not a records table or a device-sample table |
 | Raw connected-device samples | `phd-samples.db` | Only when that file existed at backup time. Every table in it is named with the `phd_` prefix, so a restore can send them back to that file and nowhere else |
 | Settings overrides | the `backup_payloads` table | Today this is the configuration manager's payload: whatever the operator changed in `<data>/config/app-custom-config.json`. A restore replaces this instance's overrides with those from the backup, not a blend. Keys this version does not know are dropped |
