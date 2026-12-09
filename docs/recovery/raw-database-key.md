@@ -45,7 +45,7 @@ Do not paste the key into chat, tickets, or a pull request. Do not put it on the
 Use a backup of the instance, not the live data directory.
 
 1. Copy a recent `*-yourphr-backup.db` to a scratch directory you can afford to throw away.
-2. From a checkout that has this script (this branch, or main once it is merged):
+2. From a checkout of main at v3.26.0 or later, which has this script:
 
    ```bash
    mkdir -p /scratch/raw-key-dry-run
