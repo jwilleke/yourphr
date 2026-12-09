@@ -985,6 +985,15 @@ export class RecordsManager extends BaseManager {
     return out.sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
   }
 
+  /**
+   * Every record of one type a source holds, whole — for the sync's own use (yourphr#776), which
+   * reads the attachments off the DocumentReferences it stored. Not an API read: nothing here is
+   * shaped for a page, and the caller is the sync of the owner's own source.
+   */
+  async heldBySource(ctx: ApiContext, sourceId: string, resourceType: string): Promise<Resource[]> {
+    return (await this.provider.list(this.who(ctx), { resourceType, sourceId })).map((r) => r.resource);
+  }
+
   async exists(ctx: ApiContext, resourceType: string, id: string): Promise<boolean> {
     return (await this.provider.read(this.who(ctx), resourceType, id)) !== undefined;
   }

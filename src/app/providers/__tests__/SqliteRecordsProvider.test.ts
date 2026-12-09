@@ -8,6 +8,7 @@ import { RecordsManager } from '../../managers/RecordsManager.js';
 import { SqliteFhirRepository } from '../../../SqliteFhirRepository.js';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { backupDatabase, stageInstanceRestore, STAGED_APP, STAGED_PHD_SAMPLES, STAGED_RECORDS, RECORDS_LEDGER_TABLE } from '../sqlite-backup.js';
+import { binaryResource, sha1Base64 } from '../../../sync/binary.js';
 import { ApiContext } from '../../../framework/ApiContext.js';
 import { Engine } from '../../../framework/Engine.js';
 import { runMigrations } from '../../../framework/providers/sqlite-migrations.js';
@@ -531,5 +532,109 @@ describe('per-person reads go through an index, never a scan of record content (
     expect(names).toEqual(['idx_resources_user_id', 'idx_resources_user_source', 'idx_resources_user_type', 'idx_resources_user_updated']);
     TYPED_LIST_INDEX_MIGRATION.up(db);
     expect((db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_resources_user_type_updated'").get())).toBeDefined();
+  });
+});
+
+describe('a stored document keeps a summary in history, not a second copy of its bytes (yourphr#776)', () => {
+  const bytes = Buffer.from('synthetic file body '.repeat(500)); // 10,000 bytes, no PHI
+  const historyRows = (repo: SqliteFhirRepository, type: string, id: string): { version_id: string; last_updated: string; content: string }[] =>
+    repo.db.prepare('SELECT version_id, last_updated, content FROM resource_history WHERE resource_type = ? AND id = ? ORDER BY last_updated, rowid').all(type, id) as never;
+
+  it('writes the Binary whole to resources and a data-free summary to resource_history', async () => {
+    const repo = new SqliteFhirRepository({ file: join(dir, 'binary.db'), key: 'unit-key', userId: 'carol', sourceId: 'source-1' });
+    const p = SqliteRecordsProvider.overRepository(repo);
+    await p.writer('carol', 'source-1').upsert(binaryResource({ id: 'file-1', contentType: 'application/pdf', bytes }));
+
+    const stored = await p.read('carol', 'Binary', 'file-1');
+    expect(Buffer.from((stored?.resource as { data: string }).data, 'base64').equals(bytes)).toBe(true);
+
+    const rows = historyRows(repo, 'Binary', 'file-1');
+    expect(rows).toHaveLength(1);
+    const summary = JSON.parse(rows[0]!.content) as Record<string, unknown>;
+    expect(summary['data']).toBeUndefined();
+    expect(rows[0]!.content.length).toBeLessThan(600);
+    expect(summary).toMatchObject({
+      resourceType: 'Binary', id: 'file-1', contentType: 'application/pdf',
+      yourphrHistory: { dataOmitted: true, size: bytes.length, sha1: sha1Base64(bytes), source: 'source-1' },
+    });
+    expect((summary['meta'] as { versionId: string }).versionId).toBe(rows[0]!.version_id);
+    // Provenance reads the version count and the first-received time from these rows.
+    expect(await p.history('carol', 'Binary', 'file-1')).toEqual({ firstReceivedAt: rows[0]!.last_updated, versions: 1 });
+    repo.db.close();
+  });
+
+  it('keeps full history for every other resource', async () => {
+    const repo = new SqliteFhirRepository({ file: join(dir, 'others.db'), key: 'unit-key', userId: 'carol', sourceId: 'source-1' });
+    await repo.updateResource(obs('o9', '718-7', '2024-01-10'));
+    const doc = { resourceType: 'DocumentReference', id: 'd1', status: 'current', content: [{ attachment: { contentType: 'application/pdf', url: 'Binary/file-1', title: 'Synthetic' } }] } as Resource;
+    await repo.updateResource(doc);
+    for (const [type, id] of [['Observation', 'o9'], ['DocumentReference', 'd1']] as const) {
+      const rows = historyRows(repo, type, id);
+      expect(rows).toHaveLength(1);
+      expect(JSON.parse(rows[0]!.content)).toMatchObject({ resourceType: type, id });
+      expect(rows[0]!.content).toContain(type === 'Observation' ? '718-7' : 'Synthetic');
+    }
+    repo.db.close();
+  });
+
+  it('sees an unchanged Binary as unchanged and a replaced one as a second version', async () => {
+    const repo = new SqliteFhirRepository({ file: join(dir, 'versions.db'), key: 'unit-key', userId: 'carol', sourceId: 'source-1' });
+    const p = SqliteRecordsProvider.overRepository(repo);
+    const w = p.writer('carol', 'source-1');
+    const file = binaryResource({ id: 'file-2', contentType: 'image/png', bytes });
+    expect(await w.upsert(file)).toBe('created');
+    expect(await w.upsert(file)).toBe('unchanged');
+    expect(await w.upsert(binaryResource({ id: 'file-2', contentType: 'image/png', bytes: Buffer.from('a different body') }))).toBe('updated');
+    const versions = historyRows(repo, 'Binary', 'file-2').map((r) => (JSON.parse(r.content) as { yourphrHistory: { size: number } }).yourphrHistory.size);
+    expect(versions).toEqual([bytes.length, 'a different body'.length]);
+    repo.db.close();
+  });
+
+  it('compact rewrites a full history copy written before this change to the summary, and only that', async () => {
+    const file = join(dir, 'legacy.db');
+    const repo = new SqliteFhirRepository({ file, key: 'unit-key', userId: 'carol', sourceId: 'source-1' });
+    const p = SqliteRecordsProvider.overRepository(repo);
+    const binary = binaryResource({ id: 'old-1', contentType: 'application/pdf', bytes });
+    await p.writer('carol', 'source-1').upsert(binary);
+    await repo.updateResource(obs('o10', '718-7', '2024-01-10'));
+    // What the previous build wrote: the whole resource, bytes and all.
+    const current = (await repo.readResource('Binary', 'old-1')) as unknown as { meta: { versionId: string } };
+    repo.db.prepare("UPDATE resource_history SET content = ? WHERE resource_type = 'Binary' AND id = 'old-1'").run(JSON.stringify(current));
+    expect((repo.db.prepare("SELECT content FROM resource_history WHERE id = 'old-1'").get() as { content: string }).content.length).toBeGreaterThan(10_000);
+
+    expect(await p.compact({ dryRun: true })).toMatchObject({ slimmedBinaries: 1, dryRun: true });
+    expect((repo.db.prepare("SELECT content FROM resource_history WHERE id = 'old-1'").get() as { content: string }).content.length).toBeGreaterThan(10_000);
+
+    expect(await p.compact()).toMatchObject({ resources: 2, slimmedBinaries: 1, integrity: 'ok', vacuumed: true });
+    const rows = historyRows(repo, 'Binary', 'old-1');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.content.length).toBeLessThan(600);
+    expect(JSON.parse(rows[0]!.content)).toMatchObject({ yourphrHistory: { dataOmitted: true, size: bytes.length, sha1: sha1Base64(bytes), source: 'source-1' } });
+    expect(rows[0]!.version_id).toBe(current.meta.versionId); // the current version still has its row
+    expect(await p.history('carol', 'Binary', 'old-1')).toMatchObject({ versions: 1 });
+    expect(Buffer.from(((await p.read('carol', 'Binary', 'old-1'))?.resource as { data: string }).data, 'base64').equals(bytes)).toBe(true);
+    expect(historyRows(repo, 'Observation', 'o10')[0]!.content).toContain('718-7'); // other history untouched
+    expect(await p.compact()).toMatchObject({ slimmedBinaries: 0, duplicates: 0, vacuumed: false });
+    repo.db.close();
+  });
+
+  it('survives a backup and restore, summary rows and all', async () => {
+    const file = join(dir, 'records.db');
+    await provider.close();
+    const repo = new SqliteFhirRepository({ file, key: 'unit-key', userId: 'alice', sourceId: 'source-1' });
+    const p = SqliteRecordsProvider.overRepository(repo);
+    await p.writer('alice', 'source-1').upsert(binaryResource({ id: 'file-3', contentType: 'application/pdf', bytes }));
+    const taken = backupDatabase(repo, { destination: join(dir, 'backups'), backupKey: 'backup-key' });
+    repo.db.close();
+    stageInstanceRestore(taken.file, 'backup-key', dir, 'unit-key');
+    const staged = new Database(join(dir, STAGED_RECORDS));
+    staged.pragma("cipher='sqlcipher'");
+    staged.pragma("key='unit-key'");
+    const row = staged.prepare("SELECT content FROM resource_history WHERE id = 'file-3'").get() as { content: string };
+    expect(JSON.parse(row.content)).toMatchObject({ yourphrHistory: { dataOmitted: true, size: bytes.length } });
+    const whole = staged.prepare("SELECT content FROM resources WHERE id = 'file-3'").get() as { content: string };
+    expect(Buffer.from((JSON.parse(whole.content) as { data: string }).data, 'base64').equals(bytes)).toBe(true);
+    staged.close();
+    provider = new SqliteRecordsProvider(file, 'unit-key');
   });
 });
