@@ -2,12 +2,13 @@ import { Injectable, Injector } from '@angular/core';
 import { HttpErrorResponse, HttpEvent, HttpHandler, HttpInterceptor, HttpRequest } from '@angular/common/http';
 import {Router} from '@angular/router';
 import {from, Observable, of, throwError} from 'rxjs';
-import {catchError, mergeMap} from 'rxjs/operators';
+import {catchError, mergeMap, timeout} from 'rxjs/operators';
 import {AuthService} from './auth.service';
 import {ToastService} from './toast.service';
 import {ToastNotification, ToastType} from '../models/fasten/toast';
 import {GetEndpointAbsolutePath} from '../../lib/utils/endpoint_absolute_path';
 import {environment} from '../../environments/environment';
+import {READ_TIMEOUT_MS, SERVER_NOT_ANSWERING, SIGN_IN_EXPIRED, classifyFailure, serverErrorMessage} from '../../lib/utils/http-failure';
 
 // A non-JSON body is still an answer worth showing — a proxy's HTML error page, say — so it becomes
 // the message rather than being dropped for failing to parse.
@@ -73,8 +74,18 @@ export class AuthInterceptorService implements HttpInterceptor {
       return throwError(err);
     }
     if (err.status === 401) {
+      // Only a person who WAS signed in lost their session; someone who simply is not signed in yet
+      // is sent to the sign-in page without being told it expired (#782).
+      const hadSession = this.authService.IsAuthenticatedSubject?.value === true
       this.authService.Logout()
       this.router.navigateByUrl(`/auth/signin`);
+      if (hadSession) {
+        try {
+          this.toastService.showError(SIGN_IN_EXPIRED)
+        } catch (e) {
+          console.error('could not show the sign-in expired toast', e)
+        }
+      }
       return of(err.message);
     }
 
@@ -108,7 +119,32 @@ export class AuthInterceptorService implements HttpInterceptor {
       }
     }
 
+    // The server did not answer, or fell over. Pages catch some failures themselves, but a click
+    // that hit a dead or stuck server must never be silent (#782), so say it app-wide. The same
+    // message is shown once per quiet period, and the error is still rethrown for the caller.
+    if (!(err.status === 503 && err.error?.maintenance === true)) {
+      try {
+        const kind = classifyFailure(err.status)
+        if (kind === 'not-answering') {
+          this.toastService.showError(SERVER_NOT_ANSWERING)
+        } else if (kind === 'server-error') {
+          this.toastService.showError(serverErrorMessage(err.url ?? ''))
+        }
+      } catch (e) {
+        console.error('could not show the failure toast', e)
+      }
+    }
+
     return throwError(err);
+  }
+
+  // rxjs `timeout` throws its own error type; the rest of the app only knows HttpErrorResponse, so
+  // a timed-out read is reported as status 0 — "no answer came" — like a dropped connection.
+  private timeoutAsFailure(x: any, req: HttpRequest<any>): any {
+    if (x && x.name === 'TimeoutError') {
+      return new HttpErrorResponse({status: 0, statusText: 'Timeout', url: req.url, error: {error: 'timeout'}})
+    }
+    return x
   }
 
   intercept(req: HttpRequest<any>, next: HttpHandler): Observable<HttpEvent<any>> {
@@ -133,7 +169,11 @@ export class AuthInterceptorService implements HttpInterceptor {
     const token = this.authService.GetAuthToken();
     const authReq = token ? req.clone({headers: req.headers.set('Authorization', 'Bearer ' + token)}) : req;
     // catch the error, make specific functions for catching specific errors and you can chain through them with more catch operators
-    return next.handle(authReq).pipe(catchError(x=> this.handleAuthError(x))); //here use an arrow function, otherwise you may get "Cannot read property 'navigate' of undefined" on angular 4.4.2/net core 2/webpack 2.70
+    // A read that never answers must not leave a click pending forever (#782). Only plain JSON reads
+    // get a time limit: a download, an upload or a sync legitimately runs long.
+    const limited = req.method === 'GET' && (req.responseType ?? 'json') === 'json'
+    const handled = limited ? next.handle(authReq).pipe(timeout(READ_TIMEOUT_MS)) : next.handle(authReq)
+    return handled.pipe(catchError(x=> this.handleAuthError(x instanceof HttpErrorResponse ? x : this.timeoutAsFailure(x, req))));  //here use an arrow function, otherwise you may get "Cannot read property 'navigate' of undefined" on angular 4.4.2/net core 2/webpack 2.70
 
 
 

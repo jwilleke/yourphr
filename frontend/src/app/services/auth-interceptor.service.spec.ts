@@ -1,4 +1,4 @@
-import {TestBed} from '@angular/core/testing';
+import {TestBed, fakeAsync, tick} from '@angular/core/testing';
 import {HTTP_INTERCEPTORS, HttpClient, HttpErrorResponse, HttpHandler, HttpRequest} from '@angular/common/http';
 import {HttpClientTestingModule, HttpTestingController} from '@angular/common/http/testing';
 import {Router} from '@angular/router';
@@ -7,6 +7,7 @@ import {AuthInterceptorService} from './auth-interceptor.service';
 import {AuthService} from './auth.service';
 import {ToastService} from './toast.service';
 import {environment} from '../../environments/environment';
+import {READ_TIMEOUT_MS} from '../../lib/utils/http-failure';
 
 // #520: a 403 used to log the user out and bounce them to the sign-in page, because the interceptor
 // treated it like a 401. It is not the same thing — the backend answers 401 when it cannot identify
@@ -207,5 +208,99 @@ describe('AuthInterceptorService', () => {
 
     expect(toastService.toasts.length).toBe(0);
     expect(authService.Logout).not.toHaveBeenCalled();
+  });
+
+  // #782: a click that cannot complete must say so.
+  describe('feedback when a click cannot complete (#782)', () => {
+    it('says the server is not answering when the connection fails (status 0)', (done) => {
+      http.get(apiUrl).subscribe({
+        next: () => done.fail('should error'),
+        error: (err) => {
+          expect(err.status).toBe(0);
+          expect(toastService.toasts.length).toBe(1);
+          expect(toastService.toasts[0].message).toContain("isn't answering");
+          expect(toastService.toasts[0].autohide).toBeFalse();
+          done();
+        },
+      });
+      httpMock.expectOne(apiUrl).error(new ProgressEvent('error'), {status: 0});
+    });
+
+    it('names the failed request on a 500', (done) => {
+      http.get(apiUrl).subscribe({
+        next: () => done.fail('should error'),
+        error: (err) => {
+          expect(err.status).toBe(500);
+          expect(toastService.toasts.length).toBe(1);
+          expect(toastService.toasts[0].message).toContain('Something went wrong on the server');
+          expect(toastService.toasts[0].message).toContain('/secure/admin/config');
+          done();
+        },
+      });
+      httpMock.expectOne(apiUrl).flush({success: false}, {status: 500, statusText: 'Internal Server Error'});
+    });
+
+    it('shows the same message once, not once per failed request', () => {
+      http.get(apiUrl).subscribe({next: () => {}, error: () => {}});
+      http.get(apiUrl).subscribe({next: () => {}, error: () => {}});
+      httpMock.match(apiUrl).forEach((r) => r.error(new ProgressEvent('error'), {status: 0}));
+      expect(toastService.toasts.length).toBe(1);
+    });
+
+    it('stays quiet on a 404, which belongs to the page that asked', (done) => {
+      http.get(apiUrl).subscribe({next: () => done.fail('should error'), error: () => done()});
+      httpMock.expectOne(apiUrl).flush({success: false}, {status: 404, statusText: 'Not Found'});
+      expect(toastService.toasts.length).toBe(0);
+    });
+
+    it('stays quiet on a maintenance 503, which has its own page', (done) => {
+      http.get(apiUrl).subscribe({next: () => done.fail('should error'), error: () => done()});
+      httpMock.expectOne(apiUrl).flush({success: false, error: 'Back soon', maintenance: true},
+        {status: 503, statusText: 'Service Unavailable'});
+      expect(toastService.toasts.length).toBe(0);
+    });
+
+    it('tells a signed-in person their sign-in expired on a 401', () => {
+      (authService as any).IsAuthenticatedSubject = {value: true};
+      http.get(apiUrl).subscribe({next: () => {}, error: () => {}});
+      httpMock.expectOne(apiUrl).flush({success: false}, {status: 401, statusText: 'Unauthorized'});
+      expect(toastService.toasts.length).toBe(1);
+      expect(toastService.toasts[0].message).toContain('sign-in has expired');
+    });
+
+    it('does not claim an expiry for someone who was never signed in', () => {
+      (authService as any).IsAuthenticatedSubject = {value: false};
+      http.get(apiUrl).subscribe({next: () => {}, error: () => {}});
+      httpMock.expectOne(apiUrl).flush({success: false}, {status: 401, statusText: 'Unauthorized'});
+      expect(toastService.toasts.length).toBe(0);
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/auth/signin');
+    });
+
+    it('gives up on a read that never answers, and says so', fakeAsync(() => {
+      let failure: any;
+      http.get(apiUrl).subscribe({next: () => {}, error: (err) => (failure = err)});
+      httpMock.expectOne(apiUrl); // the server never answers
+      tick(READ_TIMEOUT_MS + 1);
+      expect(failure.status).toBe(0);
+      expect(toastService.toasts.length).toBe(1);
+      expect(toastService.toasts[0].message).toContain("isn't answering");
+    }));
+
+    it('does not cut off a download, which may legitimately take long', fakeAsync(() => {
+      let failed = false;
+      http.get(apiUrl, {responseType: 'blob'}).subscribe({next: () => {}, error: () => (failed = true)});
+      httpMock.expectOne(apiUrl);
+      tick(READ_TIMEOUT_MS * 5);
+      expect(failed).toBeFalse();
+      expect(toastService.toasts.length).toBe(0);
+    }));
+
+    it('does not cut off an upload or other write', fakeAsync(() => {
+      let failed = false;
+      http.post(apiUrl, {}).subscribe({next: () => {}, error: () => (failed = true)});
+      httpMock.expectOne(apiUrl);
+      tick(READ_TIMEOUT_MS * 5);
+      expect(failed).toBeFalse();
+    }));
   });
 });

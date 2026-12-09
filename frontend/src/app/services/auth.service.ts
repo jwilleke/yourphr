@@ -1,9 +1,9 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import {PasskeyService} from './passkey.service';
 import { Inject, Injectable } from '@angular/core';
 import * as Oauth from '@panva/oauth4webapi';
 import { BehaviorSubject, Observable, throwError } from 'rxjs';
-import { catchError, map } from 'rxjs/operators';
+import { catchError, map, timeout } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 import { GetEndpointAbsolutePath } from '../../lib/utils/endpoint_absolute_path';
 import { uuidV4 } from '../../lib/utils/uuid';
@@ -12,6 +12,18 @@ import { SourceState } from '../models/fasten/source-state';
 import { User } from '../models/fasten/user';
 import { UserRegisteredClaims } from '../models/fasten/user-registered-claims';
 import { ResponseWrapper } from '../models/response-wrapper';
+
+// How long a route guard waits for the server to say who is signed in. A request that never
+// answers used to leave the click pending forever (#782).
+export const SESSION_CHECK_TIMEOUT_MS = 8000
+
+// The three honest answers to "may this person go there?". `unreachable` is its own answer: the
+// server did not say no, it did not say anything, and the person must not be told they lack
+// permission (#782).
+export type SessionCheck =
+  | { state: 'ok', user: UserRegisteredClaims }
+  | { state: 'denied' }
+  | { state: 'unreachable' }
 
 @Injectable({
   providedIn: 'root'
@@ -235,7 +247,9 @@ export class AuthService {
   // Phase 2b). /me is also server-authoritative — role reflects current DB state, not a token snapshot.
   public async GetCurrentUser(): Promise<UserRegisteredClaims> {
     const fastenApiEndpointBase = GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)
-    const resp = await this._httpClient.get<ResponseWrapper>(`${fastenApiEndpointBase}/secure/account/me`).toPromise()
+    const resp = await this._httpClient.get<ResponseWrapper>(`${fastenApiEndpointBase}/secure/account/me`)
+      .pipe(timeout(SESSION_CHECK_TIMEOUT_MS))
+      .toPromise()
     const data: any = (resp && resp.data) || {}
 
     const claims = new UserRegisteredClaims()
@@ -265,6 +279,29 @@ export class AuthService {
     //   await this.pouchDb.logOut()
     // }
     // await this.Close()
+  }
+
+  // One question for the route guards: who is signed in, and could we even ask? A 401 or 403 is the
+  // server's "no"; a timeout, a dropped connection or a 5xx is "could not ask". The old guards
+  // treated both as "no" and redirected without a word.
+  public async CheckSession(): Promise<SessionCheck> {
+    try {
+      const user = await this.GetCurrentUser()
+      // The interceptor swallows a 401 (it signs out and goes to the sign-in page), so the request
+      // can complete with no user at all. No username means nobody is signed in.
+      if (!user || !user.sub) {
+        this.publishAuthenticationState(false)
+        return { state: 'denied' }
+      }
+      this.publishAuthenticationState(true)
+      return { state: 'ok', user }
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && (e.status === 401 || e.status === 403)) {
+        this.publishAuthenticationState(false)
+        return { state: 'denied' }
+      }
+      return { state: 'unreachable' }
+    }
   }
 
   public async IsAdmin(): Promise<boolean> {

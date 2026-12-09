@@ -1,5 +1,6 @@
 import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
-import {NavigationEnd, Router} from '@angular/router';
+import {NavigationEnd, NavigationError, Router} from '@angular/router';
+import {PAGE_DID_NOT_OPEN} from '../lib/utils/http-failure';
 import {Observable, of} from 'rxjs';
 import {ToastService} from './services/toast.service';
 import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
@@ -36,6 +37,11 @@ export class AppComponent implements OnInit {
   }
 
   routerEvent(event) {
+    // A navigation that fails (a page that could not load, say after an update or a dropped
+    // connection) used to leave the click doing nothing (#782).
+    if (event instanceof NavigationError) {
+      this.toastService.showError(PAGE_DID_NOT_OPEN)
+    }
     if (event instanceof NavigationEnd) {
       //modify header
       if (event.url?.startsWith('/auth') || event.url?.startsWith('/desktop') || event.url?.startsWith('/encryption-key')) {
