@@ -27,6 +27,11 @@
  *     with the database is the expected, checkable shape.
  *   - Restore STAGES: the backup is opened under its key, integrity-checked, exported to a fresh
  *     file under the TARGET key, and the caller swaps files. Never on top of a live database.
+ *   - The records file's PRAGMA user_version travels too (yourphr#1122). It is not a table — it is a
+ *     number in the file header — so the table copy left it behind, and every restored records.db
+ *     came back with 0, which the search index reads as "built by an older derivation" and asks an
+ *     admin to rebuild. The backup carries it in its own header (records.db is the first source),
+ *     and staging writes it into the staged records file.
  */
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -130,6 +135,22 @@ function columnsOf(db: InstanceType<typeof Database>, schema: string, table: str
   return (db.prepare(`SELECT name FROM ${schema}.pragma_table_info(?)`).all(table) as { name: string }[]).map((c) => `"${c.name}"`).join(', ');
 }
 
+/**
+ * A database file's PRAGMA user_version — for records.db, which derivation built its search index
+ * (yourphr#713). It lives in the file header, outside sqlite_master, so copying tables never carries
+ * it; backup and restore copy it explicitly (yourphr#1122).
+ */
+function userVersion(db: InstanceType<typeof Database>, schema: string): number {
+  const row = (db.pragma(`${schema}.user_version`) as { user_version: number }[])[0];
+  return row?.user_version ?? 0;
+}
+
+function setUserVersion(db: InstanceType<typeof Database>, schema: string, version: number): void {
+  // A pragma value cannot be bound; it is a number read from SQLite itself, checked again here.
+  if (!Number.isInteger(version) || version < 0) throw new Error(`user_version ${version} is not a version`);
+  db.pragma(`${schema}.user_version = ${version}`);
+}
+
 /** SQLCipher key pragma escaping, matching SqliteFhirRepository. */
 function quoteKey(key: string): string {
   return `'${key.replace(/'/g, "''")}'`;
@@ -217,6 +238,9 @@ export function backupFilesSync(sources: DatabaseFile[], options: BackupOptions)
     try {
       db.prepare(`SELECT ${schemas.map((s) => `(SELECT COUNT(*) FROM ${s}.sqlite_master)`).join(' + ')} AS n`).get();
       for (const schema of schemas) copyObjects(db, schema, 'backup');
+      // The records file's header version (its search index derivation, yourphr#1122). The first
+      // source is the records file; the backup is a fresh file, so its header starts at 0.
+      setUserVersion(db, 'backup', userVersion(db, 'main'));
       // The managers' payloads (yourphr#631), in the same transaction and the same encrypted file.
       db.exec(`CREATE TABLE backup.${BACKUP_PAYLOAD_TABLE} (manager TEXT PRIMARY KEY, taken_at TEXT NOT NULL, payload TEXT NOT NULL)`);
       const put = db.prepare(`INSERT INTO backup.${BACKUP_PAYLOAD_TABLE} (manager, taken_at, payload) VALUES (?, ?, ?)`);
@@ -326,7 +350,12 @@ export function stageRestore(
   stagedFile: string,
   targetKey: string,
   /** Which tables belong in this staged file — a backup holds two databases' worth (see backupDatabase). */
-  only?: (table: string) => boolean
+  only?: (table: string) => boolean,
+  /**
+   * Write the backup's PRAGMA user_version into the staged file (yourphr#1122). Only the records
+   * file uses it — it is the search index's derivation — so the other halves keep their own 0.
+   */
+  carryUserVersion = false
 ): RestoreResult {
   const db = new Database(backupFile, { readonly: false });
   try {
@@ -344,6 +373,7 @@ export function stageRestore(
     db.prepare(`ATTACH DATABASE ? AS staged KEY ${quoteKey(targetKey)}`).run(stagedFile);
     try {
       exportInto(db, 'staged', only);
+      if (carryUserVersion) setUserVersion(db, 'staged', userVersion(db, 'main'));
     } finally {
       db.prepare('DETACH DATABASE staged').run();
     }
@@ -361,7 +391,7 @@ export function stageRestore(
 export function stageInstanceRestore(backupFile: string, backupKey: string, dataDir: string, targetKey: string): { tables: number; phdSamples: boolean } {
   const staged = [STAGED_RECORDS, STAGED_APP, STAGED_PHD_SAMPLES].map((name) => join(dataDir, name));
   try {
-    const records = stageRestore(backupFile, backupKey, join(dataDir, STAGED_RECORDS), targetKey, (t) => RECORDS_TABLES.has(t));
+    const records = stageRestore(backupFile, backupKey, join(dataDir, STAGED_RECORDS), targetKey, (t) => RECORDS_TABLES.has(t), true);
     stageRestore(backupFile, backupKey, join(dataDir, STAGED_APP), targetKey, (t) => !RECORDS_TABLES.has(t) && !isPhdTable(t) && t !== BACKUP_PAYLOAD_TABLE);
     // phd-samples.db is staged only when the backup carries it. A backup taken before device samples
     // existed has none of its tables, and staging an EMPTY file would wipe every sample on restart;
