@@ -47,6 +47,15 @@ function environmentOf(ctx: ApiContext): 'sandbox' | 'production' {
 export const MANUAL_SOURCE_DISPLAY = 'Added by you';
 /** What one document may weigh when nothing is configured (yourphr#776): 20 MiB of content. */
 const DEFAULT_MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+/**
+ * The display of the ONE source per account holding the PDFs, DICOM files and images it uploaded
+ * (yourphr#737). One, not one per file: a document's ids come from its content, so a second upload
+ * of the same file must land beside the first to read as "already there" rather than as a refused
+ * cross-source collision.
+ */
+export const UPLOADED_DOCUMENTS_DISPLAY = 'Uploaded documents';
+/** The converter format id of a document upload — matches DocumentFileConverterProvider's. */
+const DOCUMENT_FORMAT = 'document';
 import type { BaseSourceClientProvider } from '../providers/BaseSourceClientProvider.js';
 import type { RecordsWriter } from '../providers/BaseRecordsProvider.js';
 import type { BaseDocumentConverterProvider, ConverterStatus } from '../providers/BaseDocumentConverterProvider.js';
@@ -138,6 +147,13 @@ interface PreparedUpload {
  */
 export function uploadSummary(r: UploadReport): string {
   const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+  // A document is two records (the file and the entry pointing at it) but one thing to the person (yourphr#737).
+  if (r.format === DOCUMENT_FORMAT) {
+    if (r.created > 0) return `Kept as a document. Find it under ${UPLOADED_DOCUMENTS_DISPLAY} on the Sources page.`;
+    if (r.updated > 0) return 'You already had this document; its name was updated.';
+    if (r.collisions > 0) return 'This document was left out because another of your sources already has it.';
+    return 'You already had this document; nothing changed.';
+  }
   const parts: string[] = [];
   if (r.created > 0) parts.push(`Added ${plural(r.created, 'new record', 'new records')}.`);
   if (r.updated > 0) parts.push(`Updated ${plural(r.updated, 'record', 'records')} you already had from this file.`);
@@ -150,7 +166,7 @@ export function uploadSummary(r: UploadReport): string {
 }
 
 export interface UploadReport {
-  /** The format converted from ('ccda'), 'zip' for a portal download read whole (yourphr#786), or 'fhir' when the file was FHIR already. */
+  /** The format converted from ('ccda', or 'document' for a PDF, DICOM file or image kept whole — yourphr#737), 'zip' for a portal download read whole (yourphr#786), or 'fhir' when the file was FHIR already. */
   format: string;
   received: number;
   created: number;
@@ -456,7 +472,7 @@ export class SourcesManager extends BaseManager {
    */
   private async uploadSourceFor(ctx: ApiContext, patient: string, filename: string, now: number): Promise<ConnectedSource> {
     if (patient !== '') {
-      const held = (await this.list(ctx)).find((s) => s.platformType === MANUAL_PLATFORM_TYPE && s.patient === patient && s.display !== MANUAL_SOURCE_DISPLAY);
+      const held = (await this.list(ctx)).find((s) => s.platformType === MANUAL_PLATFORM_TYPE && s.patient === patient && s.display !== MANUAL_SOURCE_DISPLAY && s.display !== UPLOADED_DOCUMENTS_DISPLAY);
       if (held) return held;
     }
     const day = new Date(now * 1000).toISOString().slice(0, 10);
@@ -467,6 +483,26 @@ export class SourcesManager extends BaseManager {
       tokenUrl: '',
       clientId: '',
       patient,
+      resourceTypes: [],
+      accessToken: '',
+      refreshToken: '',
+      expiresAt: 0,
+      platformType: MANUAL_PLATFORM_TYPE,
+      environment: environmentOf(ctx),
+    });
+  }
+
+  /** The account's one source for uploaded documents (yourphr#737), made on first use. */
+  private async documentsSourceFor(ctx: ApiContext): Promise<ConnectedSource> {
+    const held = (await this.list(ctx)).find((s) => s.platformType === MANUAL_PLATFORM_TYPE && s.display === UPLOADED_DOCUMENTS_DISPLAY);
+    if (held) return held;
+    return this.add(ctx, {
+      userId: ctx.username,
+      display: UPLOADED_DOCUMENTS_DISPLAY,
+      fhirBaseUrl: '',
+      tokenUrl: '',
+      clientId: '',
+      patient: '',
       resourceTypes: [],
       accessToken: '',
       refreshToken: '',
@@ -535,7 +571,7 @@ export class SourcesManager extends BaseManager {
         let bytes = upload.bytes;
         const converter = (this.options.converters ?? []).find((c) => c.canHandle(bytes, filename));
         if (converter) {
-          bytes = await converter.convert(bytes);
+          bytes = await converter.convert(bytes, filename);
           format = converter.formatId;
         }
         parsed = parseFhirUpload(bytes);
@@ -546,6 +582,15 @@ export class SourcesManager extends BaseManager {
     }
     if (parsed.resources.length === 0) throw new ApiError(400, `${filename || 'the file'} holds no FHIR records`, { error_code: 'upload_empty' });
 
+    if (format === DOCUMENT_FORMAT) {
+      // A PDF, scan or image names no patient. It is the account holder's own (yourphr#737): the
+      // DocumentReference's subject is their person record, the one hand-entered records point at.
+      if (this.engine.has('records')) {
+        const self = await this.engine.managers.records.selfPatient(ctx);
+        for (const r of parsed.resources) if (r.resourceType === 'DocumentReference') (r as { subject?: { reference: string } }).subject = { reference: self.reference };
+      }
+      return { source: await this.documentsSourceFor(ctx), parsed, format, filename };
+    }
     const source = await this.uploadSourceFor(ctx, patientOf(parsed.resources), filename, now);
     return { source, parsed, format, filename };
   }
@@ -594,8 +639,11 @@ export class SourcesManager extends BaseManager {
       let fhir: Buffer;
       // XML only when its root IS a ClinicalDocument: the viewer's stylesheet merely mentions one.
       const xml = entry.bytes.subarray(0, 64).toString('utf8').replace(/^\uFEFF/, '').trimStart().startsWith('<');
-      const converter = xml && !isCdaDocument(entry.bytes) ? undefined : (this.options.converters ?? []).find((c) => c.canHandle(entry.bytes, base));
-      if (converter) fhir = await converter.convert(entry.bytes);
+      // Documents are NOT kept from a zip (yourphr#737): a portal's zip packs its viewer's images and
+      // a printable copy beside the records, and those are not the person's documents. Importing a
+      // folder of documents is yourphr#939.
+      const converter = xml && !isCdaDocument(entry.bytes) ? undefined : (this.options.converters ?? []).find((c) => c.formatId !== DOCUMENT_FORMAT && c.canHandle(entry.bytes, base));
+      if (converter) fhir = await converter.convert(entry.bytes, base);
       else if (/\.(json|ndjson|jsonl|phr)$/.test(base)) fhir = entry.bytes;
       else continue;
       documents++;

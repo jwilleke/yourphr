@@ -197,7 +197,8 @@ export function parseFhirUpload(bytes: Buffer): ParsedUpload {
   const out: ParsedUpload = { resources: [], skipped: [] };
   const text = bytes.toString('utf8').replace(/^﻿/, '').trim();
   if (text === '') throw new UploadFormatError('the file is empty');
-  if (text.startsWith('%PDF')) throw new UploadFormatError('PDF files cannot be imported yet — upload the FHIR (JSON) or C-CDA (XML) export from your portal instead');
+  // Reached only when no document converter claimed the file (yourphr#737 keeps a PDF uploaded on its own).
+  if (text.startsWith('%PDF')) throw new UploadFormatError('a PDF is not a FHIR record — upload it on its own to keep it as a document, or upload the FHIR (JSON) or C-CDA (XML) export from your portal');
   if (text.startsWith('<')) throw new UploadFormatError('the file is XML but not a C-CDA document (no ClinicalDocument) — FHIR XML is not supported; upload FHIR JSON instead');
   if (!text.startsWith('{')) throw new UploadFormatError('the file is not FHIR JSON, NDJSON or C-CDA XML');
 
