@@ -10,10 +10,11 @@ import { buildZip } from '../src/upload/__tests__/zip-fixture.js';
 import { reporter } from './lib/scrub.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import Database from 'better-sqlite3-multiple-ciphers';
-import { stageRestore } from '../src/app/providers/sqlite-backup.js';
+import { readBackupPayloads, stageRestore } from '../src/app/providers/sqlite-backup.js';
 import { SqliteGlossaryCache } from '../src/app/providers/SqliteGlossaryCache.js';
 import { assembleApp, sourceShape } from '../src/app.js';
 import { ApiContext } from '../src/framework/ApiContext.js';
@@ -749,8 +750,26 @@ async function main(): Promise<void> {
     dbInfo.body.data['encryption_enabled'] === true && dbInfo.body.data['integrity_ok'] === null && dbInfo.body.data['users'] >= 3 && dbInfo.body.data['sources'] >= 1
       && dbInfo.body.data['size_bytes'] > 0 && dbInfo.body.data['backups_unavailable'] === '' && dbInfo.body.data['schedule']['days'] === 'daily' && dbInfo.body.data['backup_health']['schedule_enabled'] === false
       && Array.isArray(dbInfo.body.data['backups']));
+  // A future file logger writes here; the operator decided logs stay outside backups (#893).
+  const logMarker = `synthetic-log-${randomUUID()}`;
+  mkdirSync(join(dir, 'logs'), { recursive: true });
+  writeFileSync(join(dir, 'logs', 'app.log'), logMarker);
   const took = await adminJson('/api/secure/admin/database/backup', { method: 'POST' });
   const backupPath = String(took.body.data['path']);
+  const decrypted = new Database(backupPath, { readonly: true });
+  decrypted.pragma("cipher='sqlcipher'");
+  decrypted.pragma("key='travelling-copy-key'");
+  const tables = (decrypted.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((row) => row.name);
+  const contents = tables.map((name) => JSON.stringify(decrypted.prepare(`SELECT * FROM "${name.replace(/"/g, '""')}"`).all(), (_key, value: unknown) => {
+    const blob = value as { type?: string; data?: number[] } | null;
+    return blob?.type === 'Buffer' && Array.isArray(blob.data) ? Buffer.from(blob.data).toString('utf8') : value;
+  })).join('\n');
+  const payloads = readBackupPayloads(backupPath, 'travelling-copy-key');
+  decrypted.close();
+  check('the encrypted instance backup keeps configuration but excludes the synthetic on-disk log',
+    readFileSync(join(dir, 'logs', 'app.log'), 'utf8') === logMarker && !!payloads['configuration']
+      && !JSON.stringify(payloads).includes(logMarker) && !contents.includes(logMarker)
+      && !tables.some((name) => /(^|\/)logs(\/|$)/i.test(name)) && !Object.keys(payloads).some((name) => /(^|\/)logs(\/|$)/i.test(name)));
   const appHalf = stageRestore(backupPath, 'travelling-copy-key', join(dir, 'probe-app.db'), '', (t) => t === 'auth_users' || t === 'connected_sources');
   const recordsHalf = stageRestore(backupPath, 'travelling-copy-key', join(dir, 'probe-records.db'), '', (t) => t === 'resources');
   const probe = new Database(join(dir, 'probe-app.db'));
