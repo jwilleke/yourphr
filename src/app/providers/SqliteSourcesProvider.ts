@@ -1,6 +1,6 @@
 /** The connected_sources and dynamic_clients tables in the app database (yourphr#612). */
 import type Database from 'better-sqlite3-multiple-ciphers';
-import { BaseSourcesProvider, type ConnectedSource, type DynamicClient, type NewSource } from './BaseSourcesProvider.js';
+import { BaseSourcesProvider, type ConnectedSource, type DocumentCounts, type DocumentState, type DocumentStatus, type DynamicClient, type NewSource } from './BaseSourcesProvider.js';
 
 export class SqliteSourcesProvider extends BaseSourcesProvider {
   constructor(private readonly db: InstanceType<typeof Database>) {
@@ -30,6 +30,22 @@ export class SqliteSourcesProvider extends BaseSourcesProvider {
       registration_access_token TEXT NOT NULL DEFAULT '',
       registration_client_uri TEXT NOT NULL DEFAULT '',
       registered_at TEXT NOT NULL
+    )`);
+    // Where each document a source's records point at stands (yourphr#776). No content, no PHI: the
+    // bytes live in the records store as a Binary, this only remembers what the fetch did.
+    db.exec(`CREATE TABLE IF NOT EXISTS document_fetches (
+      source_id INTEGER NOT NULL,
+      binary_id TEXT NOT NULL,
+      owner TEXT NOT NULL DEFAULT '',
+      state TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      http_status INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_attempt_at INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at INTEGER NOT NULL DEFAULT 0,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      content_type TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (source_id, binary_id)
     )`);
   }
 
@@ -96,6 +112,7 @@ export class SqliteSourcesProvider extends BaseSourcesProvider {
   }
 
   async remove(id: number): Promise<void> {
+    this.db.prepare('DELETE FROM document_fetches WHERE source_id = ?').run(id);
     this.db.prepare('DELETE FROM dynamic_clients WHERE source_id = ?').run(id);
     this.db.prepare('DELETE FROM connected_sources WHERE id = ?').run(id);
   }
@@ -112,5 +129,35 @@ export class SqliteSourcesProvider extends BaseSourcesProvider {
   async dynamicClientFor(sourceId: number): Promise<DynamicClient | undefined> {
     const row = this.db.prepare('SELECT * FROM dynamic_clients WHERE source_id = ?').get(sourceId) as Record<string, string> | undefined;
     return row ? { clientId: row['client_id'] ?? '', clientSecret: row['client_secret'] ?? '', registrationAccessToken: row['registration_access_token'] ?? '', registrationClientUri: row['registration_client_uri'] ?? '' } : undefined;
+  }
+
+  async documentStatuses(sourceId: number): Promise<Map<string, DocumentStatus>> {
+    const rows = this.db.prepare('SELECT * FROM document_fetches WHERE source_id = ?').all(sourceId) as Record<string, unknown>[];
+    return new Map(rows.map((r) => [r['binary_id'] as string, {
+      binaryId: r['binary_id'] as string, owner: r['owner'] as string, state: r['state'] as DocumentState, reason: r['reason'] as string,
+      httpStatus: r['http_status'] as number, attempts: r['attempts'] as number, lastAttemptAt: r['last_attempt_at'] as number,
+      nextAttemptAt: r['next_attempt_at'] as number, sizeBytes: r['size_bytes'] as number, contentType: r['content_type'] as string,
+    }]));
+  }
+
+  async saveDocumentStatus(sourceId: number, s: DocumentStatus): Promise<void> {
+    this.db
+      .prepare(`INSERT INTO document_fetches (source_id, binary_id, owner, state, reason, http_status, attempts, last_attempt_at, next_attempt_at, size_bytes, content_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_id, binary_id) DO UPDATE SET owner=excluded.owner, state=excluded.state, reason=excluded.reason, http_status=excluded.http_status,
+                  attempts=excluded.attempts, last_attempt_at=excluded.last_attempt_at, next_attempt_at=excluded.next_attempt_at, size_bytes=excluded.size_bytes, content_type=excluded.content_type`)
+      .run(sourceId, s.binaryId, s.owner, s.state, s.reason.slice(0, 300), s.httpStatus, s.attempts, s.lastAttemptAt, s.nextAttemptAt, s.sizeBytes, s.contentType);
+  }
+
+  async documentCounts(sourceId: number): Promise<DocumentCounts> {
+    const counts: DocumentCounts = { stored: 0, retry: 0, unavailable: 0, 'too-large': 0, invalid: 0 };
+    for (const r of this.db.prepare('SELECT state, COUNT(*) AS n FROM document_fetches WHERE source_id = ? GROUP BY state').all(sourceId) as { state: DocumentState; n: number }[]) {
+      if (r.state in counts) counts[r.state] = r.n;
+    }
+    return counts;
+  }
+
+  async resetDocumentRetries(sourceId: number): Promise<void> {
+    this.db.prepare("UPDATE document_fetches SET next_attempt_at = 0 WHERE source_id = ? AND state IN ('retry', 'unavailable', 'invalid')").run(sourceId);
   }
 }

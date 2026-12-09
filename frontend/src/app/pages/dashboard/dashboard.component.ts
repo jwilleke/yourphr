@@ -48,7 +48,10 @@ export const DEFAULT_TILES: DashboardTile[] = [
   {id: 'immunizations', label: 'Immunizations', clinicalLabel: 'Vaccinations', icon: 'fa-solid fa-syringe', route: '/immunizations', resourceTypes: ['Immunization'], count: 0, color: 'green', unit: 'on file'},
   {id: 'visits', label: 'Visits & Notes', clinicalLabel: 'Encounters', icon: 'fa-solid fa-notes-medical', route: '/medical-history', resourceTypes: ['Encounter'], count: 0, color: 'teal', unit: 'encounters'},
   {id: 'procedures', label: 'Procedures', clinicalLabel: 'Procedures & surgeries', icon: 'fa-solid fa-user-nurse', route: '/procedures', resourceTypes: ['Procedure'], count: 0, color: 'purple', unit: 'procedures'},
-  {id: 'documents', label: 'Documents', clinicalLabel: 'Clinical documents & files', icon: 'fa-solid fa-file-medical', route: '/medical-history', resourceTypes: ['DocumentReference', 'Media', 'Binary'], count: 0, color: 'gray', unit: 'documents'},
+  // Counts documents, not the files stored behind them (#776). A DocumentReference IS the document; its
+  // Binary is the file body the sync now fetches and stores, so counting both showed every fetched
+  // document twice. Binary stays out of every tile's resourceTypes.
+  {id: 'documents', label: 'Documents', clinicalLabel: 'Clinical documents & files', icon: 'fa-solid fa-file-medical', route: '/medical-history', resourceTypes: ['DocumentReference', 'Media'], count: 0, color: 'gray', unit: 'documents'},
   // Counts ONLY Practitioner, because /practitioners lists only practitioners (#525). It previously
   // summed Practitioner + Organization + CareTeam, so the tile promised a number the page could not
   // show — 4 on the seed data, 2 rows on arrival — and called the total "practitioners" when most of

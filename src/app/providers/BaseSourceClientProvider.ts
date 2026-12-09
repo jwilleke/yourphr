@@ -7,6 +7,8 @@
 import type { RecordsWriter } from './BaseRecordsProvider.js';
 import type { ConnectedSource } from './BaseSourcesProvider.js';
 import type { SourceCapability } from '../../sources/capability.js';
+import type { AttachmentRef } from '../../sources/attachments.js';
+import type { Binary } from '@medplum/fhirtypes';
 
 export interface RefreshedTokens {
   accessToken: string;
@@ -101,6 +103,14 @@ export abstract class BaseSourceClientProvider {
   abstract fetchEverything(source: ConnectedSource, accessToken: string, writer: RecordsWriter, maxPages: number): Promise<FetchReport>;
 
   abstract fetchPages(source: ConnectedSource, resourceType: string, accessToken: string, writer: RecordsWriter, maxPages: number): Promise<FetchReport>;
+
+  /**
+   * One document a record points at (yourphr#776): the `Binary` its attachment names, fetched with
+   * the source's token. Yields the resource and stores nothing — the caller writes it through the
+   * door. Throws `AttachmentFetchError` for a document that could not be had, which the caller
+   * records and moves past; it never throws for a reason that belongs to the whole sync.
+   */
+  abstract fetchDocument(source: ConnectedSource, accessToken: string, ref: AttachmentRef, maxBytes: number): Promise<Binary>;
 }
 
 /** The inert default: nothing is reached, and every attempt says so rather than pretending. */
@@ -115,4 +125,5 @@ export class NullSourceClientProvider extends BaseSourceClientProvider {
   async readCapability(): Promise<{ capability?: SourceCapability; reason: string }> { return { reason: 'no source client is configured' }; }
   async fetchEverything(): Promise<FetchReport> { return this.refuse('nothing can be synced'); }
   async fetchPages(): Promise<FetchReport> { return this.refuse('nothing can be synced'); }
+  async fetchDocument(): Promise<Binary> { return this.refuse('nothing can be synced'); }
 }
