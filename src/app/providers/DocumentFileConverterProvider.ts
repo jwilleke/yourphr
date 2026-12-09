@@ -13,6 +13,7 @@
  * under the general upload cap that a whole-record FHIR export needs.
  */
 import { ApiError } from '../../framework/ApiContext.js';
+import { UploadFormatError } from '../../upload/index.js';
 import { documentBundle, sniffDocument } from '../../upload/documents.js';
 import { BaseDocumentConverterProvider, type ConverterStatus } from './BaseDocumentConverterProvider.js';
 
@@ -39,6 +40,12 @@ export class DocumentFileConverterProvider extends BaseDocumentConverterProvider
   }
 
   async convert(bytes: Buffer, filename = ''): Promise<Buffer> {
+    // Part 10's 128-byte preamble and DICM prefix must be followed by at
+    // least an eight-byte File Meta element header. Keep recognition separate
+    // so the upload reports a damaged file instead of an unknown format.
+    if (bytes.length < 140 && sniffDocument(bytes)?.contentType === 'application/dicom') {
+      throw new UploadFormatError('the DICOM file has a truncated header — copy or download it again');
+    }
     const configured = this.maxBytes();
     const cap = configured > 0 ? configured : DEFAULT_DOCUMENT_MAX_BYTES;
     if (bytes.length > cap) {

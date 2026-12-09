@@ -23,6 +23,23 @@ describe('DocumentFileConverterProvider', () => {
     expect(out.entry[1].resource.content[0].attachment.title).toBe('letter.pdf');
   });
 
+  it('keeps DICOM recognition and accepts complete synthetic headers across transfer syntaxes', async () => {
+    const converter = new DocumentFileConverterProvider();
+    const prefix = Buffer.concat([Buffer.alloc(128), Buffer.from('DICM')]);
+    expect(converter.canHandle(prefix)).toBe(true);
+    for (const bytes of [
+      syntheticDicom(),
+      syntheticDicom({ implicitVr: true }),
+      syntheticDicom({ transferSyntax: '1.2.840.10008.1.2.2' }),
+      syntheticDicom({ transferSyntax: '1.2.840.10008.1.2.1.99' }),
+    ]) {
+      expect(converter.canHandle(bytes)).toBe(true);
+      const bundle = JSON.parse((await converter.convert(bytes, 'scan.dcm')).toString('utf8'));
+      expect(bundle.entry[0].resource.contentType).toBe('application/dicom');
+      expect(Buffer.from(bundle.entry[0].resource.data, 'base64')).toEqual(bytes);
+    }
+  });
+
   it('refuses a document over its cap with a 413 that names the setting; an unset cap falls back to the default', async () => {
     const small = new DocumentFileConverterProvider(() => 10);
     const err = await small.convert(syntheticPdf(), 'big.pdf').catch((e: ApiError) => e);
