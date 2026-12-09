@@ -57,6 +57,9 @@
     "@medplum/definitions": "5.2.18",
     "fhirpath": "5.2.1"
   },
+  "overrides": {
+    "fast-xml-parser": "5.12.1"
+  },
   "bundleDependencies": [
     "@medplum/ccda",
     "@medplum/core",
