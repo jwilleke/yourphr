@@ -728,18 +728,6 @@ describe('SourcesManager — upload (yourphr#736) and C-CDA (yourphr#735)', () =
     expect(await sources.list(alice)).toEqual([]);
   });
 
-  it('refuses a truncated DICOM meta header before creating a source', async () => {
-    const prefix = Buffer.concat([Buffer.alloc(128), Buffer.from('DICM')]);
-    for (const bytes of [prefix, Buffer.concat([prefix, Buffer.alloc(7)])]) {
-      for (const upload of [sources.importUpload.bind(sources), sources.startUpload.bind(sources)]) {
-        const err = await upload(alice, { filename: 'scan.dcm', bytes }, NOW).catch((e: ApiError) => e);
-        expect(err).toMatchObject({ status: 400, message: expect.stringContaining('copy or download it again') });
-      }
-    }
-    expect(await sources.list(alice)).toEqual([]);
-    expect(recordsProvider.rows.size).toBe(0);
-  });
-
   it('a C-CDA document is converted first, then imported like any FHIR file', async () => {
     const out = await sources.importUpload(alice, { filename: 'summary.xml', bytes: Buffer.from('<CCD/>') }, NOW);
     expect(converter.converted).toEqual(['<CCD/>']);
@@ -771,6 +759,19 @@ describe('SourcesManager — upload (yourphr#736) and C-CDA (yourphr#735)', () =
   });
 
   // --- PDF, DICOM and images kept as documents (yourphr#737) ---
+
+  it('refuses a truncated DICOM meta header before creating a source', async () => {
+    const prefix = Buffer.concat([Buffer.alloc(128), Buffer.from('DICM')]);
+    for (const bytes of [prefix, Buffer.concat([prefix, Buffer.alloc(7)])]) {
+      for (const upload of [sources.importUpload.bind(sources), sources.startUpload.bind(sources)]) {
+        const err = await upload(alice, { filename: 'scan.dcm', bytes }, NOW).catch((e: ApiError) => e);
+        expect(err).toMatchObject({ status: 400, message: expect.stringContaining('copy or download it again') });
+      }
+    }
+    expect(await sources.list(alice)).toEqual([]);
+    expect(recordsProvider.rows.size).toBe(0);
+  });
+
 
   it('a PDF is kept as a document: a Binary and a DocumentReference about the account holder, in the one documents source', async () => {
     const out = await sources.importUpload(alice, { filename: 'C:\\scans\\Letter.pdf', bytes: syntheticPdf() }, NOW);
