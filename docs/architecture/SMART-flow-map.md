@@ -2,6 +2,8 @@
 
 Derived only from this repository’s source. Paths are relative to the repo root.
 
+> __This map describes the Go stack.__ The `backend/` and `fasten-sources-stub/` paths below no longer exist. In the TypeScript server the same routes are in `src/server.ts` (`/healthz`, `/api/secure/source/relay-config`, `/api/secure/provider-catalog/connectable` and `/api/secure/provider-catalog/:id/authorize|connect`), relay resolution is in `src/app/providers/RelayProvider.ts`, and the relay itself is `relay/main.go`. A full rewrite of this map is still to do. To check an instance by hand, use the [manual SMART connect checklist](../development/smart-connect-checklist.md).
+
 ---
 
 ## Packages and entry points
