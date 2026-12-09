@@ -21,7 +21,8 @@ import { JWKS_NONPROD_PATH, JWKS_PATH, type JwkSet } from './sources/client-key.
 import { accessCategoryFor, consentNow, consentStatus, writeCategoryFor } from './account/index.js';
 import { healthKeyRefusal } from './app/health/key-required.js';
 import { appLog, VALID_LEVELS, type LogLevel } from './log/index.js';
-import { RequestStalls } from './log/request-stalls.js';
+import { DEFAULT_STALL_MS, RequestStalls } from './log/request-stalls.js';
+import { routePattern } from './log/route-pattern.js';
 import { randomUUID } from 'node:crypto';
 import {createServer, IncomingMessage, ServerResponse} from 'node:http';
 import { applySecurityHeaders, reportOnlyForWebDir } from './security-headers.js';
@@ -435,7 +436,9 @@ export function createYourPhrServer(options: ServerOptions) {
 
   // Hashed once from the index.html this server serves (yourphr#813) — the file does not change under it.
   const reportOnly = reportOnlyForWebDir(options.webDir);
-  const stalls = new RequestStalls((message) => appLog.warn(message));
+  // The stall threshold is a setting (yourphr#909), read on each check once the engine is up.
+  let stallThresholdMs = DEFAULT_STALL_MS;
+  const stalls = new RequestStalls((message) => appLog.warn(message), () => stallThresholdMs);
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const started = performance.now();
     const method = req.method ?? '-';
@@ -469,7 +472,9 @@ export function createYourPhrServer(options: ServerOptions) {
     });
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      inFlight.path = url.pathname;
+      // The route pattern, not the raw path: every later log line for this request (the request
+      // line, the slow warning, a stall sample, the 500 line) reads inFlight.path (yourphr#909).
+      inFlight.path = routePattern(url.pathname);
       const engine = await engineReady;
       // yourphr#314: the manager can exist with health OFF, only so account deletion reaches a sample
       // file left from when it was on. The routes exist only while health is on.
@@ -480,6 +485,8 @@ export function createYourPhrServer(options: ServerOptions) {
         if (level === 'off' || VALID_LEVELS.includes(level as LogLevel)) requestLogLevel = level as LogLevel | 'off';
         const threshold = web.getInt('yourphr.web.request-log.slow-ms');
         if (Number.isFinite(threshold) && threshold > 0) slowRequestMs = threshold;
+        const stallThreshold = web.getInt('yourphr.web.request-log.stall-ms');
+        stallThresholdMs = Number.isFinite(stallThreshold) && stallThreshold > 0 ? stallThreshold : DEFAULT_STALL_MS;
       }
       applySecurityHeaders(res, url.pathname, {
         connectSrc: web ? web.getStringList('yourphr.web.csp.connect-src') : [],
@@ -2162,7 +2169,7 @@ export function createYourPhrServer(options: ServerOptions) {
         if (typeof retryAfter === 'number') res.setHeader('Retry-After', String(retryAfter));
         const cause = (err as Error & { cause?: unknown }).cause as Error | undefined;
         if (err.status === 503 && cause) {
-          appLog.warn(`request deferred ${req.method ?? ''} ${(req.url ?? '/').split('?')[0] ?? '/'}: ${cause.name ?? 'Error'}${(cause as { code?: unknown }).code ? ` ${String((cause as { code?: unknown }).code)}` : ''}: ${String(cause.message ?? cause).slice(0, 300)}`);
+          appLog.warn(`request deferred ${req.method ?? ''} ${inFlight.path}: ${cause.name ?? 'Error'}${(cause as { code?: unknown }).code ? ` ${String((cause as { code?: unknown }).code)}` : ''}: ${String(cause.message ?? cause).slice(0, 300)}`);
         }
         send(res, err.status, {success: false, error: err.message, ...err.extra});
         return;

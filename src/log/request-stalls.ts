@@ -4,7 +4,8 @@ interface InFlightRequest {
 }
 
 const POLL_MS = 250;
-const STALL_MS = 1000;
+/** yourphr.web.request-log.stall-ms when it is unset or not a positive number. */
+export const DEFAULT_STALL_MS = 1000;
 const MAX_REQUESTS_IN_WARNING = 5;
 
 /** Report scheduler delay and the requests that were in flight when it was detected. */
@@ -13,7 +14,19 @@ export class RequestStalls {
   private timer: NodeJS.Timeout | undefined;
   private nextTick = 0;
 
-  constructor(private readonly warn: (message: string) => void) {}
+  /**
+   * `thresholdMs` is read on every check, so a change to yourphr.web.request-log.stall-ms on
+   * Admin -> Configuration applies without a restart, like the other request-log settings.
+   */
+  constructor(
+    private readonly warn: (message: string) => void,
+    private readonly thresholdMs: () => number = () => DEFAULT_STALL_MS,
+  ) {}
+
+  private threshold(): number {
+    const value = this.thresholdMs();
+    return Number.isFinite(value) && value > 0 ? value : DEFAULT_STALL_MS;
+  }
 
   start(): void {
     if (this.timer) return;
@@ -44,8 +57,9 @@ export class RequestStalls {
     if (!this.timer) return;
     const now = performance.now();
     const late = now - this.nextTick;
-    if (tick || late >= STALL_MS) this.nextTick = now + POLL_MS;
-    if (late < STALL_MS) return;
+    const stallMs = this.threshold();
+    if (tick || late >= stallMs) this.nextTick = now + POLL_MS;
+    if (late < stallMs) return;
 
     const requests: string[] = [];
     for (const { method, path } of this.active) {

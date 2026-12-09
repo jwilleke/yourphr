@@ -1427,6 +1427,33 @@ async function main(): Promise<void> {
         && lines.every((line) => !line.includes('stall-sample-query')));
   }
 
+  // --- the request log names the route, never the ids in the path (yourphr#909) ---
+  {
+    const marker = 'phi-marker-7c1e';
+    const before = appLog.recent().length;
+    for (const p of [
+      `/api/secure/resource/fhir/${marker}-source/${marker}-record?sourceResourceID=${marker}-query`,
+      `/api/secure/source/${marker}-source/summary`,
+      `/api/secure/users/${marker}-user/profile`,
+      `/sources/callback/${marker}-state`,
+      `/${marker}-unknown-page`,
+    ]) {
+      const r = await fetch(`${base}${p}`, { ...authed(adminToken), redirect: 'manual' });
+      await r.text();
+    }
+    // Only the lines these requests added: earlier checks use their own markers.
+    const added = appLog.recent().slice(before);
+    const httpLines = added.filter((line) => line.includes('http: '));
+    check('the request log writes route patterns, never the ids, query strings or unknown paths a request carried',
+      !added.some((line) => line.includes(marker))
+        && httpLines.some((line) => line.includes('http: GET /api/secure/resource/fhir/:sourceId/:resourceId '))
+        && httpLines.some((line) => line.includes('http: GET /api/secure/source/:id/summary '))
+        && httpLines.some((line) => line.includes('http: GET /api/secure/users/:username/profile '))
+        && httpLines.some((line) => line.includes('http: GET /sources/callback/:state '))
+        && httpLines.some((line) => line.includes('http: GET [unmatched] ')),
+      httpLines.join(' | '));
+  }
+
   // --- a 500 answers generically and logs with an id (yourphr#816) ---
   {
     const records = app.engine.managers.records as unknown as { searchIndex: (...a: unknown[]) => unknown };

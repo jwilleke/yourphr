@@ -38,11 +38,11 @@ In order, inside `createYourPhrServer`:
 
 A route added anywhere below step 7 inherits all of it. Do not add a route above step 3 unless it is meant to be public.
 
-When the response finishes, the server logs the method, URL pathname, status, and elapsed time. Unexpected 500 responses include the same error ID shown to the caller. Query strings, headers, and bodies are excluded from the completion log. Set `yourphr.web.request-log.level` to control the regular completion lines, or to `off` to suppress them. Slow requests still warn at `yourphr.web.request-log.slow-ms` (default 1,000 ms). Successful event streams are exempt from the slow-request warning.
+When the response finishes, the server logs the method, the route pattern, status, and elapsed time. The route pattern names the route rather than the raw path, so the ids in it are replaced by placeholders (`GET /api/secure/resource/fhir/:sourceId/:resourceId 200 3ms`); a path that matches no route is logged as `[unmatched]`, and a static file of the web app as `/[asset]`. Unexpected 500 responses include the same error ID shown to the caller. Query strings, headers, and bodies are excluded from the completion log. Set `yourphr.web.request-log.level` to control the regular completion lines, or to `off` to suppress them. Slow requests still warn at `yourphr.web.request-log.slow-ms` (default 1,000 ms). Successful event streams are exempt from the slow-request warning.
 
 If the connection closes before the response finishes, the log records `aborted` in place of a completed status. Slow aborted requests also warn. Disconnecting after an event stream is established is an expected end to its subscription.
 
-When the event loop recovers from a timer delay of at least one second, the server logs a stall warning with a sample of the requests still in flight. Open event-stream subscriptions are excluded from that sample once the stream is established.
+When the event loop recovers from a timer delay of at least `yourphr.web.request-log.stall-ms` (default 1,000 ms), the server logs a stall warning with a sample of the requests still in flight. Open event-stream subscriptions are excluded from that sample once the stream is established.
 
 ## How to add a route
 
