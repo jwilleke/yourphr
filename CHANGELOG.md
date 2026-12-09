@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.27.1](https://github.com/jwilleke/yourphr/compare/v3.27.0...v3.27.1) (2026-12-09)
+
+__A request the browser gives up on is now logged, and the health-records add-on builds against the current ngdpbase types.__
+
+### Bug Fixes
+
+- __A request that the client abandons is logged__ ([#1119](https://github.com/jwilleke/yourphr/pull/1119), [#909](https://github.com/jwilleke/yourphr/issues/909)): when a browser or app closes the connection before the server finishes responding, the server writes one request line marked `aborted` with the time elapsed, and a slow one also warns. Before, such a request left no line at all. Query strings, headers and bodies are still never logged, and closing an event-stream tab, which is a normal end, writes nothing.
+- __The health-records add-on builds against ngdpbase-types 5.52.0__ ([#1123](https://github.com/jwilleke/yourphr/pull/1123), [#1121](https://github.com/jwilleke/yourphr/issues/1121)): the add-on's two access refusals now carry an empty `policyIds` list, which 5.52.0 requires. Both still refuse exactly as before.
+
+### Internal
+
+- A backup check keeps persistent logs out of instance backups ([#1118](https://github.com/jwilleke/yourphr/pull/1118), [#893](https://github.com/jwilleke/yourphr/issues/893)): the app test harness now confirms an instance backup holds the configuration but not the on-disk log.
+
 ## [3.27.0](https://github.com/jwilleke/yourphr/compare/v3.26.0...v3.27.0) (2026-12-08)
 
 __The server logs each completed request and warns on slow ones, and a backup made from an unencrypted database can be restored.__
