@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.27.0](https://github.com/jwilleke/yourphr/compare/v3.26.0...v3.27.0) (2026-12-08)
+
+__The server logs each completed request and warns on slow ones, and a backup made from an unencrypted database can be restored.__
+
+### Features
+
+- __Completed requests are logged, and slow ones warn__ ([#1086](https://github.com/jwilleke/yourphr/pull/1086), [#909](https://github.com/jwilleke/yourphr/issues/909)): when a response finishes, the server logs its method, path, status and time taken, and an unexpected 500 includes the error ID the caller saw. Query strings, headers and bodies are not logged. A request slower than 1,000 ms logs a warning, except a successful event stream, which stays open by design. When the event loop was blocked for a second or more, the server logs a stall warning with a sample of the requests then in flight. Set `yourphr.web.request-log.level` (default `info`, or `off` to hide the per-request line) and `yourphr.web.request-log.slow-ms` to change this. After this release every instance logs one line per request unless the level is set to `off`.
+
+### Bug Fixes
+
+- __A backup made from an unencrypted database can be restored__ ([#1083](https://github.com/jwilleke/yourphr/pull/1083), [#363](https://github.com/jwilleke/yourphr/issues/363)): when the source database had no key, the backup was encrypted with a different cipher than the one restore opens, so restore failed with "file is not a database" despite the right passphrase. A backup now always uses the SQLCipher cipher, whether the source is encrypted or not. Backups still need the backup encryption key; no unencrypted backup is written.
+
 ## [3.26.0](https://github.com/jwilleke/yourphr/compare/v3.25.0...v3.26.0) (2026-12-06)
 
 __You can edit your name and email, clinical and social history findings have their own page, and last sign-in and sign-in counts are recorded.__
