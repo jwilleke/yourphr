@@ -10,7 +10,7 @@ import { healthRecordsOnFor } from '../preferences.js';
 import { PGHD_TAG, isPatientNote, noteText } from '../managers/notes.js';
 
 const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow' });
+const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] });
 const caller = (username: string, actingFor?: string): PhrCaller => ({
   subject: { username: actingFor ?? username, roles: ['reader'], isAuthenticated: true, ...(actingFor ? { viaProxy: { actor: username } } : {}) } as unknown as PermissionSubject,
   ipAddress: undefined,

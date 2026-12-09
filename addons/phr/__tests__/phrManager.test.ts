@@ -27,8 +27,8 @@ function caller(username: string | null, opts: { actingFor?: string } = {}): Phr
   };
 }
 
-const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow' });
-const denyAll = async (): Promise<Decision> => ({ permit: false, applicable: true, reason: 'test-deny' });
+const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] });
+const denyAll = async (): Promise<Decision> => ({ permit: false, applicable: true, reason: 'test-deny', policyIds: [] });
 
 const observation = (id: string, text: string) => ({ resourceType: 'Observation', id, code: { text } });
 
