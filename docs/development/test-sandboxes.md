@@ -199,6 +199,8 @@ Expect HTTP 200 JSON with `authorization_endpoint`, `token_endpoint`, and `code_
 
 ## Relay & config
 
+To prove a whole instance can connect, follow the [manual SMART connect checklist](smart-connect-checklist.md).
+
 All SMART connects route the provider redirect through the __relay__; the redirect URI you register with each provider must match the relay callback exactly. Two settings on Admin → Configuration, because the backend and the provider reach the relay differently ([#399](https://github.com/jwilleke/yourphr/issues/399)): `yourphr.relay.url` is where the backend polls `/pending` (in-cluster: `http://yourphr-relay.yourphr.svc:8080`), while `yourphr.relay.public-url` is the public origin the provider redirects the browser to — `<that>/callback` is the value you register. The public one defaults to `yourphr.relay.url`, and with neither set the project relay `https://relay.nerdsbythehour.com` is shown as the built-in default. The shared secret is the one environment variable, `YOURPHR_RELAY_SECRET`; without it no connect completes. `YOURPHR_RELAY_URL` and `YOURPHR_RELAY_PUBLIC_URL` are not read in v3 ([#870](https://github.com/jwilleke/yourphr/issues/870)). Confirm what your instance resolved with `GET /api/secure/source/relay-config`. See [`../../relay/README.md`](../../relay/README.md), [`deployment/README.md`](../deployment/README.md) and [`FHIR/fhir-testing.md`](../FHIR/fhir-testing.md).
 
 ## Automated tests (Playwright)
