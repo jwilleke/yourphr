@@ -14,7 +14,7 @@ In clinical health records and HL7/FHIR value sets, __SNOMED CT__ uses specific 
 
 ---
 
-### 1. Tobacco & Smoking Use
+## 1. Tobacco & Smoking Use
 
 - __Current daily smoker:__ `449868002` — *Smokes tobacco daily (finding)*
 - __Current occasional / light smoker:__ `428041000124106` — *Occasional tobacco smoker (finding)*
@@ -26,7 +26,7 @@ In clinical health records and HL7/FHIR value sets, __SNOMED CT__ uses specific 
 
 ---
 
-### 2. Alcohol Use
+## 2. Alcohol Use
 
 - __Current non-drinker:__ `105542008` — *Current non-drinker of alcohol (finding)*
 - __Lifetime non-drinker:__ `783261004` — *Lifetime non-drinker of alcohol (finding)*
@@ -37,7 +37,7 @@ In clinical health records and HL7/FHIR value sets, __SNOMED CT__ uses specific 
 
 ---
 
-### 3. Marital Status
+## 3. Marital Status
 
 - __Married:__ `87915002` — *Married (finding)*
 - __Never married:__ `125725006` — *Single, never married (finding)*
@@ -46,6 +46,6 @@ In clinical health records and HL7/FHIR value sets, __SNOMED CT__ uses specific 
 
 ---
 
-### Practical Caveat for Health Records
+## Practical Caveat for Health Records
 
 Different EHRs, countries, and FHIR implementation guides (such as US Core, IPS, or registry specifications) select from slightly different SNOMED CT subsets, and some systems pair SNOMED CT answers with __LOINC__ question codes (for example, smoking status or marital status survey questions).
