@@ -728,6 +728,15 @@ describe('SourcesManager — upload (yourphr#736) and C-CDA (yourphr#735)', () =
     expect(await sources.list(alice)).toEqual([]);
   });
 
+  it('refuses an all-zero upload with re-copy guidance before creating a source', async () => {
+    for (const upload of [sources.importUpload.bind(sources), sources.startUpload.bind(sources)]) {
+      const err = await upload(alice, { filename: 'scan.dcm', bytes: Buffer.alloc(4096) }, NOW).catch((e: ApiError) => e);
+      expect(err).toMatchObject({ status: 400, message: expect.stringContaining('copy or download it again') });
+    }
+    expect(await sources.list(alice)).toEqual([]);
+    expect(recordsProvider.rows.size).toBe(0);
+  });
+
   it('a C-CDA document is converted first, then imported like any FHIR file', async () => {
     const out = await sources.importUpload(alice, { filename: 'summary.xml', bytes: Buffer.from('<CCD/>') }, NOW);
     expect(converter.converted).toEqual(['<CCD/>']);

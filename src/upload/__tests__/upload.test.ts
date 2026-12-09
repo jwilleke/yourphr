@@ -12,6 +12,11 @@ import { UploadFormatError, cdaPatientId, isCdaDocument, looksLikeCda, parseFhir
 const buf = (s: string): Buffer => Buffer.from(s, 'utf8');
 
 describe('parseFhirUpload', () => {
+  it('explains that a nonempty all-zero file needs another copy, without changing the empty-file error', () => {
+    expect(() => parseFhirUpload(Buffer.alloc(4096))).toThrow('the file contains only zero bytes and may be damaged — copy or download it again');
+    expect(() => parseFhirUpload(Buffer.alloc(0))).toThrow('the file is empty');
+    expect(() => parseFhirUpload(Buffer.from([0, 1, 0]))).toThrow('the file is not FHIR JSON, NDJSON or C-CDA XML');
+  });
   it('reads a Bundle and rewrites urn:uuid references to Type/id', () => {
     const out = parseFhirUpload(buf(JSON.stringify({
       resourceType: 'Bundle',
