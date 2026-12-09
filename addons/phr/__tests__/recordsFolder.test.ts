@@ -20,7 +20,7 @@ const bundle = (...resources: object[]) => ({ resourceType: 'Bundle', type: 'col
 const bytes = (s: string) => new TextEncoder().encode(s);
 
 const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow' });
+const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] });
 function caller(username: string): PhrCaller {
   return {
     subject: { username, roles: ['reader'], isAuthenticated: true } as unknown as PermissionSubject,

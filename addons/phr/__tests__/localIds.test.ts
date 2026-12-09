@@ -61,7 +61,7 @@ describe('phr ids for received records', () => {
 
 describe('importing two servers\' records with the same id (#784)', () => {
   const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-  const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow' });
+  const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] });
   const alice: PhrCaller = {
     subject: { username: 'alice', roles: ['reader'], isAuthenticated: true } as unknown as PermissionSubject,
     ipAddress: '127.0.0.1',

@@ -27,8 +27,8 @@ function caller(username: string | null, opts: { actingFor?: string } = {}): Phr
   };
 }
 
-const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow' });
-const denyAll = async (): Promise<Decision> => ({ permit: false, applicable: true, reason: 'test-deny' });
+const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] });
+const denyAll = async (): Promise<Decision> => ({ permit: false, applicable: true, reason: 'test-deny', policyIds: [] });
 
 const observation = (id: string, text: string) => ({ resourceType: 'Observation', id, code: { text } });
 
@@ -164,6 +164,17 @@ describe('PhrManager', () => {
     gate = null;
     await phr.write(caller('alice'), observation('o1', 'Private'), 'folder');
     expect((await phr.list(caller('alice'), 'Observation')).length).toBe(1);
+  });
+
+  it('hands core a decision with policyIds (empty: no policy decided) when the door refuses on its own rule', async () => {
+    const seen: Decision[] = [];
+    const watching = (username: string): PhrCaller => ({ ...caller(username), enforceDeny: async (_permission: string, decision: Decision) => { seen.push(decision); throw new Refused('x', decision.reason); } });
+    // Not the owner: the door's own rule refuses, after core's PDP permitted.
+    await expect(make().read(watching('bob'), 'Observation', 'o1', 'alice')).rejects.toBeInstanceOf(Refused);
+    // Not opted in: also the door's own rule.
+    await expect(make(allowAll, async () => 'health records are off').list(watching('alice'), 'Observation')).rejects.toBeInstanceOf(Refused);
+    expect(seen.map((d) => d.reason)).toEqual(['not-the-owner', 'not-opted-in']);
+    for (const d of seen) expect(d.policyIds).toEqual([]);
   });
 
   it('never puts an @id in the audit\'s owner: an owner with no account is left out', async () => {

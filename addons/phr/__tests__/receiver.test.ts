@@ -48,7 +48,7 @@ describe('phr.health-records, the import engine\'s door to health records', () =
     const sink = { logAuditEvent: async () => 'id', flushAuditQueue: async () => {} };
     const decide = async (ctx: unknown): Promise<Decision> => {
       decided.push(ctx);
-      return { permit, applicable: true, reason: permit ? 'test-allow' : 'test-deny' };
+      return { permit, applicable: true, reason: permit ? 'test-allow' : 'test-deny', policyIds: [] };
     };
     phr = new PhrManager({ store: new PhrRecordStore(db), decide, recordAudit: (e) => host.recordAuditEvent(sink, e), host, optedIn: async () => null, identityOf: async (c) => `urn:test:${c.username}`, usernameOf: async (id) => id.replace('urn:test:', '') });
   });
@@ -57,7 +57,7 @@ describe('phr.health-records, the import engine\'s door to health records', () =
   const receiver = (over: Partial<ReceiverDeps> = {}) => healthRecordsReceiver({
     records: () => phr,
     healthRecordsOn: async () => on,
-    decide: async (ctx) => { decided.push(ctx); return { permit, applicable: true, reason: permit ? 'test-allow' : 'test-deny' }; },
+    decide: async (ctx) => { decided.push(ctx); return { permit, applicable: true, reason: permit ? 'test-allow' : 'test-deny', policyIds: [] }; },
     pendingConsent: async () => pending,
     keepInVault: async (file, ctx, keep) => {
       if (vaultRefuses) throw new Error(vaultRefuses);

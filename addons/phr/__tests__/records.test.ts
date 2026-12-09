@@ -11,7 +11,7 @@ import { healthRecordsOnFor } from '../preferences.js';
 import { SYNTHETIC_RECORDS } from '../dev/seedSynthetic.js';
 
 const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow' });
+const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] });
 const onFor = (...names: string[]) => healthRecordsOnFor(() => ({
   enabledAddonsFor: async (ctx) => (names.includes(String((ctx as { username?: string }).username)) ? ['phr'] : [])
 }));

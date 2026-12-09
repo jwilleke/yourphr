@@ -90,7 +90,8 @@ interface Target { owner: string; resourceType: string; id?: string }
 /** A call's target before the door resolves it: no owner means the caller's own record. */
 type Asked = Omit<Target, 'owner'> & { owner?: string };
 
-const refusedOwner: Decision = { permit: false, applicable: true, reason: 'not-the-owner' };
+// policyIds is empty: no core policy decided these refusals, phr's own door rule did.
+const refusedOwner: Decision = { permit: false, applicable: true, reason: 'not-the-owner', policyIds: [] };
 
 export class PhrManager {
   constructor(private readonly deps: PhrManagerDeps) {}
@@ -134,7 +135,7 @@ export class PhrManager {
     // Nothing of a user's health record is reachable until they have opted in.
     const notYet = await this.deps.optedIn(caller);
     if (notYet !== null) {
-      const refusal: Decision = { permit: false, applicable: true, reason: 'not-opted-in' };
+      const refusal: Decision = { permit: false, applicable: true, reason: 'not-opted-in', policyIds: [] };
       await this.audit(caller, action, target, 'deny', refusal.reason);
       return caller.enforceDeny(action, refusal);
     }

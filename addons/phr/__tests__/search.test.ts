@@ -19,7 +19,7 @@ const a1c = { resourceType: 'Observation', id: 'a1c-1', status: 'final', code: {
 const condition = { resourceType: 'Condition', id: 'c1', code: { text: 'Prediabetes' }, subject: { reference: 'Patient/p1' } };
 
 const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow' });
+const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] });
 const caller = (username: string): PhrCaller => ({
   subject: { username, roles: ['reader'], isAuthenticated: true } as unknown as PermissionSubject,
   ipAddress: '127.0.0.1',
