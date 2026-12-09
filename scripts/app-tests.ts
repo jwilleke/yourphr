@@ -904,6 +904,48 @@ async function main(): Promise<void> {
 
   {
     const records = app.engine.managers.records;
+    const original = records.countsByType;
+    let markEntered!: () => void;
+    const entered = new Promise<void>((resolve) => { markEntered = resolve; });
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    app.config.set('yourphr.web.request-log.slow-ms', 5);
+    records.countsByType = async (...args) => {
+      markEntered();
+      await paused;
+      return original.apply(records, args);
+    };
+    const closed = new Promise<void>((resolve) => {
+      app.server.prependOnceListener('request', (_req, res) => {
+        res.once('close', () => queueMicrotask(resolve));
+      });
+    });
+    const abort = new AbortController();
+    const path = '/api/secure/summary';
+    const pending = fetch(`${base}${path}?abort-log-sample-query`, {
+      ...authed(adminToken), signal: AbortSignal.any([abort.signal, AbortSignal.timeout(3000)]),
+    }).then(() => false, (error: Error) => error.name === 'AbortError');
+    let aborted = false;
+    try {
+      await Promise.race([entered, pending]);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      abort.abort();
+      aborted = await pending;
+      await closed;
+    } finally {
+      records.countsByType = original;
+      release();
+      app.config.clear('yourphr.web.request-log.slow-ms');
+    }
+    const logs = appLog.recent().filter((line) => line.includes(`http: GET ${path} aborted`));
+    check('a slow client disconnect logs one aborted request and a slow warning without its query string',
+      aborted && logs.filter((line) => /aborted \d+ms$/.test(line)).length === 1
+        && logs.filter((line) => /aborted after \d+ms$/.test(line)).length === 1
+        && logs.every((line) => !line.includes('abort-log-sample-query')));
+  }
+
+  {
+    const records = app.engine.managers.records;
     const countsByType = records.countsByType;
     const summaryCompletion = /http: GET \/api\/secure\/summary 200 \d+ms$/;
     const previousCompletion = appLog.recent().findLast((line) => summaryCompletion.test(line));
