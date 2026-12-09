@@ -467,12 +467,19 @@ describe('search text is keyed by record, so a delete never scans the FTS table 
   const n = (sql: string): number => (db().prepare(sql).get() as { n: number }).n;
 
   it('every text row has a key, and removing a source bigger than one batch takes its records, text and keys', async () => {
+    // A removal batch of 10 and 25 records: two full batches and a short third, so the loop crosses
+    // batch boundaries. Writing 450 records, one encrypted transaction each, took 3 to 7.6 s on CI
+    // runners and hit the 5000 ms timeout (yourphr#1128, yourphr#1134).
+    const BATCH = 10;
+    const COUNT = 25;
     const w = provider.writer('alice', 'source-big');
-    for (let i = 0; i < 450; i++) await w.upsert(note(`c${i}`, `zebrafinch condition ${i}`));
+    for (let i = 0; i < COUNT; i++) await w.upsert(note(`c${i}`, `zebrafinch condition ${i}`));
     expect(n('SELECT count(*) n FROM search_text')).toBe(n('SELECT count(*) n FROM text_rowids'));
     expect((await provider.textSearch('alice', 'zebrafinch', { limit: 5, offset: 0 })).length).toBe(5);
 
-    expect(await provider.removeBySource('alice', 'source-big')).toBe(450);
+    // The same loop removeBySource runs, with the batch size passed in (it is private otherwise).
+    const remover = provider as unknown as { removeInBatches(userId: string, where: string, args: unknown[], batchSize: number): Promise<number> };
+    expect(await remover.removeInBatches('alice', 'source_id = ?', ['source-big'], BATCH)).toBe(COUNT);
     expect(await provider.textSearch('alice', 'zebrafinch', { limit: 5, offset: 0 })).toEqual([]);
     expect(n("SELECT count(*) n FROM text_rowids WHERE resource_type = 'Condition'")).toBe(0);
     expect(n('SELECT count(*) n FROM search_text')).toBe(n('SELECT count(*) n FROM text_rowids'));
