@@ -30,11 +30,15 @@
   // section numbering and its `show w' shell examples: correct as written, and
   // legally load-bearing.
   //
+  // `.worktrees/` holds agents' git worktrees (see AGENTS.md, "Worktrees and temp
+  // files"). It is excluded through .git/info/exclude, which `gitignore: true` does
+  // not read, so it is listed here too.
+  //
   // Deliberately only the licence. CHANGELOG.md and CODE_OF_CONDUCT.md were
   // considered and rejected — those are ours, so they get fixed, not exempted.
   // COPYING and NOTICE are not here because no consumer has one; a pattern that
   // matches nothing is a rule someone has to understand later for no benefit.
-  "ignores": ["**/LICENSE*.md", "**/LICENCE*.md"],
+  "ignores": ["**/LICENSE*.md", "**/LICENCE*.md", "**/.worktrees/**"],
 
   "config": {
     "default": true,
