@@ -1,5 +1,27 @@
 # Changelog
 
+## [3.29.0](https://github.com/jwilleke/yourphr/compare/v3.28.0...v3.29.0) (2026-12-10)
+
+__You can upload PDF, DICOM and image files as documents, the server log names routes instead of raw paths, and a restored backup keeps its search index version.__
+
+### Features
+
+- __Upload a PDF, DICOM or image file and keep it as a document__ ([#1126](https://github.com/jwilleke/yourphr/pull/1126), [#737](https://github.com/jwilleke/yourphr/issues/737)): the Sources page now accepts PDF, DICOM, PNG, JPEG, GIF and WebP files. The app recognizes each by its contents, not its name, and keeps the whole file in your encrypted records as a document you can open. Uploading the same file twice says it is already there. For a DICOM file the study date, modality, body part and descriptions are read from its header; patient-identifying tags are never read. SVG, HEIC and TIFF are not accepted, and documents inside a portal zip are still passed over. A new setting, `yourphr.sources.upload.document-max-bytes` (default 32 MB), sets the size limit; a larger file is refused with a message that names the setting.
+- __The server log names the route, and the stall threshold is a setting__ ([#1135](https://github.com/jwilleke/yourphr/pull/1135), [#909](https://github.com/jwilleke/yourphr/issues/909)): a request line now shows the route, such as `GET /api/secure/resource/fhir/:sourceId/:resourceId`, so record, source, user and session IDs, and the sign-in callback `state`, no longer reach the log. A path that matches no route is logged as `[unmatched]`. The event-loop stall warning has its own setting, `yourphr.web.request-log.stall-ms` (default 1,000), which applies without a restart.
+
+### Bug Fixes
+
+- __An all-zero or cut-short upload explains how to recover__ ([#1143](https://github.com/jwilleke/yourphr/pull/1143), [#1145](https://github.com/jwilleke/yourphr/pull/1145), [#1070](https://github.com/jwilleke/yourphr/issues/1070)): a file that is only zeros, or a DICOM file that ends before its first header element, is refused with a message asking you to copy or download the file again. Before, the DICOM case created a source and two empty records.
+- __A restored backup keeps the search index version__ ([#1136](https://github.com/jwilleke/yourphr/pull/1136), [#1122](https://github.com/jwilleke/yourphr/issues/1122)): backup and restore now carry the version of the search index, so a restored instance no longer treats a current index as stale.
+- __A click that cannot complete says so__ ([#1138](https://github.com/jwilleke/yourphr/pull/1138), [#782](https://github.com/jwilleke/yourphr/issues/782)): when the server does not answer, the page now stays where you are and shows a message, instead of doing nothing or sending you to sign-in. Plain reads give up after 20 seconds.
+- __Dependency updates__ ([#1142](https://github.com/jwilleke/yourphr/pull/1142), [#1144](https://github.com/jwilleke/yourphr/pull/1144)): `fast-xml-parser` is pinned to 5.12.1 in the health-records add-on to avoid a slow-input denial of service, and dev-tooling transitive dependencies in the frontend are bumped.
+
+### Internal
+
+- Docs: backup and recovery for the current stack ([#1124](https://github.com/jwilleke/yourphr/pull/1124)), the raw-key script location ([#1139](https://github.com/jwilleke/yourphr/pull/1139)), a manual SMART connect checklist ([#1140](https://github.com/jwilleke/yourphr/pull/1140)), the Social History and Demographics Codes page ([#1141](https://github.com/jwilleke/yourphr/pull/1141)) and current README screenshots ([#1146](https://github.com/jwilleke/yourphr/pull/1146)).
+- Tests: a restored backup brings the health-records add-on's records back ([#1131](https://github.com/jwilleke/yourphr/pull/1131), [#1155](https://github.com/jwilleke/yourphr/pull/1155)), and record-removal batches are crossed with 25 records instead of 450 ([#1137](https://github.com/jwilleke/yourphr/pull/1137)).
+- Frontend dev dependencies updated: `@angular/cli`, `jose`, `chart.js`, `typescript-eslint` and `chromatic`. The kit files were synced to v1.15.0.
+
 ## [3.28.0](https://github.com/jwilleke/yourphr/compare/v3.27.0...v3.28.0) (2026-12-09)
 
 __A sync now fetches the documents its records point at, a request the client abandons is logged, and the health-records add-on builds against the current ngdpbase types.__
