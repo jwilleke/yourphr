@@ -2,7 +2,7 @@
   "schema": 1,
   "source": "https://github.com/jwilleke/mjs-project-template",
   "installed": "v1.15.0",
-  "installed_ref": "v1.15.0-7-g4414c68",
+  "installed_ref": "v1.15.0-9-g36f16d5",
   "installed_at": "2026-12-10",
   "files": {
     ".claude/commands/pstatus.md": { "behavior": "overwrite", "sha256": "9f812e552e72e7522a2bd194e3b3d69329d4744b0dc764e7e05c900d88dca23c" },
@@ -12,7 +12,7 @@
     "utility/sync-labels.sh": { "behavior": "overwrite", "sha256": "0756f6cefd1645107d86b752b405ce1681234cef4c07870cdee38f295b32e834" },
     ".claude/commands/update-agents.md": { "behavior": "overwrite", "sha256": "1f4c6433448658be783b09007be99fbcad1d1d7b75daab66624e7a45940ac4e6" },
     ".claude/commands/work-alone.md": { "behavior": "overwrite", "sha256": "4989324e46d0b5be7bc3244730f008400ec8efcb87c64b2f06930a5ca00d2c7e" },
-    ".markdownlint-cli2.jsonc": { "behavior": "overwrite", "sha256": "a269ec1af759cd56af8dc9b6393148a587cfcb5d03af3d4c8999a95bbab1057d" },
+    ".markdownlint-cli2.jsonc": { "behavior": "overwrite", "sha256": "ad392bd39304bf9378ad16d60c2f7c7c851699e45dbb08b9a5327d248824aa0c" },
     "utility/set-version.mjs": { "behavior": "overwrite", "sha256": "292730d5df9c923f57dde984bc132ebfd2ba92fb83c9494f5b6ac3d0f6dcbc6c" },
     "utility/kit-sync.sh": { "behavior": "overwrite", "sha256": "e04e505e4531cf6101b7f0a3e09885299ca5e588c6cc9d0681cf6e97394c8ba9" },
     ".claude/commands/semver-kit.md": { "behavior": "overwrite-or-suffix", "sha256": "2a7aec587f39ce2e5ce63d921cc8565f6855f5f7f7b5d2ba70a29d6dee20d3ce" },
