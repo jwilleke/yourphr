@@ -195,6 +195,9 @@ function fromJson(parsed: unknown, out: ParsedUpload): void {
  */
 export function parseFhirUpload(bytes: Buffer): ParsedUpload {
   const out: ParsedUpload = { resources: [], skipped: [] };
+  if (bytes.length > 0 && bytes.every((byte) => byte === 0)) {
+    throw new UploadFormatError('the file contains only zero bytes and may be damaged — copy or download it again');
+  }
   const text = bytes.toString('utf8').replace(/^﻿/, '').trim();
   if (text === '') throw new UploadFormatError('the file is empty');
   // Reached only when no document converter claimed the file (yourphr#737 keeps a PDF uploaded on its own).
