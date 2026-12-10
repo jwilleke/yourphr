@@ -24,9 +24,13 @@ __Mission: Your medical records, immediately and in your hands — for free.__ F
 
 __[yourphr.org](https://yourphr.org)__
 
-[![YourPHR screenshots](https://i.imgur.com/jfqv5Q5.png)](https://imgur.com/a/vfgojBD)
+__Dashboard__ (synthetic records)
 
-[See more screenshots](https://imgur.com/a/vfgojBD)
+![YourPHR dashboard with record categories and recent activity](docs/screenshots/dashboard.webp)
+
+__Sources__ (synthetic records)
+
+![YourPHR Sources page with a fictional provider and manual upload](docs/screenshots/sources.webp)
 
 ## Introduction
 
