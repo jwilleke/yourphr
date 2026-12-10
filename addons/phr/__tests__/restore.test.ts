@@ -25,16 +25,15 @@ import { PhrManager, type PhrCaller } from '../managers/PhrManager.js';
 
 const defaults = JSON.parse(fs.readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 
-// Core's managers. By default the compiled copy inside the types package. That copy ships without core's
-// backup worker files (sqliteBackupWorker.js, backupVerifyWorker.js), so a backup cannot run from it
-// (jwilleke/ngdpbase#2725). NGDPBASE_DIST=<a core build's dist/src folder> runs the same test over a full build.
+// Core's managers. By default the compiled copy inside the types package, which ships core's backup worker
+// files (sqliteBackupWorker.js, backupVerifyWorker.js) from 5.53.0 on (jwilleke/ngdpbase#2725), so a backup runs
+// from it. NGDPBASE_DIST=<a core build's dist/src folder> runs the same test over a full core build instead.
 const typesRoot = path.dirname(createRequire(import.meta.url).resolve('@jwilleke/ngdpbase-types/package.json'));
 const coreSource = process.env.NGDPBASE_DIST;
 const coreRoot = coreSource ?? path.join(typesRoot, 'lib', 'src');
 // Node's own loader (require of an ES module), not vitest's: core resolves its providers by relative path at run time.
 const nodeRequire = createRequire(import.meta.url);
 const core = async <T>(file: string): Promise<T> => nodeRequire(path.join(coreRoot, file)) as T;
-const workersShipped = Boolean(coreSource) || fs.existsSync(path.join(coreRoot, 'providers', 'sqliteBackupWorker.js'));
 
 interface StoppableManager { initialize(): Promise<void>; shutdown(): Promise<void> }
 interface DatabaseManagerLike extends StoppableManager { openAddonDatabase<T>(owner: string, options: { migrations: unknown[]; ledgerTable: string }): T; isEnabled(): boolean }
@@ -57,8 +56,8 @@ const caller = (username: string): PhrCaller => ({
 });
 const observation = (id: string, text: string) => ({ resourceType: 'Observation', id, code: { text }, effectiveDateTime: '2024-01-15' });
 
-// Skipped, and said so, until core's package ships the workers (jwilleke/ngdpbase#2725).
-describe.skipIf(!workersShipped)('a restored backup brings phr back (yourphr#1129)', { timeout: 60_000 }, () => {
+// Not skipped: if the types package ever loses core's backup workers, this fails instead of passing by silence.
+describe('a restored backup brings phr back (yourphr#1129)', { timeout: 60_000 }, () => {
   let dir: string;
   let notifications: Array<{ level: string; title: string; message: string }>;
   const saved = { db: process.env[DATABASE_KEY_ENV], backup: process.env[BACKUP_KEY_ENV] };
