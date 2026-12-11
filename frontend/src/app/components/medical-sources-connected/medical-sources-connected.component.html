@@ -10,7 +10,7 @@
     @for (sourceData of visibleSourceList; track sourceData) {
       <app-medical-sources-card class="col-sm-3 mg-b-20 px-3"
         [sourceInfo]="sourceData"
-        [status]="status[sourceData.source?.id] || status[sourceData.brand?.id]"
+        [status]="status[sourceData.source?.id]"
         (onClick)="openModal(contentModalRef, $event)"
       ></app-medical-sources-card>
     }

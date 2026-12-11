@@ -82,16 +82,13 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
             // (e.g. "Camila Lopez") instead of just the provider icon. Best-effort: failures are ignored.
             this.loadPatientName(listItem)
             // Re-show the in-progress/failed indicator when returning to the page mid-sync. Key by
-            // source.id (the template checks status[source.id] first) AND brand_id — manual sources
-            // (e.g. an uploaded bundle still importing) have no brand_id, so keying only by brand_id
-            // left their progress bar invisible on return even though the import was still running.
+            // source.id only: the backend sends no brand_id, so status[brand_id] was the shared key
+            // "undefined" and one failed source painted every other card failed (#1157).
             const jobStatus = connectedSources[ndx].latest_background_job?.job_status
             if(jobStatus == "STATUS_LOCKED"){
               this.status[connectedSources[ndx].id] = "token"
-              this.status[connectedSources[ndx].brand_id] = "token"
             } else if (jobStatus === "STATUS_FAILED") {
               this.status[connectedSources[ndx].id] = "failed"
-              this.status[connectedSources[ndx].brand_id] = "failed"
             }
           }
           // After hydrating LOCKED jobs from the server, start reconciliation poll (#337).
@@ -122,17 +119,10 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
     this.stopJobPoll()
   }
 
-  /** Clear in-progress / failed indicators for a source id and matching brand_id. */
+  /** Clear in-progress / failed indicators for a source id (#1157: never keyed by brand). */
   private clearSourceStatus(sourceId: string): void {
     if (!sourceId) { return }
     delete this.status[sourceId]
-    const item = this.connectedSourceList.find((s) => s.source?.id === sourceId)
-    if (item?.source?.brand_id) {
-      delete this.status[item.source.brand_id]
-    }
-    if (item?.brand?.id) {
-      delete this.status[item.brand.id]
-    }
   }
 
   private hasInProgressStatus(): boolean {
@@ -172,7 +162,6 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
         for (const source of sources) {
           const jobStatus = source.latest_background_job?.job_status
           const inProgress = this.status[source.id] === 'token' || this.status[source.id] === 'authorize'
-            || (source.brand_id && (this.status[source.brand_id] === 'token' || this.status[source.brand_id] === 'authorize'))
           if (!inProgress) { continue }
 
           // Refresh tile metadata (job fields) on the list item if present.
@@ -183,11 +172,9 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
 
           if (jobStatus === 'STATUS_FAILED') {
             this.status[source.id] = 'failed'
-            if (source.brand_id) { this.status[source.brand_id] = 'failed' }
           } else if (jobStatus === 'STATUS_DONE' || jobStatus === 'STATUS_READY' || !jobStatus) {
             // Done / idle / no job — clear spinner.
             this.clearSourceStatus(source.id)
-            if (source.brand_id) { delete this.status[source.brand_id] }
           }
           // STATUS_LOCKED → keep showing progress
         }
@@ -288,7 +275,6 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
           toastNotification.message = `Syncing ${source.display} in the background. You can leave this page; you'll get a notice when it's done.`
         } else {
           delete this.status[source.id]
-          delete this.status[source.brand_id]
           toastNotification.message = `Successfully updated source: ${source.display}, ${respData} row(s) effected`
         }
         this.toastService.show(toastNotification)
@@ -303,7 +289,6 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
           return
         }
         delete this.status[source.id]
-        delete this.status[source.brand_id]
 
         const toastNotification = new ToastNotification()
         toastNotification.type = ToastType.Error
@@ -378,7 +363,6 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
     this.fastenApi.disconnectSource(source.id).subscribe(
       () => {
         delete this.status[source.id]
-        delete this.status[source.brand_id]
         // Keep the tile; zero local token fields so UI can reflect disconnected state.
         source.access_token = ''
         source.refresh_token = ''
@@ -391,7 +375,6 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
       },
       (err) => {
         delete this.status[source.id]
-        delete this.status[source.brand_id]
         const toastNotification = new ToastNotification()
         toastNotification.type = ToastType.Error
         toastNotification.message = `Could not disconnect ${sourceDisplayName}: ${extractErrorFromResponse(err)}`
@@ -421,7 +404,6 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
     this.fastenApi.removeSourceData(source.id).subscribe(
       () => {
         delete this.status[source.id]
-        delete this.status[source.brand_id]
         const toastNotification = new ToastNotification()
         toastNotification.type = ToastType.Success
         toastNotification.message = `Removing the records imported from ${sourceDisplayName} in the background. You can leave this page; you'll get a notice when it's done. The connection is kept.`
@@ -429,7 +411,6 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
       },
       (err) => {
         delete this.status[source.id]
-        delete this.status[source.brand_id]
         const toastNotification = new ToastNotification()
         toastNotification.type = ToastType.Error
         toastNotification.message = `Could not remove data for ${sourceDisplayName}: ${extractErrorFromResponse(err)}`
@@ -458,7 +439,6 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
     this.fastenApi.deleteSource(source.id).subscribe(
       () => {
         delete this.status[source.id]
-        delete this.status[source.brand_id]
 
         // It has stopped syncing and is being removed in the background (#905): take the card off now
         const foundIndex = this.connectedSourceList.findIndex((connectedSource) => {
@@ -476,7 +456,6 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
       },
       (err) => {
         delete this.status[source.id]
-        delete this.status[source.brand_id]
 
         const toastNotification = new ToastNotification()
         toastNotification.type = ToastType.Error
