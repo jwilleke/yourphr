@@ -10,6 +10,7 @@ Start with the section that fits what you're doing.
 |---|---|
 | [Glossary](./Glossary.md) | Plain-language meanings for the words around medical records |
 | [Demo mode](./guides/demo-mode.md) | The public demo and its read-only admin |
+| [Patient-facing UX principles](./guides/patient-ux-principles.md) | How patient-facing views should present records: clarity, context and control, without changing the facts or the raw FHIR |
 | [Connected devices](./devices/README.md) | Mobile device apps, and patient-entered implants |
 | [Importing C-CDA](./import/c-cda.md) | Uploading health summaries downloaded from a patient portal |
 

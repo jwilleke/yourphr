@@ -26,6 +26,12 @@ Out of scope for now: everything under `addons/` (the `phr` ngdpbase add-on), th
 | Build and release (the build, the image, release-gated deploys) | [build-release-developer-guide.md](build-release-developer-guide.md) |
 | Demo mode (the public demo and its read-only admin) | [demo-mode.md](demo-mode.md) |
 
+## Patient-facing product principles
+
+| Principle | Document |
+| --- | --- |
+| Patient-facing UX principles (clarity, context and control over clinical chart dumps; the hard guardrail on facts and raw FHIR; the four pillars) | [patient-ux-principles.md](patient-ux-principles.md) |
+
 ## yourPHR and ngdpbase
 
 The TypeScript stack is built on [ngdpbase](https://github.com/jwilleke/ngdpbase)'s model: many classes in `src/framework/` are ports of ngdpbase managers of the same name (`ConfigurationManager`, `BackgroundJobManager`, `NotificationManager`, `EmailManager`, `FilterManager`), and each file's header says where it diverges and why. yourPHR does not depend on ngdpbase at run time; nothing in `src/` imports it. The rule for new work (default to ngdpbase's shape) is in [AGENTS.md](../../AGENTS.md#typescript-stack-default-to-ngdpbase), and the direction (yourPHR as ngdpbase add-ons) is in [planning/ngdp-move.md](../planning/ngdp-move.md). These guides follow the shape of [ngdpbase's guides](https://github.com/jwilleke/ngdpbase/tree/master/docs/guides) but describe only what yourPHR's code does.
