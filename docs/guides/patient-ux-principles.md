@@ -1,6 +1,6 @@
 ---
 name: Patient-facing UX principles
-description: The guiding UX and product principles for yourPHR's patient-facing views — clarity, context and control over clinical chart dumps, the hard guardrail that facts are never embellished or diminished and raw FHIR stays as provided, and the four pillars
+description: The guiding UX and product principles for yourPHR's patient-facing views — clarity, context and control over clinical chart dumps, the hard guardrail that facts are never embellished or diminished and raw FHIR stays as provided, the four pillars, and who and what the views are designed for (the user's actual condition, older adults, English now with translation later, and Health beyond sickness)
 dateModified: 2026-12-11
 category: guides
 ---
@@ -51,6 +51,36 @@ Jim's direction for how to get there: "We can carefully translate to make data p
 - Current state at a glance: active medications (and what they are for, when the record says), current allergies, and recent updates or changes.
 - Easy sharing and export: a clean summary for a family member or a new specialist, and control over who can view what.
 
+## Who and what the views are designed for
+
+Jim added these four principles on 2026-12-11. They apply to every patient-facing view, together with the four pillars, and never override the hard guardrail.
+
+### Design for the user's actual condition
+
+- Adapt views and attention cues to the user's real health state, as their records state it.
+- Design for people who may be tired, anxious, unwell, or managing a chronic condition: low cognitive load, short pages, and clear priorities, so the most important thing is the easiest to find.
+- Keep calm, calibrated signaling here too: adapting to someone's condition never means exaggerating or softening what the records say.
+
+### Older adults are a core audience, not an afterthought
+
+- Legible typography and strong contrast.
+- Generous tap and click targets.
+- Clear labels instead of mystery icons.
+- Predictable layouts that work the same way from page to page.
+- Caregiver and family support, since a household often has someone helping an older adult with their records.
+
+### Plan for language translation, English for now
+
+- Ship English only for now.
+- Keep copy plain, and keep UI strings structured cleanly: avoid idioms, hardcoded string concatenation, and layout assumptions that break when text gets longer (as translated text often does).
+- The goal is to add localization later without a rewrite.
+
+### Medical care focuses on "Health": fitness, wellness, monitoring, and behavior change
+
+- Do not treat a PHR as only a reactive record of sickness and visits.
+- Connect clinical records with ongoing fitness, wellness, self-monitoring (for example home vitals and wearables), and behavior-change progress.
+- The same guardrail applies: wellness and monitoring data is shown as recorded, with its source, and is never turned into advice the data does not support.
+
 ## Household scale
 
 yourPHR is aimed at a family group on its own self-hosted instance, a few people and their records, not at large multi-user scale. Design views, limits and sharing for a household.
@@ -65,7 +95,7 @@ Building blocks that already follow this principle:
 - __MedlinePlus glossary__: consumer-info links on Current Medications and Medical Concerns, backed by `MedlinePlusGlossaryProvider`.
 - __Medical history timeline__ (`/medical-history`): encounters grouped by Date, Condition, Provider, Place or Type.
 - __Observation cards__: show the value with the recorded `Interpretation` and `Reference` range when the record carries them; lab report cards can chart a group of observations.
-- __Health__ (`/health`, off by default): charts wearable and device metrics and offers "Prepare visit summary".
+- __Health__ (`/health`, off by default via `yourphr.health.enabled`): charts wearable and device metrics and offers "Prepare visit summary". It is the start of the "Health" focus above, tracked in [#314 [EPIC] Wearable and mobile health integration — vitals, activity & PGHD](https://github.com/jwilleke/yourphr/issues/314).
 - __Raw record__: the Resource Detail page (`/explore/:source_id/resource/...`) shows the raw resource as provided.
 
 Gaps against this principle:
@@ -73,6 +103,8 @@ Gaps against this principle:
 - The dashboard (`/dashboard`) leads with a "Browse Your Records" grid of category tiles, each showing a count, plus a "Recent activity" list of the latest additions. It says what exists, not what is active now, what changed, or how things are trending.
 - There is no "what changed" view.
 - Trends across all sources and years are not built yet ([#940 [FEATURE] Trends across all sources and years: one chart per lab or vital](https://github.com/jwilleke/yourphr/issues/940)).
+- Health data and clinical records are not yet brought together into one view of fitness, wellness, monitoring and behavior change.
+- The app ships in English only (`<html lang="en">`), and there is no localization layer yet.
 - Encounters do not link to their related procedures, notes, documents or parent/child encounters ([#1159 [FEATURE] Show related procedures, notes, documents, and parent/child encounters as links on Encounter / Resource Detail view](https://github.com/jwilleke/yourphr/issues/1159)).
 
 ## Checklist for a patient-facing view
@@ -83,6 +115,10 @@ Gaps against this principle:
 - [ ] Codes are translated alongside the original, and an unstated fact is shown as unknown, not assumed.
 - [ ] Results carry their recorded reference range and interpretation when the record has them.
 - [ ] Signaling is calm and matches what the source recorded.
+- [ ] It keeps cognitive load low and priorities clear, for someone who may be tired, anxious, unwell, or managing a chronic condition.
+- [ ] It is readable and usable by older adults: legible type, strong contrast, generous targets, clear labels instead of mystery icons, and a predictable layout.
+- [ ] Its copy is plain English with no idioms, its UI strings are not built by hardcoded concatenation, and its layout tolerates longer text, so translation can be added later.
+- [ ] Where it fits, it connects clinical records with fitness, wellness, self-monitoring and behavior-change progress, rather than only sickness and visits.
 
 ## Reference
 
