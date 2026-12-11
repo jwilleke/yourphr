@@ -2,7 +2,7 @@
 
 yourPHR as an [ngdpbase](https://github.com/jwilleke/ngdpbase) add-on: "Your medical records, immediately and in your hands — for free."
 
-__Early development.__ This version proves the add-on's shape and holds no health records yet: a "My Health Records" page that shows who is signed in, a "Health records" switch in each user's profile (off until they turn it on), and one encrypted PHR vault per user.
+__Early development.__ The "My Health Records" page is a health dashboard (yourphr#1095, slice 1 of [the design](../../docs/design/phr-health-dashboard.md)): search, the newest records, then Medical Concerns, Medications, Allergies, Immunizations and "Everything else", each row in plain words with "Show raw data" (the FHIR record exactly as stored) and, for a kept PDF, image or DICOM file, "Open file". Records are turned on per user by a "Health records" switch in their profile (off until they turn it on), and kept files go in one encrypted PHR vault per user.
 
 ## Install on an ngdpbase site
 

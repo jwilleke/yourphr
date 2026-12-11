@@ -304,7 +304,25 @@ Later, each only if Jim asks: the Health section after #1091; one row per drug f
 | 10 Source switches, default on, nothing deleted  | Sources                                                                      |
 | 11 Search stays, honours switches                | Layout, item 1; Search honours the switches                                  |
 
-## Open questions for Jim
+## Jim's answers (2026-12-11) and slice 1 as built
+
+Recorded on [#1093](https://github.com/jwilleke/yourphr/issues/1093#issuecomment-7636871360). They change the plan above as follows.
+
+1. Health (wearables): stay at the 10 live sections for now; add Health after #1091.
+2. Vital signs get their own section, __Vitals__ (vitals, blood pressure, weight, height), after Allergies and before Lab Results. It is in `SECTIONS` (`addons/phr/sections.ts`) and built in a later slice; until then measurements are under "Everything else".
+3. __Medical Concerns moves into slice 1__, with the condition classifier ported from `src/conditions` (tiers A, B, C and the safety bias). Tier C ("Personal Health Conditions") stays under "Everything else" until Patient Profile is built (slice 3), so it is never in Medical Concerns. Ruled-out and `entered-in-error` conditions are listed last in their section, under their own sub-headings.
+4. Sources: Option A. A source is the provider or portal a record names, or __"Patient provided"__ when the patient uploaded or entered it. Slice 1 says "Patient provided" from explicit signals only (the patient asserted or recorded it, a patient note, or a file the patient uploaded) and otherwise the floor "Source: your imported records"; slice 2 names the provider.
+5. The source switches apply to the current visit only and are not saved. Slice 2 therefore needs no `phr_settings` table or `setHiddenSources` door method: the switches ride on the page's query.
+6. Every row and every detail view has __"Show raw data"__: the record's FHIR JSON exactly as stored in phr.db (with its Provenance on the detail and technical views). A file kept in the vault (a `DocumentReference` whose attachment is `/attachments/<id>`) also has __"Open file"__. No other URL a record carries is ever linked.
+
+Slice 1 as built (`addons/phr`):
+
+- `sections.ts` (pure): `SECTIONS`, `sectionOf`, `placement` (section, rank, stated date), row words, detail fields, `sourceWords`, `uploadedFileUrl`.
+- `phr_resources` gains `section`, `section_rank`, `section_date` and `section_version`, written by `put()` in the record's own transaction, with the index `(owner, deleted, section, section_rank, section_date, id)`. Migration `20261211000000` places existing rows; `refillSections()` places again, at start, rows placed by an older `PHR_SECTION_VERSION`.
+- Door methods `dashboard` (audited `dashboard`, search included so a page view is one door call), `section` (`dashboard:<id>`) and `recordView` (`Type/id`, with its Provenance and the user's notes).
+- A search shows only its results, as the page did before, with a link back to the dashboard.
+
+## Open questions for Jim (answered 2026-12-11, above)
 
 1. Health (wearables) is the live page's 11th tile and is hidden when health is off. Should the phr dashboard have it once step counts import (#1091), or stay at the 10 sections you see today?
 2. Should vital signs stay inside Lab Results, as the live tile does, or get their own section, as the old README listed (Vitals, Blood Pressure, Weight, Height)?

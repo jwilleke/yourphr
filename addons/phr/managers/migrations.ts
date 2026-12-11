@@ -14,6 +14,7 @@
  */
 import type { Migration } from '@jwilleke/ngdpbase-types';
 import { ownerKey } from './fhirIndex.js';
+import { PHR_SECTION_VERSION, placement } from '../sections.js';
 
 export const PHR_LEDGER_TABLE = 'phr_migrations';
 
@@ -129,6 +130,29 @@ export const PHR_MIGRATIONS: Migration[] = [
       // its own ledger. The first import through it reads a file once more; the
       // store makes no new version of a record whose content hasn't changed.
       db.exec('DROP TABLE IF EXISTS phr_source_files;');
+    }
+  },
+  {
+    id: '20261211000000',
+    description: 'each record\'s dashboard section, kept as an index of its content (yourphr#1095)',
+    up(db) {
+      // The section is worked out once, when a record is written (sections.ts),
+      // so a dashboard view reads index entries, never every record's JSON.
+      // NULL only for kinds that are not records of their own (notes, Provenance).
+      db.exec(`
+        ALTER TABLE phr_resources ADD COLUMN section TEXT;
+        ALTER TABLE phr_resources ADD COLUMN section_rank INTEGER NOT NULL DEFAULT 2;
+        ALTER TABLE phr_resources ADD COLUMN section_date TEXT NOT NULL DEFAULT '';
+        ALTER TABLE phr_resources ADD COLUMN section_version INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX phr_resources_owner_section ON phr_resources (owner, deleted, section, section_rank, section_date, id);
+      `);
+      const rows = db.prepare('SELECT owner, resource_type, id, content FROM phr_resources').all() as
+        { owner: string; resource_type: string; id: string; content: string }[];
+      const update = db.prepare('UPDATE phr_resources SET section = ?, section_rank = ?, section_date = ?, section_version = ? WHERE owner = ? AND resource_type = ? AND id = ?');
+      for (const r of rows) {
+        const p = placement(JSON.parse(r.content) as Record<string, unknown>);
+        update.run(p?.section ?? null, p?.rank ?? 2, p?.date ?? '', PHR_SECTION_VERSION, r.owner, r.resource_type, r.id);
+      }
     }
   }
 ];

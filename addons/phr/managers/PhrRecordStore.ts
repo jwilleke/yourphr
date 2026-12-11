@@ -11,6 +11,7 @@
 import type { DatabaseManager } from '@jwilleke/ngdpbase-types';
 import { PHR_LEDGER_TABLE, PHR_MIGRATIONS } from './migrations.js';
 import { indexEntries, ownerKey, ownTextQuery, textFor, type SearchFilter } from './fhirIndex.js';
+import { PHR_SECTION_VERSION, placement, type SectionId } from '../sections.js';
 
 /** The driver calls the store uses (better-sqlite3, as core's DatabaseManager hands it). */
 export interface Db {
@@ -75,6 +76,10 @@ export interface OwnerHandle {
   search(resourceType: string, filters: readonly SearchFilter[], page?: { count?: number; offset?: number }): { total: number; records: StoredRecord[] };
   /** This owner's records whose words match, any kind, best matches first. */
   findText(query: string, limit?: number): StoredRecord[];
+  /** How many records each dashboard section holds (records in no section are not counted). */
+  countsBySection(): { section: SectionId; count: number }[];
+  /** One section's records: current first, then ruled out, then withdrawn; each by stated date, newest first, undated last. */
+  sectionRows(section: SectionId, limit?: number, offset?: number): StoredRecord[];
   /** How many records of each kind this owner holds. */
   countsByType(): { resourceType: string; count: number }[];
   /** This owner's most recently stored records, any kind. */
@@ -159,6 +164,28 @@ export class PhrRecordStore {
     })();
   }
 
+  /**
+   * Place again every row placed by an older sections.ts (PHR_SECTION_VERSION),
+   * a batch at a time; returns how many were placed. Run at start, in the
+   * background, as rekeyOwner is. Reads each row's own content only.
+   */
+  refillSections(batch = 500): number {
+    const pick = this.db.prepare('SELECT owner, resource_type, id, content FROM phr_resources WHERE section_version <> ? LIMIT ?');
+    const update = this.db.prepare('UPDATE phr_resources SET section = ?, section_rank = ?, section_date = ?, section_version = ? WHERE owner = ? AND resource_type = ? AND id = ?');
+    let done = 0;
+    for (;;) {
+      const rows = pick.all(PHR_SECTION_VERSION, batch) as { owner: string; resource_type: string; id: string; content: string }[];
+      if (rows.length === 0) return done;
+      this.db.transaction(() => {
+        for (const r of rows) {
+          const p = placement(JSON.parse(r.content) as Record<string, unknown>);
+          update.run(p?.section ?? null, p?.rank ?? 2, p?.date ?? '', PHR_SECTION_VERSION, r.owner, r.resource_type, r.id);
+        }
+      })();
+      done += rows.length;
+    }
+  }
+
   /** A handle for one owner. An empty owner is refused: a row nobody owns can't exist. */
   forOwner(owner: string): OwnerHandle {
     if (typeof owner !== 'string' || owner === '') throw new StoreError(500, 'a record handle needs an owner');
@@ -226,11 +253,14 @@ export class PhrRecordStore {
           const lastUpdated = now().toISOString();
           const stored = { ...resource, meta: { ...(resource.meta as Record<string, unknown> | undefined), versionId, lastUpdated } };
           const content = JSON.stringify(stored);
-          db.prepare(`INSERT INTO phr_resources (owner, resource_type, id, source_id, version_id, last_updated, deleted, content)
-                      VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+          // The section is an index of the content, written with it (sections.ts decides; the store only records).
+          const place = placement(stored);
+          db.prepare(`INSERT INTO phr_resources (owner, resource_type, id, source_id, version_id, last_updated, deleted, content, section, section_rank, section_date, section_version)
+                      VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
                       ON CONFLICT (owner, resource_type, id) DO UPDATE SET
-                        version_id = excluded.version_id, last_updated = excluded.last_updated, deleted = 0, content = excluded.content`)
-            .run(owner, resourceType, id, sourceId, versionId, lastUpdated, content);
+                        version_id = excluded.version_id, last_updated = excluded.last_updated, deleted = 0, content = excluded.content,
+                        section = excluded.section, section_rank = excluded.section_rank, section_date = excluded.section_date, section_version = excluded.section_version`)
+            .run(owner, resourceType, id, sourceId, versionId, lastUpdated, content, place?.section ?? null, place?.rank ?? 2, place?.date ?? '', PHR_SECTION_VERSION);
           db.prepare('INSERT INTO phr_resource_history (owner, resource_type, id, version_id, last_updated, content) VALUES (?, ?, ?, ?, ?, ?)')
             .run(owner, resourceType, id, versionId, lastUpdated, content);
           reindex(resourceType, id, stored);
@@ -271,6 +301,17 @@ export class PhrRecordStore {
         return (db.prepare(
           `SELECT resource_type, id, source_id, version_id, last_updated, deleted, content FROM phr_resources WHERE owner = ? AND deleted = 0${skip} ORDER BY last_updated DESC, id LIMIT ?`
         ).all(owner, ...except, Math.min(Math.max(limit, 1), 200)) as Row[]).map(toRecord);
+      },
+      countsBySection() {
+        return (db.prepare('SELECT section, COUNT(*) AS n FROM phr_resources WHERE owner = ? AND deleted = 0 AND section IS NOT NULL GROUP BY section')
+          .all(owner) as { section: SectionId; n: number }[]).map((r) => ({ section: r.section, count: r.n }));
+      },
+      sectionRows(section, limit = 5, offset = 0) {
+        return (db.prepare(
+          `SELECT resource_type, id, source_id, version_id, last_updated, deleted, content FROM phr_resources
+            WHERE owner = ? AND deleted = 0 AND section = ?
+            ORDER BY section_rank DESC, section_date DESC, id DESC LIMIT ? OFFSET ?`
+        ).all(owner, section, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0)) as Row[]).map(toRecord);
       },
       findText(query, limit = 50) {
         // Matched in this user's rows only (yourphr#912); t.owner is still checked exactly.

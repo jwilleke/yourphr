@@ -11,6 +11,8 @@ import { healthRecordsOnFor } from '../preferences.js';
 import { SYNTHETIC_RECORDS } from '../dev/seedSynthetic.js';
 
 const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+/** What a person reads: tags and attribute values (links) left out. */
+const visibleText = (html: string): string => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 const allowAll = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] });
 const onFor = (...names: string[]) => healthRecordsOnFor(() => ({
   enabledAddonsFor: async (ctx) => (names.includes(String((ctx as { username?: string }).username)) ? ['phr'] : [])
@@ -57,10 +59,12 @@ describe('[{PhrRecords}]', () => {
   it('shows what a user has by kind, their newest records, and "not stated" instead of guesses', async () => {
     for (const r of SYNTHETIC_RECORDS) await phr.write({ subject: alice as never, ipAddress: undefined, enforceDeny: async () => { throw new Error('no'); } }, r, 'synthetic');
     const html = await createPhrRecordsPlugin(() => phr, onFor('alice')).execute!(page(alice), {});
-    expect(html).toContain('lab results and measurements');
-    expect(html).toContain('Hemoglobin A1c');
-    expect(html).toContain('Name not stated');
-    expect(html).not.toContain('Observation');
+    const shown = visibleText(html);
+    expect(shown).toContain('lab result or measurement');
+    expect(shown).toContain('Hemoglobin A1c');
+    // A record that states no name says so; nothing is guessed (requirement 9).
+    expect(shown).toContain('Your provider sent a lab result or measurement without a name');
+    expect(shown).not.toContain('Observation');
   });
 
   it('finds by words, and escapes what the user typed', async () => {

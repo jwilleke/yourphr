@@ -27,6 +27,7 @@ import { localiseRecords } from './localIds.js';
 import type { SearchFilter } from './fhirIndex.js';
 import { NOTE_MAX_CHARS, NOTE_SOURCE, buildNote, isPatientNote, noteAbout, type NoteTarget } from './notes.js';
 import { NOT_RECORD_KINDS, kindName, recordDate, recordName, recordValue, shownAsRecord } from '../display.js';
+import { BUILT_SECTIONS, type SectionId } from '../sections.js';
 
 /** What importing one file did, in counts. Never record content. */
 export interface FileImportReport {
@@ -84,6 +85,43 @@ export interface PhrManagerDeps {
    */
   usernameOf: (ownerId: string) => Promise<string | null>;
 }
+
+/** One dashboard section as drawn: its count and its first rows. */
+export interface DashboardSection { id: SectionId; count: number; rows: StoredRecord[] }
+
+/** Everything the health dashboard draws, from one door call (yourphr#1095). */
+export interface Dashboard {
+  sections: DashboardSection[];
+  /** Records placed in a section (the section counts added up). */
+  placedTotal: number;
+  /** Records of every kind shown as a record (countsByType, notes and Provenance left out). */
+  recordTotal: number;
+  recent: StoredRecord[];
+  /** Search results, when the page asked for a search. */
+  found?: StoredRecord[];
+  /** The user's own notes, by the record each is about ("Type/id"). */
+  notes: Map<string, StoredRecord[]>;
+}
+
+/** One section, a page of it at a time. */
+export interface DashboardSectionPage { id: SectionId; count: number; rows: StoredRecord[]; page: number; pageSize: number; notes: Map<string, StoredRecord[]> }
+
+/** One record for its detail view: the record, its Provenance, and the user's notes on it. */
+export interface RecordView { record: StoredRecord | undefined; provenance: StoredRecord[]; notes: StoredRecord[] }
+
+/** A user's notes, grouped by the record each is about. */
+function notesByRecord(h: OwnerHandle): Map<string, StoredRecord[]> {
+  const byRecord = new Map<string, StoredRecord[]>();
+  for (const n of h.list('Communication', 1000)) {
+    if (!isPatientNote(n.resource)) continue;
+    const about = noteAbout(n.resource);
+    if (!about) continue;
+    byRecord.set(about, [...(byRecord.get(about) ?? []), n]);
+  }
+  return byRecord;
+}
+
+export const SECTION_PAGE_SIZE = 50;
 
 /** What a call is about: whose records (an identity @id), and which (a kind, and for one record its id). */
 interface Target { owner: string; resourceType: string; id?: string }
@@ -225,15 +263,61 @@ export class PhrManager {
   /** A user's notes, grouped by the record each is about ("Type/id"), newest first. */
   async notes(caller: PhrCaller, owner?: string): Promise<Map<string, StoredRecord[]>> {
     const target = { owner, resourceType: 'Communication' };
+    return this.access(caller, 'phr-read', target, (h) => notesByRecord(h));
+  }
+
+  /**
+   * The health dashboard (yourphr#1095): each built section's count and first
+   * rows, the newest records, the user's notes, and search results when asked.
+   * One door call and one audit event per page view; the audit carries no
+   * search words and no content.
+   */
+  async dashboard(caller: PhrCaller, opts: { perSection?: number; recent?: number; query?: string } = {}, owner?: string): Promise<Dashboard> {
+    const target = { owner, resourceType: 'dashboard' };
+    const perSection = Math.min(Math.max(opts.perSection ?? 5, 1), 50);
     return this.access(caller, 'phr-read', target, (h) => {
-      const byRecord = new Map<string, StoredRecord[]>();
-      for (const n of h.list('Communication', 1000)) {
-        if (!isPatientNote(n.resource)) continue;
-        const about = noteAbout(n.resource);
-        if (!about) continue;
-        byRecord.set(about, [...(byRecord.get(about) ?? []), n]);
-      }
-      return byRecord;
+      const counts = new Map(h.countsBySection().map((c) => [c.section, c.count]));
+      const sections = BUILT_SECTIONS.map((s) => {
+        const count = counts.get(s.id) ?? 0;
+        return { id: s.id, count, rows: count > 0 ? h.sectionRows(s.id, perSection, 0) : [] };
+      });
+      const placedTotal = [...counts.values()].reduce((n, c) => n + c, 0);
+      const recordTotal = h.countsByType().filter((c) => shownAsRecord(c.resourceType)).reduce((n, c) => n + c.count, 0);
+      const query = (opts.query ?? '').trim();
+      const found = query ? h.findText(query, 25).filter((r) => shownAsRecord(r.resourceType)) : undefined;
+      return {
+        sections, placedTotal, recordTotal,
+        recent: h.recent(opts.recent ?? 10, NOT_RECORD_KINDS),
+        ...(found ? { found } : {}),
+        notes: notesByRecord(h)
+      };
+    });
+  }
+
+  /** One dashboard section, a page at a time (page 1 first). Audited as `dashboard:<section>`. */
+  async section(caller: PhrCaller, id: SectionId, page = 1, owner?: string): Promise<DashboardSectionPage> {
+    const target = { owner, resourceType: `dashboard:${id}` };
+    const p = Math.min(Math.max(Math.floor(page) || 1, 1), 10000);
+    return this.access(caller, 'phr-read', target, (h) => {
+      const count = h.countsBySection().find((c) => c.section === id)?.count ?? 0;
+      const rows = count > 0 ? h.sectionRows(id, SECTION_PAGE_SIZE, (p - 1) * SECTION_PAGE_SIZE) : [];
+      return { id, count, rows, page: p, pageSize: SECTION_PAGE_SIZE, notes: notesByRecord(h) };
+    });
+  }
+
+  /**
+   * One record for its detail view: the record as stored, the Provenance
+   * phr keeps for it (where it came from, yourphr#784), and the user's notes
+   * on it. Audited per record, as read is.
+   */
+  async recordView(caller: PhrCaller, resourceType: string, id: string, owner?: string): Promise<RecordView> {
+    const target = { owner, resourceType, id };
+    return this.access(caller, 'phr-read', target, (h) => {
+      const record = h.read(resourceType, id);
+      if (!record) return { record: undefined, provenance: [], notes: [] };
+      const ref = `${resourceType}/${id}`;
+      const provenance = h.search('Provenance', [{ code: 'target', operator: 'eq', value: ref }], { count: 20 }).records;
+      return { record, provenance, notes: notesByRecord(h).get(ref) ?? [] };
     });
   }
 

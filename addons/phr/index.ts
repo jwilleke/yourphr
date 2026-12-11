@@ -182,6 +182,21 @@ async function rekeyOwners(store: PhrRecordStore, identities: IdentityManager, t
   }
 }
 
+/**
+ * Rows placed in a dashboard section by an older sections.ts are placed again
+ * (yourphr#1095), after start so the site starts at once. Logs a count only.
+ */
+function refillSections(store: PhrRecordStore, tools: AddonHost): void {
+  setImmediate(() => {
+    try {
+      const placed = store.refillSections();
+      if (placed > 0) tools.logger.info(`[phr] placed ${placed} record(s) in their dashboard sections again`);
+    } catch (err) {
+      tools.logger.error(`[phr] placing records in dashboard sections failed: ${String(err)}`);
+    }
+  });
+}
+
 const PhrAddon = {
   name: 'phr',
   version: '0.0.6',
@@ -238,6 +253,7 @@ const PhrAddon = {
     // Records written before phr keyed owners by identity @id are re-keyed once,
     // in the background so the site starts at once (ngdpbase identity model).
     void rekeyOwners(store, identities, tools);
+    refillSections(store, tools);
 
     // Reachable as engine.getManager('PhrManager'): the forms add-on's
     // "fetch:PhrManager.toFormOptions()" fills the note form's record list (ngdpbase guide §6).
