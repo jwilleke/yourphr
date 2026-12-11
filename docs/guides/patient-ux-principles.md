@@ -1,6 +1,6 @@
 ---
 name: Patient-facing UX principles
-description: The guiding UX and product principles for yourPHR's patient-facing views — clarity, context and control over clinical chart dumps, the hard guardrail that facts are never embellished or diminished and raw FHIR stays as provided, the four pillars, and who and what the views are designed for (the user's actual condition, older adults, English now with translation later, and Health beyond sickness)
+description: The guiding UX and product principles for yourPHR's patient-facing views — clarity, context and control over clinical chart dumps, the hard guardrail that facts are never embellished or diminished and raw FHIR stays as provided, the four pillars, who and what the views are designed for (the user's actual condition, older adults, English now with translation later, and Health beyond sickness), and further guidance on honest interoperability, medication clarity, visible privacy and caregiver sharing, non-punitive wellness, errors and hard news, and patient-facing AI boundaries
 dateModified: 2026-12-11
 category: guides
 ---
@@ -81,6 +81,52 @@ Jim added these four principles on 2026-12-11. They apply to every patient-facin
 - Connect clinical records with ongoing fitness, wellness, self-monitoring (for example home vitals and wearables), and behavior-change progress.
 - The same guardrail applies: wellness and monitoring data is shown as recorded, with its source, and is never turned into advice the data does not support.
 
+## Further guidance for trustworthy patient views
+
+These six areas come from [The Healthcare UI/UX Design Guide](https://www.theskinsfactory.com/definitive-healthcare-ui-ux-design-guide) (Jeff Schader, The Skins Factory), adapted to yourPHR: a household's private, self-hosted records, not a provider's portal or a clinician's chart. They apply together with the pillars and the design principles above, and never override the hard guardrail.
+
+### Honest interoperability and reconciliation
+
+- When providers disagree (for example two different medication lists, allergies or problem lists), show the conflicting records side by side with clear provenance (which source, which date), instead of silently letting one override the other. The patient, or their clinician, decides; yourPHR does not pick a winner quietly.
+- Show how complete and current imported data is: the source, when it was last refreshed, whether a transfer looks partial, likely duplicates, and any uncertainty about whether records were matched to the right person.
+- Treat imaging, PDFs and documents as part of the record, not attachments: let the patient view them in place on the timeline, with the original file kept accessible alongside any details extracted from it.
+- Reconciling never rewrites the raw records. A reconciled view is a layer on top, and each underlying record stays as provided.
+
+### Medication and regimen clarity
+
+- Keep __strength__ (for example 10 mg per tablet) and __dose__ (for example 2 tablets) separate, and keep units explicit and consistent.
+- Pair clinical shorthand (such as BID or PRN) with a plain-language frequency, alongside the original wording.
+- Make look-alike and sound-alike drug names easy to tell apart, so one medicine is not mistaken for another.
+- Organize around the patient's regimen: what is taken today, what each medicine is for when the record says, and what changed recently (started, stopped, or dose changed).
+
+### Visible privacy and caregiver sharing
+
+- Design for who else might see the screen. Allow sensitive values to be masked, and keep sensitive specifics out of notifications and previews by default, since records may be opened in shared or public spaces.
+- Show privacy by behavior: a live view of what data exists, who can see it, and what is currently shared.
+- Sharing is granular and plain-language, shows how long it lasts, can be managed from one place, and can be revoked in one step.
+- Caregivers and proxies get their own roles and access, never a shared password. This supports the caregiver and family help that older adults often rely on, within a household.
+
+### Non-punitive wellness and remote monitoring
+
+- Avoid punitive streaks or guilt after a break. Welcome the person back after a lapse, including during difficult weeks of illness or recovery.
+- Track progress in several dimensions of well-being rather than reducing it to a single score, and never reward harmful restriction or overwork.
+- Avoid false decimal precision on estimates: show honest ranges and trends, at the precision the data supports.
+- Keep wellness insights visibly distinct from clinical records and diagnoses, so a wellness trend is never read as a medical finding.
+- For home and remote monitoring, show device connectivity, data freshness, thresholds as recorded or set, and gaps in the data.
+
+### Errors, hard news, and rereading
+
+- Never lose what the user entered when an error happens; preserve their work and offer a clear way to recover.
+- Error copy is plain and blame-free: it explains what happened and what to do next, without sounding accusatory or implying suspicion.
+- Important or serious findings stay persistent, are layered (plain summary first, details on request), and are easy to reread, print and share, because people often come back to hard news under stress.
+- Serious findings keep the privacy care above, and point to the patient's care team rather than adding advice the record does not contain.
+
+### Patient-facing AI boundaries
+
+- yourPHR has no patient-facing AI today. If it is ever added, it gets the tightest boundaries of any feature, because an anxious non-expert may take fluent prose as medical certainty.
+- Any AI output states its uncertainty clearly, shows which records it is based on, and offers a clear path to the patient's clinician.
+- The hard guardrail applies in full: AI output never embellishes or diminishes the clinical facts, never replaces the raw records, and never presents itself as a diagnosis.
+
 ## Household scale
 
 yourPHR is aimed at a family group on its own self-hosted instance, a few people and their records, not at large multi-user scale. Design views, limits and sharing for a household.
@@ -119,9 +165,16 @@ Gaps against this principle:
 - [ ] It is readable and usable by older adults: legible type, strong contrast, generous targets, clear labels instead of mystery icons, and a predictable layout.
 - [ ] Its copy is plain English with no idioms, its UI strings are not built by hardcoded concatenation, and its layout tolerates longer text, so translation can be added later.
 - [ ] Where it fits, it connects clinical records with fitness, wellness, self-monitoring and behavior-change progress, rather than only sickness and visits.
+- [ ] Conflicting records from different sources are shown with their provenance, not silently overridden, and source freshness, completeness, duplicates, transfer gaps and matching uncertainty are visible where they matter.
+- [ ] Imaging, PDFs and documents can be viewed in place, with the original file kept alongside any extracted details.
+- [ ] Medications keep strength and dose separate, units explicit, shorthand paired with plain frequency, and look-alike names distinguishable, organized around today's regimen and recent changes.
+- [ ] Sensitive values can be masked, notifications and previews stay discreet, sharing is granular, time-visible and revocable in one step, caregivers use their own roles rather than shared passwords, and the patient can see what is shared and with whom.
+- [ ] Wellness and monitoring features avoid punitive streaks, welcome comebacks, show plural progress, avoid false precision, stay visibly distinct from clinical records, and show device connectivity, freshness and data gaps.
+- [ ] Errors preserve what the user entered and use blame-free copy, and important findings stay persistent, layered, printable and shareable for rereading.
+- [ ] Any patient-facing AI states its uncertainty, cites the records it uses, escalates to the clinician, and never presents itself as a diagnosis.
 
 ## Reference
 
-- [The Skins Factory — definitive healthcare UI/UX design guide](https://www.theskinsfactory.com/definitive-healthcare-ui-ux-design-guide): patient-facing data should lead with trajectory wherever possible; softening that becomes inaccurate can destroy trust.
+- [The Skins Factory — definitive healthcare UI/UX design guide](https://www.theskinsfactory.com/definitive-healthcare-ui-ux-design-guide): patient-facing data should lead with trajectory wherever possible; softening that becomes inaccurate can destroy trust. Also the source for "Further guidance for trustworthy patient views": conflicting records shown with provenance rather than silently resolved (Section 06), dosing and regimen clarity (Section 09), over-the-shoulder privacy and granular, revocable caregiver sharing (Section 03), non-punitive wellness and honest monitoring (Section 12), preserving work and rereading hard news (Section 13), and tight boundaries for patient-facing AI (Section 15).
 - [Patient-legible display — the north star](../your-phr-dashboard/patient-legible-display.md)
 - [The YourPHR dashboard](../your-phr-dashboard/README.md)
