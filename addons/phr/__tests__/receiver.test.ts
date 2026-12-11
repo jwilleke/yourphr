@@ -7,6 +7,7 @@ import { PhrRecordStore, type Db } from '../managers/PhrRecordStore.js';
 import { PhrManager } from '../managers/PhrManager.js';
 import { healthRecordsReceiver, type ReceiverDeps } from '../importers/receiver.js';
 import { PHR_FILE_KIND } from '../importers/shims.js';
+import { PHR_DOCUMENT_KIND } from '../importers/documents.js';
 import { localId } from '../managers/localIds.js';
 import { readFiles } from './importHelpers.js';
 
@@ -108,12 +109,13 @@ describe('phr.health-records, the import engine\'s door to health records', () =
   });
 
   it('takes only what phr\'s shims produce', () => {
-    expect(receiver().accepts).toEqual([PHR_FILE_KIND]);
+    expect(receiver().accepts).toEqual([PHR_FILE_KIND, PHR_DOCUMENT_KIND]);
   });
 
   it('keeps originals by default, in the user\'s encrypted vault during the upload, and never offers core\'s shared files', () => {
     // ngdpbase#2061: core lets exactly these types into phr's own vault; the site-wide list is untouched.
-    expect(receiver().originals).toEqual({ allowed: ['none', 'keep'], default: 'keep', types: ['application/json', 'application/x-ndjson', 'application/xml', 'text/xml'] });
+    expect(receiver().originals).toEqual({ allowed: ['none', 'keep'], default: 'keep', types: ['application/json', 'application/x-ndjson', 'application/xml', 'text/xml',
+      'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/dicom'] });
     expect(receiver().keepsEncrypted).toBe(true);
     expect(typeof receiver().keepOriginal).toBe('function');
   });

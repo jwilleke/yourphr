@@ -33,7 +33,8 @@
     "family": "yourPHR",
     "shims": [
       "fhir",
-      "ccda"
+      "ccda",
+      "document"
     ],
     "receivers": [
       "health-records"

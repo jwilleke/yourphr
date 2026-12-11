@@ -17,10 +17,11 @@
  *   the user's vault key is live (ngdpbase#2034); the run reuses it. Never
  *   `cite` or core's shared files: a health-record file stays in the vault.
  */
-import type { ActorContext, Decision, IceItem, IceReceiver, OriginalKeep, ReceiveOutcome } from '@jwilleke/ngdpbase-types';
+import type { ActorContext, Decision, IceItem, IceReceiver, OriginalKeep, ReceiveInfo, ReceiveOutcome } from '@jwilleke/ngdpbase-types';
 import type { PhrCaller, PhrManager } from '../managers/PhrManager.js';
 import type { HealthRecordsOn } from '../preferences.js';
 import { PHR_FILE_KIND, type PhrFileData } from './shims.js';
+import { DICOM_TYPE, DOCUMENT_TYPES, PHR_DOCUMENT_KIND, documentReference, isDicom, type PhrDocumentData } from './documents.js';
 
 /** The import's records keep one source, so the same records from a later import land on the same phr ids. */
 export const IMPORT_SOURCE_ID = 'folder';
@@ -52,9 +53,10 @@ const refused = (message: string): ReceiveOutcome => ({ status: 'refused', messa
  * The file types phr keeps as originals, as core's upload door stores them
  * (it types a file by its bytes): FHIR JSON is application/json, NDJSON
  * application/x-ndjson, and XML is text/xml with an `<?xml` prolog or
- * application/xml without one.
+ * application/xml without one. Documents (yourphr#1132): PDF and images as
+ * core's sniffMime types them, and DICOM (./documents.ts).
  */
-export const KEPT_TYPES = ['application/json', 'application/x-ndjson', 'application/xml', 'text/xml'];
+export const KEPT_TYPES = ['application/json', 'application/x-ndjson', 'application/xml', 'text/xml', ...DOCUMENT_TYPES];
 
 
 export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
@@ -70,7 +72,7 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
   return {
     name: 'health-records',
     label: 'Health records',
-    accepts: [PHR_FILE_KIND],
+    accepts: [PHR_FILE_KIND, PHR_DOCUMENT_KIND],
     // `types` (ngdpbase#2061): core lets exactly these into the user's own
     // vault for a keep at upload; the site-wide upload list stays as it is.
     originals: { allowed: ['none', 'keep'], default: 'keep', types: KEPT_TYPES },
@@ -82,7 +84,8 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
       const bytes = original.bytes ?? Buffer.from(original.text ?? '', 'utf8');
       const name = original.name.split('/').pop() || original.name;
       // The engine types every file, including each one from inside a zip (ngdpbase#2061).
-      const mediaType = original.mediaType;
+      // sniffMime does not know DICOM yet (ngdpbase#2726): a DICOM file is kept as one.
+      const mediaType = isDicom(bytes) ? DICOM_TYPE : original.mediaType;
       try {
         const ref = await deps.keepInVault({ name, bytes, ...(mediaType ? { mediaType } : {}) }, ctx, keep);
         return { status: 'stored', ref };
@@ -91,7 +94,7 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
         return refused(`the original could not be kept in your PHR vault: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    async receive(item: IceItem, ctx: ActorContext): Promise<ReceiveOutcome> {
+    async receive(item: IceItem, ctx: ActorContext, info?: ReceiveInfo): Promise<ReceiveOutcome> {
       const why = await whyNot(ctx);
       if (why) return refused(why);
       const phr = deps.records();
@@ -101,8 +104,14 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
         ipAddress: (ctx as { ipAddress?: string }).ipAddress,
         enforceDeny: async (_permission, decision) => { throw new Refused(decision.reason ?? 'refused'); }
       };
+      let file = item.data as PhrFileData;
+      if (item.kind === PHR_DOCUMENT_KIND) {
+        // A document's bytes live only in the vault: with no original kept, there is nothing to point at.
+        if (!info?.original) return refused('a document is kept as its original in your PHR vault: choose to keep originals');
+        file = { resources: [documentReference(item.data as PhrDocumentData, info.original, item.name)], skippedEntries: 0 };
+      }
       try {
-        const r = await phr.importFile(caller, item.data as PhrFileData, IMPORT_SOURCE_ID);
+        const r = await phr.importFile(caller, file, IMPORT_SOURCE_ID);
         const changed = r.created + r.updated;
         const message = `${r.created} new, ${r.updated} updated, ${r.unchanged} unchanged`
           + (r.skipped ? `, ${r.skipped} skipped` : '') + (r.conflicts ? `, ${r.conflicts} in conflict` : '');
