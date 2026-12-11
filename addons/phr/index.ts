@@ -28,6 +28,7 @@ import { NOTE_FORM, NOTE_FORM_ID, noteFormHandler } from './forms/noteForm.js';
 import { mountApi } from './routes/api.js';
 import { ccdaShim, fhirShim } from './importers/shims.js';
 import { healthRecordsReceiver } from './importers/receiver.js';
+import { documentShim } from './importers/documents.js';
 import { createPhrWelcomePlugin } from './plugins/PhrWelcomePlugin.js';
 import { createPhrRecordsPlugin } from './plugins/PhrRecordsPlugin.js';
 import { profileSectionHtml, saveProfileSection } from './profile.js';
@@ -141,6 +142,7 @@ function registerImport(engine: WikiEngine, tools: AddonHost, decide: (ctx: Acto
   }));
   tools.registerShim(fhirShim());
   tools.registerShim(ccdaShim());
+  tools.registerShim(documentShim());
 }
 
 /** An owner @id's username (identity record `identifier`), cached; null for no account. */

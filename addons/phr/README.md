@@ -19,7 +19,7 @@ Name it in the site's configuration. ngdpbase installs it pinned to the exact ve
 }
 ```
 
-Needs ngdpbase 5.30.1 or later (its import engine takes phr's FHIR and C-CDA readers, and keeps each original in the user's encrypted PHR vault), with its database turned on (`ngdpbase.database.provider: "sqlite"`) and `NGDPBASE_DATABASE_KEY` set and Node 24.15 or later.
+Needs ngdpbase 5.30.1 or later (its import engine takes phr's FHIR and C-CDA readers and its document reader for PDFs, images and DICOM files, and keeps each original in the user's encrypted PHR vault; a document is typed by core's `sniffMime` and stored once, by its SHA-256, through core's AttachmentManager, so `ngdpbase.attachment.maxsize` caps it), with its database turned on (`ngdpbase.database.provider: "sqlite"`) and `NGDPBASE_DATABASE_KEY` set and Node 24.15 or later.
 
 ## Source
 
