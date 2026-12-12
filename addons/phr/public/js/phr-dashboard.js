@@ -1,0 +1,127 @@
+/* global document */
+/*
+ * yourPHR health dashboard: sorting and filtering in place (addons/phr, yourphr#1173).
+ *
+ * A file, not an inline script, so it runs under ngdpbase's nonce-based
+ * script policy: no inline handlers, nothing run from a string. The page
+ * works without it: every sort, status chip and filter is a link or a plain
+ * form the server answers. This only makes them instant when the page holds
+ * every row of the list (the server marks that with data-phr-complete="true").
+ * When it does not (a long list over several pages), it does nothing and the
+ * links do the work, so "Showing X of Y" is never about only part of a list.
+ */
+(function () {
+  'use strict';
+
+  function rows(table) {
+    return Array.prototype.slice.call(table.querySelectorAll('tr.phr-row'));
+  }
+
+  function cellKey(row, index) {
+    var cell = row.children[index];
+    return cell ? (cell.getAttribute('data-sort') || '') : '';
+  }
+
+  /** Sort the rows inside each body, never across bodies: ruled-out and withdrawn records stay in their own. */
+  function sortTable(table, index, key, ascending) {
+    Array.prototype.forEach.call(table.querySelectorAll('tbody'), function (body) {
+      var list = Array.prototype.slice.call(body.querySelectorAll('tr.phr-row'));
+      var sign = ascending ? 1 : -1;
+      var order = list.map(function (row, i) { return { row: row, i: i, k: cellKey(row, index), n: cellKey(row, 0) }; });
+      order.sort(function (a, b) {
+        var c = 0;
+        if (key === 'date') {
+          // Undated rows sort last, whichever way the dates run.
+          if (a.k === '' || b.k === '') return a.k === b.k ? a.i - b.i : (a.k === '' ? 1 : -1);
+          c = a.k < b.k ? -sign : (a.k > b.k ? sign : 0);
+          return c || a.i - b.i;
+        }
+        if (key === 'status') c = (Number(a.k) - Number(b.k)) * sign;
+        if (c === 0) c = a.n.localeCompare(b.n, 'en', { numeric: true, sensitivity: 'base' }) * (key === 'name' ? sign : 1);
+        return c || a.i - b.i;
+      });
+      order.forEach(function (o) { body.appendChild(o.row); });
+    });
+  }
+
+  function init(list) {
+    var table = list.querySelector('table.phr-table');
+    if (!table) return;
+    var input = list.querySelector('.phr-filter-input');
+    var chips = Array.prototype.slice.call(list.querySelectorAll('.phr-chip'));
+    var counter = list.querySelector('[data-phr-count]');
+    var form = list.querySelector('.phr-filter-form');
+    var state = { status: 'all', words: '' };
+    var sortNote = '';
+
+    var empty = document.createElement('p');
+    empty.className = 'phr-nomatch';
+    empty.hidden = true;
+    empty.textContent = 'Nothing in this list matches. Choose “All” or clear the words.';
+    table.parentNode.insertBefore(empty, table);
+
+    function apply() {
+      var shown = 0;
+      var all = rows(table);
+      all.forEach(function (row) {
+        var okStatus = state.status === 'all' || row.getAttribute('data-bucket') === state.status;
+        var okWords = state.words === '' || row.textContent.toLowerCase().indexOf(state.words) !== -1;
+        row.hidden = !(okStatus && okWords);
+        if (!row.hidden) shown++;
+      });
+      // A sub-heading with nothing under it is hidden too.
+      Array.prototype.forEach.call(table.querySelectorAll('tbody'), function (body) {
+        var head = body.querySelector('tr.phr-group-head');
+        if (head) head.hidden = !body.querySelector('tr.phr-row:not([hidden])');
+      });
+      empty.hidden = shown !== 0;
+      if (counter) counter.textContent = 'Showing ' + shown + ' of ' + all.length + sortNote;
+    }
+
+    chips.forEach(function (chip) {
+      chip.addEventListener('click', function (event) {
+        event.preventDefault();
+        state.status = chip.getAttribute('data-status') || 'all';
+        chips.forEach(function (c) {
+          var on = c === chip;
+          c.classList.toggle('is-active', on);
+          if (on) c.setAttribute('aria-current', 'true'); else c.removeAttribute('aria-current');
+        });
+        apply();
+      });
+    });
+
+    if (input) {
+      input.addEventListener('input', function () {
+        state.words = input.value.trim().toLowerCase();
+        apply();
+      });
+    }
+    if (form) {
+      form.addEventListener('submit', function (event) { event.preventDefault(); });
+    }
+
+    var heads = Array.prototype.slice.call(table.querySelectorAll('th[data-key]'));
+    heads.forEach(function (th) {
+      var link = th.querySelector('a.phr-sort');
+      if (!link) return;
+      link.addEventListener('click', function (event) {
+        event.preventDefault();
+        var key = th.getAttribute('data-key');
+        var current = th.getAttribute('aria-sort');
+        var ascending = current === 'ascending' ? false : (current === 'descending' ? true : key !== 'date');
+        heads.forEach(function (h) { h.setAttribute('aria-sort', 'none'); });
+        th.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+        sortTable(table, Array.prototype.indexOf.call(th.parentNode.children, th), key, ascending);
+        sortNote = ', sorted by ' + link.textContent.toLowerCase() + (ascending ? ' (A to Z or oldest first)' : ' (Z to A or newest first)');
+        apply();
+      });
+    });
+  }
+
+  function start() {
+    Array.prototype.forEach.call(document.querySelectorAll('.phr-list[data-phr-complete="true"]'), init);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
