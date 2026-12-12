@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { Script } from 'node:vm';
 import { buildAddonHost, openAddonTestDatabase, formatters } from '@jwilleke/ngdpbase-types/testing';
 import type { Decision, PermissionSubject } from '@jwilleke/ngdpbase-types';
 import { PHR_MIGRATIONS, PHR_LEDGER_TABLE } from '../managers/migrations.js';
@@ -34,7 +35,7 @@ const unescape = (s: string): string => s
   .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const rawBlocks = (html: string): unknown[] => [...html.matchAll(/<pre class="phr-raw-json"><code>([\s\S]*?)<\/code><\/pre>/g)].map((m) => JSON.parse(unescape(m[1]!)));
 /** The HTML of one section on the dashboard. */
-const sectionHtml = (html: string, id: string): string => html.match(new RegExp(`<section class="phr-section" id="phr-section-${id}">([\\s\\S]*?)</section>`))?.[1] ?? '';
+const sectionHtml = (html: string, id: string): string => html.match(new RegExp(`<section class="phr-section[^"]*" id="phr-section-${id}"[^>]*>([\\s\\S]*?)</section>`))?.[1] ?? '';
 
 const SNOMED = 'http://snomed.info/sct';
 const ICD10 = 'http://hl7.org/fhir/sid/icd-10-cm';
@@ -224,7 +225,7 @@ describe('the dashboard through the one door', () => {
     const html = await view(alice, { section: 'medications', page: '2' });
     expect(html).toContain('Page 2 of 2');
     expect(html).toContain('Previous');
-    expect((html.match(/class="phr-row"/g) ?? []).length).toBe(13);
+    expect((html.match(/<tr class="phr-row"/g) ?? []).length).toBe(13);
   });
 
   it('draws the four slice-1 sections with counts, Everything else, and the count line', async () => {
@@ -420,6 +421,207 @@ describe('the dashboard through the one door', () => {
       expect(plan).not.toMatch(/\bSCAN\b|TEMP B-TREE/);
     }
   });
+
+  // ---- Slice 1.5 (yourphr#1173): icons, status pills, sortable and filtered tables ----
+  const rowIds = (html: string): string[] => [...html.matchAll(/class="phr-row-title" href="\?record=([^"]+)"/g)].map((m) => decodeURIComponent(m[1]!).split('/')[1]!);
+  const bodyOf = (html: string, group: string): string => html.match(new RegExp('<tbody class="phr-group phr-group-' + group + '"[^>]*>([\\s\\S]*?)</tbody>'))?.[1] ?? '';
+  const rowOf = (html: string, id: string): string => html.split('<tr class="phr-row"').find((r) => r.includes('record=Condition%2F' + id + '"') || r.includes('record=MedicationRequest%2F' + id + '"') || r.includes('record=AllergyIntolerance%2F' + id + '"')) ?? '';
+
+  it('gives every card a 28px icon tile and every row a 16px icon, all hidden from screen readers and each beside a word', async () => {
+    await writeAll(ALL);
+    const dash = await view(alice);
+    for (const id of ['concerns', 'medications', 'allergies', 'immunizations', 'other']) {
+      const s = sectionHtml(dash, id);
+      expect(s).toMatch(/<span class="phr-icon-tile" aria-hidden="true"><i class="fas fa-[a-z-]+"><\/i><\/span><h2 class="phr-card-title"/);
+    }
+    // The newest card carries its own tile; no icon anywhere is announced.
+    expect(dash).toMatch(/phr-accent-newest[\s\S]*?phr-icon-tile/);
+    for (const tag of dash.replace(/<span class="phr-icon-tile" aria-hidden="true"><i [^>]*><\/i><\/span>/g, '').match(/<i [^>]*>/g) ?? []) expect(tag).toContain('aria-hidden="true"');
+    const icons = new Set([...dash.matchAll(/phr-icon-tile" aria-hidden="true"><i class="(fas fa-[a-z-]+)"/g)].map((m) => m[1]));
+    expect(icons.size).toBeGreaterThanOrEqual(5);
+    // A row in Everything else (mixed kinds) names its kind in words next to the icon: the icon is never alone.
+    expect(sectionHtml(dash, 'other')).toMatch(/<i class="fas fa-[a-z-]+ phr-ico-row" aria-hidden="true"><\/i><span class="phr-kind-badge">[A-Za-z ]+<\/span>/);
+    // The icon font is the one ngdpbase already loads; nothing is fetched from another site.
+    expect(dash).not.toMatch(/https?:\/\//);
+  });
+
+  it('shows state as a word, a shape and a bucket, and keeps every negative out of Active', async () => {
+    await writeAll(ALL);
+    const html = await view(alice, { section: 'concerns' });
+    const bucket = (id: string) => rowOf(html, id).match(/data-bucket="([a-z]+)"/)?.[1];
+    expect(bucket('fmh-health-1')).toBe('active');
+    expect(bucket('resolved-1')).toBe('finished');
+    expect(bucket('ruled-out-1')).toBe('excluded');
+    expect(bucket('eie-1')).toBe('excluded');
+    expect(rowOf(html, 'ruled-out-1')).toMatch(/phr-pill phr-pill-ruled-out[^>]*>[\s\S]*?Ruled out/);
+    expect(rowOf(html, 'eie-1')).toMatch(/phr-pill phr-pill-withdrawn[\s\S]*?(Withdrawn|Entered in error)/i);
+    expect(rowOf(html, 'fmh-health-1')).toMatch(/phr-pill phr-pill-active[\s\S]*?Active/);
+    // A pill is never only a color: it has its word as text.
+    for (const pillHtml of html.match(/<span class="phr-pill [^"]*"[\s\S]*?<\/span>\s*<\/span>|<span class="phr-pill [^"]*">[\s\S]*?<\/span>/g) ?? []) expect(visibleText(pillHtml).trim().length).toBeGreaterThan(2);
+  });
+
+  it('never lists a negative record as Active (no known allergy, do-not-perform, statements, not given)', async () => {
+    const doNot = { resourceType: 'MedicationRequest', id: 'med-dont', status: 'active', intent: 'order', doNotPerform: true, medicationCodeableConcept: { text: 'Example sleeping tablet' }, authoredOn: '2025-01-02' };
+    await writeAll([doNot, medRequest, noKnown, allergy]);
+    const meds = await view(alice, { section: 'medications', status: 'active' });
+    expect(rowIds(meds)).toEqual(['med-req-1']);
+    expect(meds).toContain('Showing 1 of 2');
+    const notActive = await view(alice, { section: 'medications', status: 'other' });
+    expect(rowIds(notActive)).toEqual(['med-dont']);
+    const allergies = await view(alice, { section: 'allergies', status: 'active' });
+    expect(rowIds(allergies)).toEqual(['allergy-1']);
+    expect(rowIds(await view(alice, { section: 'allergies', status: 'other' }))).toEqual(['allergy-nka']);
+    // Its words still say it is a negative (the #1169 wording is untouched).
+    expect(visibleText(await view(alice, { section: 'medications' }))).toMatch(/do not|not to be taken|should not/i);
+  });
+
+  it('shows a short list whole, with sortable headers, a filter box, status chips and a live count', async () => {
+    const meds = Array.from({ length: 40 }, (_, i) => ({ resourceType: 'MedicationStatement', id: 'm' + i, status: 'active', medicationCodeableConcept: { text: 'Example medicine ' + String(i).padStart(2, '0') }, effectiveDateTime: '2020-01-' + String((i % 28) + 1).padStart(2, '0') }));
+    await writeAll(meds);
+    audit.length = 0;
+    const html = await view(alice, { section: 'medications' });
+    expect(rowIds(html).length).toBe(40);
+    expect(audit.map((e) => e.resource)).toEqual(['dashboard:medications']);
+    expect(html).toContain('data-phr-complete="true"');
+    expect(html).toContain('Showing 40 of 40');
+    expect(html).toMatch(/<p class="phr-filter-count" role="status" aria-live="polite"/);
+    expect(html).toMatch(/<label for="phr-filter-medications"[^>]*>Filter this list<\/label>/);
+    expect(html).toMatch(/<th scope="col" data-key="name" aria-sort="none"><a class="phr-sort" href="\?section=medications&amp;sort=name&amp;dir=asc">/);
+    for (const c of ['All', 'Active', 'Resolved or finished', 'Ruled out or withdrawn']) expect(html).toContain('>' + c);
+    // Chips are links, so they work without the script.
+    expect(html).toMatch(/<a class="phr-chip[^"]*" data-status="active" href="\?section=medications&amp;status=active"/);
+  });
+
+  it('answers sort, status and filter on the server too, so every control works without script', async () => {
+    await writeAll(ALL);
+    const byName = rowIds(await view(alice, { section: 'concerns', sort: 'name', dir: 'asc' }));
+    const current = rowIds(bodyOf(await view(alice, { section: 'concerns', sort: 'name', dir: 'asc' }), 'current'));
+    expect(byName.slice(0, current.length)).toEqual(current);
+    const titles = (html: string) => [...html.matchAll(/class="phr-row-title"[^>]*><strong>([\s\S]*?)<\/strong>/g)].map((m) => visibleText(m[1]!).trim());
+    const cur = titles(bodyOf(await view(alice, { section: 'concerns', sort: 'name', dir: 'asc' }), 'current'));
+    expect(cur).toEqual([...cur].sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })));
+    const desc = titles(bodyOf(await view(alice, { section: 'concerns', sort: 'name', dir: 'desc' }), 'current'));
+    expect(desc).toEqual([...cur].reverse());
+    const knee = await view(alice, { section: 'concerns', filter: 'knee' });
+    expect(rowIds(knee)).toEqual(['fmh-health-2']);
+    expect(knee).toContain('Showing 1 of 7');
+    const none = await view(alice, { section: 'concerns', filter: 'zzzz-no-such-word' });
+    expect(rowIds(none)).toEqual([]);
+    expect(none).toContain('Showing 0 of 7');
+    expect(none).toContain('Nothing in this list matches');
+    // Anything outside the fixed lists is ignored, and the words are escaped.
+    const odd = await view(alice, { section: 'concerns', sort: 'drop table', dir: 'x', status: 'zzz', filter: '<img src=x onerror=alert(1)>' });
+    expect(odd).not.toContain('<img src=x');
+    expect(odd).toContain('&lt;img');
+  });
+
+  it('keeps ruled-out and withdrawn records in their own bodies under every sort, and a sub-heading says why', async () => {
+    await writeAll(ALL);
+    for (const q of [{} as Record<string, string>, { sort: 'name', dir: 'asc' }, { sort: 'name', dir: 'desc' }, { sort: 'date', dir: 'asc' }, { sort: 'status', dir: 'asc' }]) {
+      const html = await view(alice, { section: 'concerns', ...q });
+      expect(rowIds(bodyOf(html, 'ruled-out'))).toEqual(['ruled-out-1']);
+      expect(rowIds(bodyOf(html, 'withdrawn'))).toEqual(['eie-1']);
+      expect(rowIds(bodyOf(html, 'current')).length).toBe(5);
+      expect(html.indexOf('phr-group-current')).toBeLessThan(html.indexOf('phr-group-ruled-out'));
+      expect(html.indexOf('phr-group-ruled-out')).toBeLessThan(html.indexOf('phr-group-withdrawn'));
+    }
+    const html = await view(alice, { section: 'concerns' });
+    expect(html).toContain('Ruled out');
+    expect(html).toContain('Withdrawn by your provider (entered in error)');
+  });
+
+  it('puts the dashboard cards in plain lists with "See all" and no controls, and keeps Show raw data / Open file on every row', async () => {
+    await writeAll(ALL);
+    const dash = await view(alice);
+    expect(dash).not.toContain('phr-filter-form');
+    expect(sectionHtml(dash, 'concerns')).toContain('See all 7');
+    expect((dash.match(/>Show raw data<\/a>/g) ?? []).length).toBeGreaterThan(0);
+    const rows = dash.split('<tr class="phr-row"').slice(1);
+    for (const r of rows) expect(r).toContain('>Show raw data</a>');
+    expect(dash).toContain('Newest records');
+    expect(dash).toContain('Medical Concerns');
+    // A date that is missing says so, never a made-up one.
+    expect(visibleText(await view(alice, { section: 'concerns' }))).toContain('Not stated');
+  });
+
+  it('is safe for a strict script policy: one script file, no inline script, handler or javascript: link, on any page', async () => {
+    await writeAll(ALL);
+    const pages = [await view(alice), await view(alice, { section: 'concerns' }), await view(alice, { q: 'diabetes' }), await view(alice, { record: 'Condition/fmh-health-1' }), await view(alice, { record: 'Condition/fmh-health-1', view: 'technical' })];
+    for (const html of pages) {
+      // The raw-data view has no table to enhance and loads nothing; every other view loads the one file.
+      expect(html.match(/<script[^>]*>/g) ?? ['<script src="/addons/phr/js/phr-dashboard.js" defer>']).toEqual(['<script src="/addons/phr/js/phr-dashboard.js" defer>']);
+      expect(html).not.toMatch(/<script>|<script[^>]*>[^<]+<\/script>/);
+      expect(html).not.toMatch(/\son[a-z]+\s*=/i);
+      expect(html).not.toMatch(/javascript:/i);
+      expect(html).not.toMatch(/style="/);
+    }
+    const dir = new URL('../public/', import.meta.url);
+    const js = readFileSync(new URL('js/phr-dashboard.js', dir), 'utf8');
+    expect(() => new Script(js)).not.toThrow();
+    expect(js).not.toMatch(/\beval\s*\(|new Function|innerHTML|document\.write|javascript:/);
+    expect(js).toContain('data-phr-complete');
+  });
+
+  it('serves its stylesheet and script from its own public folder (the CDN has no health icons, and a self-hosted PHR must run offline)', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { files: string[] };
+    expect(pkg.files).toContain('public/');
+    const css = readFileSync(new URL('../public/css/phr.css', import.meta.url), 'utf8');
+    expect(css).not.toMatch(/https?:\/\/|@import|url\(/);
+    expect(css).toMatch(/@media \(max-width: 720px\)/);
+    expect(css).toMatch(/@media print/);
+    expect(css).toMatch(/min-height: 44px/);
+    expect(css).toMatch(/prefers-color-scheme: dark/);
+  });
+
+  it('keeps every text and background pair of the palette at 4.5:1 or better, in both themes', () => {
+    const css = readFileSync(new URL('../public/css/phr.css', import.meta.url), 'utf8');
+    const tokens = (block: string): Record<string, string> => Object.fromEntries([...block.matchAll(/--phr-([a-z0-9-]+):\s*(#[0-9a-f]{6})/g)].map((m) => [m[1]!, m[2]!]));
+    const light = tokens(css.slice(css.indexOf('.phr-records {'), css.indexOf('[data-bs-theme="dark"]')));
+    const dark = { ...light, ...tokens(css.slice(css.indexOf('[data-bs-theme="dark"] .phr-records'), css.indexOf('@media (prefers-color-scheme: dark)'))) };
+    const media = tokens(css.slice(css.indexOf('@media (prefers-color-scheme: dark)'), css.indexOf('/* ---- Format A')));
+    expect(media).toEqual(tokens(css.slice(css.indexOf('[data-bs-theme="dark"] .phr-records'), css.indexOf('@media (prefers-color-scheme: dark)'))));
+    const lum = (hex: string): number => {
+      const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+    };
+    const ratio = (a: string, b: string): number => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x! + 0.05) / (y! + 0.05); };
+    const accents = ['concerns', 'medications', 'allergies', 'immunizations', 'other', 'newest'];
+    for (const [name, t, surface] of [['light', light, '#ffffff'], ['dark', dark, '#161b22']] as const) {
+      const fails: string[] = [];
+      const check = (fg: string, bg: string, what: string) => { const r = ratio(fg, bg); if (r < 4.5) fails.push(name + ' ' + what + ' ' + r.toFixed(2)); };
+      for (const k of ['ink', 'ink-2', 'focus']) for (const [bg, label] of [[surface, 'surface'], [t.stripe!, 'stripe']] as const) check(t[k]!, bg, k + ' on ' + label);
+      for (const a of accents) {
+        check(t[a]!, t[a + '-bg']!, a + ' on its tint');
+        check(t[a]!, surface, a + ' on surface');
+        check(t[a]!, t.stripe!, a + ' on stripe');
+        check(t.ink!, t[a + '-bg']!, 'ink on ' + a + ' tint');
+      }
+      expect(fails).toEqual([]);
+    }
+  });
+
+  it('has all the controls reachable by keyboard: links and a labelled input, no positive tabindex, no color-only state', async () => {
+    await writeAll(ALL);
+    const html = await view(alice, { section: 'concerns' });
+    expect(html).not.toMatch(/tabindex="[1-9]/);
+    expect(html).toMatch(/<input type="search" class="form-control phr-filter-input" id="phr-filter-concerns"/);
+    expect(html).toMatch(/<caption class="visually-hidden">/);
+    expect(html).toMatch(/aria-current="true"/);
+    expect(html).toMatch(/<details class="phr-row-more"><summary>More about this<\/summary>/);
+  });
+
+  it('reads at most the section cap in one call, and pages past it', async () => {
+    const meds = Array.from({ length: 63 }, (_, i) => ({ resourceType: 'MedicationStatement', id: 'm' + i, status: 'active', medicationCodeableConcept: { text: 'Example medicine ' + i } }));
+    await writeAll(meds);
+    const all = await phr.section(caller('alice'), 'medications', 1, undefined, { all: true });
+    expect(all.rows.length).toBe(63);
+    expect(all.loadedAll).toBe(true);
+    const capped = await phr.section(caller('alice'), 'medications', 1, undefined, { all: true, max: 10 });
+    expect(capped.loadedAll).toBe(false);
+    expect(capped.rows.length).toBe(50);
+    expect(capped.count).toBe(63);
+  });
+
 });
 
 describe('placing records already stored (migration and refill)', () => {

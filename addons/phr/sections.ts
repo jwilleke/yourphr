@@ -549,3 +549,76 @@ export function uploadedFileUrl(resource: Json): string | undefined {
 
 /** "Type/id" as the page accepts it in `?record=`: checked before it reaches the door. */
 export const RECORD_REF = /^([A-Z][A-Za-z]+)\/([A-Za-z0-9\-.]{1,64})$/;
+
+
+// ---------------------------------------------------------------------------
+// The one word for a record's state, for the status pill and the filters
+// (yourphr#1173). Only what the record itself states: no state is guessed,
+// and "Not stated" is its own state, never folded into "Active".
+// ---------------------------------------------------------------------------
+
+/** The filter group a state belongs to. "other" is every state that is neither active, finished nor excluded. */
+export type StatusBucket = 'active' | 'finished' | 'excluded' | 'other';
+/** The pill's shape (its icon and border), so a state is never told by color alone. */
+export type StatusShape = 'active' | 'finished' | 'ruled-out' | 'withdrawn' | 'negative' | 'other' | 'unstated';
+
+export interface RecordStatus {
+  bucket: StatusBucket;
+  shape: StatusShape;
+  /** The pill's word. Explicit negatives keep their own words ("Do not take", "Not given", "Statement, not an allergy"). */
+  label: string;
+  /** Sorts a status column: active first, then other, finished, excluded. */
+  rank: number;
+}
+
+const BUCKET_RANK: Record<StatusBucket, number> = { active: 0, other: 1, finished: 2, excluded: 3 };
+const status = (bucket: StatusBucket, shape: StatusShape, label: string): RecordStatus => ({ bucket, shape, label, rank: BUCKET_RANK[bucket] });
+const capital = (s: string): string => (s === '' ? s : s[0]!.toUpperCase() + s.slice(1));
+
+/**
+ * The state of a record in one word and one filter group. Withdrawn
+ * (entered in error) and ruled out come first, whatever the kind. A
+ * negative request or a not-given dose is never "Active": it sits in "other"
+ * under its own words, so "Active medications" never lists one the provider
+ * asked NOT to be given.
+ */
+export function recordStatus(resource: Json): RecordStatus {
+  const r = resource as Raw;
+  const type = str(r.resourceType);
+  const rank = rankOf(r);
+  if (rank === RANK_WITHDRAWN) return status('excluded', 'withdrawn', 'Withdrawn');
+  if (rank === RANK_RULED_OUT) return status('excluded', 'ruled-out', 'Ruled out');
+  const unstated = status('other', 'unstated', 'Not stated');
+  if (type === 'Condition') {
+    switch (conditionState(r)) {
+      case 'Active': return status('active', 'active', 'Active');
+      case 'Remission': return status('other', 'other', 'In remission');
+      case 'Resolved': return status('finished', 'finished', 'Resolved');
+      default: return unstated;
+    }
+  }
+  if (MEDICATION_KINDS.has(type)) {
+    if (doNotPerform(r)) return status('other', 'negative', 'Do not take');
+    const s = str(r.status).toLowerCase();
+    const word = MED_STATUS[s];
+    if (!word) return unstated;
+    if (s === 'active') return status('active', 'active', 'Active');
+    if (s === 'completed' || s === 'stopped' || s === 'cancelled') return status('finished', 'finished', capital(word));
+    if (s === 'not-taken' || s === 'not-done' || s === 'declined') return status('other', 'negative', capital(word));
+    return status('other', 'other', capital(word));
+  }
+  if (type === 'AllergyIntolerance') {
+    if (noKnownAllergy(r)) return status('other', 'negative', 'Statement, not an allergy');
+    switch (conceptCode(r.clinicalStatus)) {
+      case 'active': return status('active', 'active', 'Active');
+      case 'inactive': return status('finished', 'finished', 'No longer active');
+      case 'resolved': return status('finished', 'finished', 'Resolved');
+      default: return unstated;
+    }
+  }
+  if (type === 'Immunization') {
+    if (immunizationNotGiven(r)) return status('other', 'negative', 'Not given');
+    return str(r.status).toLowerCase() === 'completed' ? status('finished', 'finished', 'Given') : unstated;
+  }
+  return unstated;
+}

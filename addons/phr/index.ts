@@ -21,6 +21,7 @@
  *
  * The exported `name` MUST equal `ngdpbase.slug` in package.json (#927).
  */
+import { fileURLToPath } from 'node:url';
 import type { ActorContext, AddonHost, ConsentManager, Decision, IdentityManager, OriginalKeep, PolicyDecisionPoint, WikiEngine } from '@jwilleke/ngdpbase-types';
 import { openPhrStore, type PhrRecordStore } from './managers/PhrRecordStore.js';
 import { PhrManager } from './managers/PhrManager.js';
@@ -45,6 +46,22 @@ interface AttachmentManagerLike {
 }
 interface AddonsManagerLike {
   registerDashboardCard?(card: { addonName: string; title: string; icon: string; adminUrl: string }): void;
+  /** Puts a stylesheet in every page's <head> (ngdpbase AddonsManager); the URL must be served. */
+  registerStylesheet?(url: string, addonName?: string): void;
+}
+
+/**
+ * phr's own static files (public/css/phr.css, public/js/phr-dashboard.js):
+ * served by core's static middleware at /addons/phr, as addons/journal and
+ * addons/calendar serve theirs, and the stylesheet registered for every page.
+ * Both ship in the package (package.json "files" lists public/), so the
+ * dashboard looks and works with no other site: yourPHR is self-hosted and
+ * must run offline. Its icons are Font Awesome, which core already loads.
+ */
+export const PHR_STYLESHEET = '/addons/phr/css/phr.css';
+function registerAssets(engine: WikiEngine): void {
+  engine.app?.use('/addons/phr', engine.serveStatic(fileURLToPath(new URL('./public', import.meta.url))));
+  engine.getManager<AddonsManagerLike>('AddonsManager')?.registerStylesheet?.(PHR_STYLESHEET, 'phr');
 }
 
 let unavailable: string | null = 'not registered yet';
@@ -267,6 +284,7 @@ const PhrAddon = {
     const plugins = engine.getManager<PluginManagerLike>('PluginManager');
     await plugins?.registerPlugin('PhrWelcome', createPhrWelcomePlugin(healthRecordsOn));
     await plugins?.registerPlugin('PhrRecords', createPhrRecordsPlugin(phrRecords, healthRecordsOn));
+    registerAssets(engine);
     engine.getManager<AddonsManagerLike>('AddonsManager')?.registerDashboardCard?.({
       addonName: 'phr',
       title: 'Health records',

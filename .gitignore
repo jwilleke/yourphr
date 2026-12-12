@@ -182,6 +182,7 @@ docs/creds/
 
 # ngdpbase add-on phr (#920): compiled in place from .ts; build output is not committed
 addons/*/**/*.js
+!addons/phr/public/**/*.js
 addons/*/**/*.js.map
 addons/*/.tsbuildinfo
 addons/*/node_modules/

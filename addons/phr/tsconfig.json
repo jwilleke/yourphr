@@ -28,6 +28,7 @@
     "profile.ts",
     "display.ts",
     "sections.ts",
+    "dashboardUi.ts",
     "routes/**/*.ts",
     "plugins/**/*.ts",
     "managers/**/*.ts",
