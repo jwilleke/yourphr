@@ -253,6 +253,20 @@ export class PhrManager {
     return this.access(caller, 'phr-read', target, (h) => h.history(resourceType, id));
   }
 
+  /**
+   * A user's Observations for the trends page (yourphr#940), newest first:
+   * one door call and one audit event, at most `max` (TRENDS_LIMIT) records.
+   * `truncated` says there were more.
+   */
+  async observations(caller: PhrCaller, max = 2000, owner?: string): Promise<{ records: StoredRecord[]; truncated: boolean }> {
+    const target = { owner, resourceType: 'trends:Observation' };
+    const limit = Math.min(Math.max(Math.floor(max) || 1, 1), 2000);
+    return this.access(caller, 'phr-read', target, (h) => {
+      const rows = h.list('Observation', limit + 1);
+      return { records: rows.slice(0, limit), truncated: rows.length > limit };
+    });
+  }
+
   /** One kind of a user's records matching every filter (FHIR search parameters), newest first. */
   async search(caller: PhrCaller, resourceType: string, filters: readonly SearchFilter[], page?: { count?: number; offset?: number }, owner?: string): Promise<{ total: number; records: StoredRecord[] }> {
     const target = { owner, resourceType };

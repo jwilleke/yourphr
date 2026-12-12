@@ -29,6 +29,7 @@
     "display.ts",
     "sections.ts",
     "dashboardUi.ts",
+    "trends.ts",
     "routes/**/*.ts",
     "plugins/**/*.ts",
     "managers/**/*.ts",
