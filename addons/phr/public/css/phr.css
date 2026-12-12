@@ -1,0 +1,174 @@
+/*
+ * yourPHR health dashboard (addons/phr, yourphr#1173). Served from this
+ * add-on's own public/ folder: no font, image or script comes from another site.
+ * Icons are Font Awesome, which ngdpbase loads on every page.
+ *
+ * Colors are tokens, so light and dark both work (ngdpbase sets
+ * data-bs-theme on <html>; the page follows the system when it has not).
+ * Every text/background pair below is checked at 4.5:1 or better
+ * (scripts: see addons/phr/__tests__/dashboard.test.ts, "palette").
+ * Older readers: 16px text, 1.5 line height, 44px targets, state told by
+ * shape + weight + word, never by color alone.
+ */
+.phr-records {
+  --phr-ink: #1f2937;
+  --phr-ink-2: #4b5563;
+  --phr-surface: var(--card-bg, #ffffff);
+  --phr-line: #c7ced8;
+  --phr-stripe: #f3f5f8;
+  --phr-focus: #1d4ed8;
+  --phr-concerns: #0f766e;     --phr-concerns-bg: #e3f3f0;
+  --phr-medications: #1d4ed8;  --phr-medications-bg: #e8eefc;
+  --phr-allergies: #92400e;    --phr-allergies-bg: #fbeede;
+  --phr-immunizations: #166534; --phr-immunizations-bg: #e4f3e9;
+  --phr-other: #475569;        --phr-other-bg: #eef1f5;
+  --phr-newest: #155e75;       --phr-newest-bg: #e0f1f6;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--phr-ink);
+}
+[data-bs-theme="dark"] .phr-records {
+  --phr-ink: #e6edf3;
+  --phr-ink-2: #b6c0cc;
+  --phr-line: #3d4653;
+  --phr-stripe: #1b2129;
+  --phr-focus: #93c5fd;
+  --phr-concerns: #5eead4;     --phr-concerns-bg: #12332f;
+  --phr-medications: #93c5fd;  --phr-medications-bg: #1b2a4a;
+  --phr-allergies: #fcd34d;    --phr-allergies-bg: #3b2a12;
+  --phr-immunizations: #86efac; --phr-immunizations-bg: #153322;
+  --phr-other: #cbd5e1;        --phr-other-bg: #263040;
+  --phr-newest: #67e8f9;       --phr-newest-bg: #12333c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-bs-theme="light"]) .phr-records {
+    --phr-ink: #e6edf3;
+    --phr-ink-2: #b6c0cc;
+    --phr-line: #3d4653;
+    --phr-stripe: #1b2129;
+    --phr-focus: #93c5fd;
+    --phr-concerns: #5eead4;     --phr-concerns-bg: #12332f;
+    --phr-medications: #93c5fd;  --phr-medications-bg: #1b2a4a;
+    --phr-allergies: #fcd34d;    --phr-allergies-bg: #3b2a12;
+    --phr-immunizations: #86efac; --phr-immunizations-bg: #153322;
+    --phr-other: #cbd5e1;        --phr-other-bg: #263040;
+    --phr-newest: #67e8f9;       --phr-newest-bg: #12333c;
+  }
+}
+
+/* ---- Format A: a card, with its 28px icon tile, label and count ---- */
+.phr-card {
+  background: var(--phr-surface);
+  border: 1px solid var(--phr-line);
+  border-top: 3px solid var(--a);
+  border-radius: 12px;
+  padding: 1rem 1.25rem 1.25rem;
+  margin: 1.25rem 0;
+}
+.phr-accent-concerns { --a: var(--phr-concerns); --a-bg: var(--phr-concerns-bg); }
+.phr-accent-medications { --a: var(--phr-medications); --a-bg: var(--phr-medications-bg); }
+.phr-accent-allergies { --a: var(--phr-allergies); --a-bg: var(--phr-allergies-bg); }
+.phr-accent-immunizations { --a: var(--phr-immunizations); --a-bg: var(--phr-immunizations-bg); }
+.phr-accent-other { --a: var(--phr-other); --a-bg: var(--phr-other-bg); }
+.phr-accent-newest { --a: var(--phr-newest); --a-bg: var(--phr-newest-bg); }
+.phr-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.phr-card-title { font-size: 1.375rem; font-weight: 700; margin: 0; color: var(--phr-ink); }
+.phr-count { color: var(--phr-ink-2); font-size: 1rem; }
+.phr-icon-tile {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; flex: none;
+  border-radius: 8px; background: var(--a-bg); color: var(--a); font-size: 15px;
+}
+.phr-section-question { margin: .25rem 0 .75rem; color: var(--phr-ink-2); }
+.phr-hint, .phr-prefix { color: var(--phr-ink-2); }
+.phr-note-line { color: var(--phr-ink); }
+.phr-records-countline { color: var(--phr-ink-2); margin-top: 1rem; }
+
+/* ---- Buttons and links: 44px targets, no small buttons for the main actions ---- */
+.phr-records .btn, .phr-records summary, .phr-chip, .phr-sort {
+  min-height: 44px; min-width: 44px; font-size: 1rem;
+}
+.phr-records .btn { display: inline-flex; align-items: center; justify-content: center; }
+.phr-records a { text-underline-offset: .15em; }
+.phr-records [hidden] { display: none !important; }
+.phr-records :focus-visible { outline: 3px solid var(--phr-focus); outline-offset: 2px; }
+
+/* ---- Format B: a table row, with its 16px icon ---- */
+.phr-table-wrap { overflow-x: auto; }
+.phr-table { width: 100%; margin: .5rem 0 0; font-size: 1rem; --bs-table-color: var(--phr-ink); --bs-table-bg: transparent; --bs-table-striped-bg: var(--phr-stripe); --bs-table-striped-color: var(--phr-ink); }
+.phr-table th { color: var(--phr-ink); font-weight: 700; vertical-align: bottom; white-space: nowrap; }
+.phr-table td { vertical-align: top; color: var(--phr-ink); }
+.phr-table th[aria-sort] a::after { content: "\2195"; margin-left: .35rem; color: var(--phr-ink-2); }
+.phr-table th[aria-sort="ascending"] a::after { content: "\25B2"; color: var(--phr-ink); }
+.phr-table th[aria-sort="descending"] a::after { content: "\25BC"; color: var(--phr-ink); }
+.phr-sort { display: inline-flex; align-items: center; color: var(--phr-ink); font-weight: 700; text-decoration: none; }
+.phr-sort:hover { text-decoration: underline; }
+.phr-group-head th { background: var(--a-bg, var(--phr-other-bg)); color: var(--phr-ink); font-size: 1rem; padding: .5rem .75rem; }
+.phr-kind { display: flex; align-items: center; gap: .4rem; color: var(--a, var(--phr-other)); font-weight: 700; margin-bottom: .125rem; }
+.phr-ico-row { width: 16px; text-align: center; font-size: 16px; }
+.phr-kind-badge { font-size: .875rem; }
+.phr-table-typed .phr-kind-badge { display: none; }
+.phr-row-title { color: var(--phr-ink); font-size: 1.0625rem; }
+.phr-row-title strong { font-weight: 700; }
+.phr-row-detail { display: block; color: var(--phr-ink-2); }
+.phr-row-more { margin-top: .25rem; }
+.phr-row-more summary { cursor: pointer; display: inline-flex; align-items: center; color: var(--phr-focus); }
+.phr-more-fields { display: grid; grid-template-columns: max-content 1fr; gap: .125rem 1rem; margin: .5rem 0; }
+.phr-more-fields dt { font-weight: 700; }
+.phr-more-fields dd { margin: 0; }
+.phr-provider-note { border-left: 4px solid var(--phr-line); padding-left: .75rem; margin: .5rem 0; }
+.phr-row-actions { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
+.phr-show-raw { color: var(--phr-focus); }
+.phr-notes { list-style: none; padding: 0; margin: .5rem 0 0; }
+
+/* ---- Status pills: a shape, a weight and the word ---- */
+.phr-pill {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .125rem .7rem; border-radius: 999px; font-size: .9375rem; line-height: 1.5;
+  border: 1px solid var(--phr-ink-2); color: var(--phr-ink); background: transparent; white-space: nowrap;
+}
+.phr-pill-active { border: 2px solid var(--phr-concerns); background: var(--phr-concerns-bg); font-weight: 700; }
+.phr-pill-finished { border: 1px solid var(--phr-ink-2); font-weight: 500; }
+.phr-pill-negative { border: 2px solid var(--phr-ink); background: var(--phr-other-bg); font-weight: 700; }
+.phr-pill-other { border: 1px solid var(--phr-ink); font-weight: 600; }
+.phr-pill-ruled-out { border: 1px dashed var(--phr-ink-2); font-weight: 500; }
+.phr-pill-withdrawn { border: 1px dashed var(--phr-ink-2); font-weight: 500; font-style: italic; }
+.phr-pill-unstated { border: 1px dotted var(--phr-ink-2); font-weight: 500; font-style: italic; }
+
+/* ---- Filter box, status chips, count ---- */
+.phr-tools { margin: .75rem 0 .5rem; display: grid; gap: .75rem; }
+.phr-filter-form .form-label { font-weight: 700; }
+.phr-filter-form .form-control { min-height: 44px; font-size: 1rem; }
+.phr-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.phr-chip {
+  display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .9rem; border-radius: 999px;
+  border: 1px solid var(--phr-ink-2); color: var(--phr-ink); text-decoration: none; background: transparent;
+}
+.phr-chip.is-active { border-width: 2px; border-color: var(--a, var(--phr-concerns)); background: var(--a-bg, var(--phr-concerns-bg)); font-weight: 700; }
+.phr-chip-count { color: var(--phr-ink-2); }
+.phr-filter-count { margin: 0; color: var(--phr-ink); font-weight: 600; }
+.phr-nomatch { margin: .5rem 0 0; }
+
+/* ---- Format C: small screens. Rows stack, and the kind badge (icon + word) shows. ---- */
+@media (max-width: 720px) {
+  .phr-card { padding: .75rem .875rem 1rem; }
+  .phr-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .phr-table, .phr-table tbody, .phr-table tr, .phr-table td { display: block; width: 100%; }
+  .phr-table tr.phr-row { padding: .5rem 0; border-bottom: 1px solid var(--phr-line); }
+  .phr-table td { border: 0; padding: .25rem .5rem; }
+  .phr-table td[data-label]:not(.phr-cell-what):not(.phr-cell-actions)::before { content: attr(data-label) ": "; font-weight: 700; }
+  .phr-table-typed .phr-kind-badge { display: inline; }
+  .phr-group-head th { display: block; }
+}
+
+/* ---- Print: black and white. Icons solid black, states kept apart by border style and weight. ---- */
+@media print {
+  .phr-records, .phr-records * { color: #000 !important; background: transparent !important; box-shadow: none !important; }
+  .phr-tools, .phr-records-search, .phr-records-import, .phr-back, .phr-row-actions, .phr-section-more, .phr-pages, .phr-row-more summary { display: none !important; }
+  .phr-card { border: 1px solid #000; border-top-width: 3px; break-inside: avoid; }
+  .phr-icon-tile { border: 1px solid #000; }
+  .phr-kind-badge { display: inline !important; }
+  .phr-pill { border-color: #000 !important; }
+  .phr-table th[aria-sort] a::after { content: "" !important; }
+  .phr-row-more > :not(summary) { display: block; }
+}

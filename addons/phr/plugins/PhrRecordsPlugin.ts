@@ -1,16 +1,22 @@
 /**
  * [{PhrRecords}] — a user's health dashboard, inside ngdpbase's own page
- * layout (yourphr#1095, slice 1 of docs/design/phr-health-dashboard.md):
- * search, the newest records, then sections in the patient's own words
- * (Medical Concerns, Medications, Allergies, Immunizations), and
- * "Everything else" so nothing provided is hidden.
+ * layout (yourphr#1095, slice 1 of docs/design/phr-health-dashboard.md;
+ * yourphr#1173, slice 1.5: icons, status pills, sortable tables): search,
+ * the newest records, then sections in the patient's own words (Medical
+ * Concerns, Medications, Allergies, Immunizations), and "Everything else" so
+ * nothing provided is hidden.
  *
  * Everything comes through PhrManager's one door, so a user sees only their
- * own records (or those of someone they act for by proxy). Server-rendered,
- * no client script; every value is escaped. The page reads:
+ * own records (or those of someone they act for by proxy). Server-rendered;
+ * every value is escaped. The only script is one same-origin file,
+ * /addons/phr/js/phr-dashboard.js, loaded with <script src>: no inline
+ * script, no on*= handler, no javascript: URL (ngdpbase's CSP contract). Every
+ * sort, filter and page also works without it, as links and a plain form.
+ * The page reads:
  *
  *   ?q=words                         search results in place of Newest records
  *   ?section=<id>&page=<n>           one section, 50 rows a page
+ *   ...&status=&filter=&sort=&dir=   that section filtered by state or words, and sorted
  *   ?record=Type/id                  one record in plain words, with your notes
  *   ?record=Type/id&view=technical   the stored FHIR record, exactly as kept
  *
@@ -25,15 +31,26 @@ import type { StoredRecord } from '../managers/PhrRecordStore.js';
 import type { HealthRecordsOn } from '../preferences.js';
 import { noteText } from '../managers/notes.js';
 import { PHR_RECEIVER } from '../importers/shims.js';
+import { recordDate } from '../display.js';
 import {
-  BUILT_SECTIONS, RECORD_REF, detailFields, providerNotes, rowWords, sectionInfo, sourceWords, uploadedFileUrl,
-  type SectionId, type SectionInfo
+  BUILT_SECTIONS, RECORD_REF, detailFields, placement, providerNotes, recordStatus, rowWords, sectionInfo, sourceWords, uploadedFileUrl,
+  type RecordStatus, type RowWords, type SectionId, type SectionInfo
 } from '../sections.js';
+import {
+  NEWEST_STYLE, SECTION_STYLE, STATUS_CHIPS, arrange, bucketCounts, iconTile, kindMarks, linkQuery, parseTableQuery, pill,
+  type SectionStyle, type SortKey, type TableQuery, type TableRow
+} from '../dashboardUi.js';
 
 interface Viewer { username?: string | null; isAuthenticated?: boolean; ipAddress?: string }
 type Esc = (s: string) => string;
 
 class NotAllowed extends Error {}
+
+/** The dashboard's one script, a file ngdpbase serves from this add-on's public/ folder. */
+export const DASHBOARD_SCRIPT = '<script src="/addons/phr/js/phr-dashboard.js" defer><\/script>';
+
+/** The wiki reads [ ] { } in a plugin's output as its own markup, so record text never carries them raw. */
+const bracketSafe = (s: string): string => s.replace(/\[/g, '&#91;').replace(/\]/g, '&#93;').replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
 
 const recordHref = (r: StoredRecord, technical = false): string =>
   `?record=${encodeURIComponent(`${r.resourceType}/${r.id}`)}${technical ? '&amp;view=technical' : ''}`;
@@ -47,12 +64,12 @@ export function createPhrRecordsPlugin(records: () => PhrManager | null, healthR
     // Who is looking decides what shows, so the page is never cached.
     volatile: true,
     async execute(context): Promise<string> {
-      const esc = context.formatters.escapeHtml;
+      const esc: Esc = (s) => bracketSafe(context.formatters.escapeHtml(s));
       const who = (context as { userContext?: Viewer }).userContext;
       if (!who?.isAuthenticated || !who.username) return '';
       if (!(await healthRecordsOn(who as unknown as ActorContext))) return '';
       const phr = records();
-      if (!phr) return '<p class="text-muted">Health records aren\'t available right now.</p>';
+      if (!phr) return '<p class="phr-note-line">Health records aren\'t available right now.</p>';
 
       const caller: PhrCaller = {
         subject: who as unknown as PermissionSubject,
@@ -67,12 +84,12 @@ export function createPhrRecordsPlugin(records: () => PhrManager | null, healthR
         const ref = param('record').match(RECORD_REF);
         if (ref) return await recordPage(phr, caller, ref[1]!, ref[2]!, param('view') === 'technical', esc);
         const section = BUILT_SECTIONS.find((s) => s.id === param('section'));
-        if (section && !q) return await sectionPage(phr, caller, section.id, Number.parseInt(param('page'), 10) || 1, esc);
+        if (section && !q) return await sectionPage(phr, caller, section.id, Number.parseInt(param('page'), 10) || 1, parseTableQuery(param), esc);
         return await dashboardPage(phr, caller, q, esc);
       } catch (err) {
-        if (err instanceof NotAllowed) return '<p class="text-muted">You can\'t see these health records.</p>';
+        if (err instanceof NotAllowed) return '<p class="phr-note-line">You can\'t see these health records.</p>';
         // Never echo details: they could carry health data.
-        return '<p class="text-muted">Your health records couldn\'t be shown right now.</p>';
+        return '<p class="phr-note-line">Your health records couldn\'t be shown right now.</p>';
       }
     }
   };
@@ -91,16 +108,16 @@ async function dashboardPage(phr: PhrManager, caller: PhrCaller, q: string, esc:
   const parts: string[] = [];
   if (d.recordTotal === 0) parts.push('<p class="phr-records-empty">You don\'t have any health records here yet.</p>');
   // Core's import screen (ngdpbase#2021), opened on phr's receiver.
-  parts.push(`<p class="phr-records-import"><a class="btn btn-outline-primary btn-sm" href="/import?receiver=${encodeURIComponent(PHR_RECEIVER)}">Add records from a download</a> <span class="text-muted small">FHIR or C-CDA files, PDFs and images, or a zip of them</span></p>`);
+  parts.push(`<p class="phr-records-import"><a class="btn btn-outline-primary" href="/import?receiver=${encodeURIComponent(PHR_RECEIVER)}">Add records from a download</a> <span class="phr-hint">FHIR or C-CDA files, PDFs and images, or a zip of them</span></p>`);
   parts.push(searchForm(q, esc));
   if (q) {
     // Hidden kinds are left out first, so a hidden-only hit says "nothing matches" (yourphr#1105).
     const found = d.found ?? [];
     parts.push(found.length === 0
       ? `<p class="phr-records-none">Nothing in your records matches “${esc(q)}”.</p>`
-      : `<h2 class="h5">Matching “${esc(q)}”</h2>${rowList(found, esc, d.notes)}`);
+      : card('newest', NEWEST_STYLE, `Matching “${esc(q)}”`, '', recordTable(found, esc, d.notes, { status: false, label: `Records matching ${q}` })));
   } else if (d.recordTotal > 0) {
-    parts.push(`<h2 class="h5">Newest records</h2>${rowList(d.recent, esc, d.notes)}`);
+    parts.push(card('newest', NEWEST_STYLE, 'Newest records', '', recordTable(d.recent, esc, d.notes, { status: false, label: 'Newest records' })));
   }
   if (q) {
     // A search shows only its results, as the page always has; the sections are one click back.
@@ -108,44 +125,129 @@ async function dashboardPage(phr: PhrManager, caller: PhrCaller, q: string, esc:
   } else if (d.recordTotal > 0) {
     for (const s of d.sections) parts.push(sectionBlock(s, esc, d.notes));
     parts.push(d.placedTotal === d.recordTotal
-      ? `<p class="phr-records-countline text-muted">All ${d.recordTotal} of your records are in the sections above.</p>`
-      : '<p class="phr-records-countline text-muted">Some records could not be placed in a section yet; they are still in your records and can be found with the search above.</p>');
+      ? `<p class="phr-records-countline">All ${d.recordTotal} of your records are in the sections above.</p>`
+      : '<p class="phr-records-countline">Some records could not be placed in a section yet; they are still in your records and can be found with the search above.</p>');
   }
-  return `<div class="phr-records phr-dashboard">${parts.join('\n')}</div>`;
+  return `<div class="phr-records phr-dashboard">${parts.join('\n')}</div>\n${DASHBOARD_SCRIPT}`;
+}
+
+/** Format A, a card header: the 28px icon tile, the label, the count. The newest-records card is a region; sections are <section>s. */
+function card(kind: SectionId | 'newest', style: SectionStyle, label: string, count: string, body: string, question = ''): string {
+  const head = `<header class="phr-card-head">${iconTile(style)}<h2 class="phr-card-title" id="phr-title-${kind}">${label}</h2>${count ? `<span class="phr-count">${count}</span>` : ''}</header>${question}`;
+  if (kind === 'newest') return `<div class="phr-card phr-accent-newest phr-newest" role="region" aria-labelledby="phr-title-newest">${head}${body}</div>`;
+  return `<section class="phr-section phr-card phr-accent-${kind}" id="phr-section-${kind}" aria-labelledby="phr-title-${kind}">${head}${body}</section>`;
 }
 
 function sectionBlock(s: DashboardSection, esc: Esc, notes: Map<string, StoredRecord[]>): string {
   const info = sectionInfo(s.id)!;
-  const head = `<h2 class="h5 phr-section-title">${esc(info.label)} <span class="text-muted small">${esc(countWords(info, s.count))}</span></h2><p class="phr-section-question text-muted small">${esc(info.question)}</p>`;
+  const style = SECTION_STYLE[s.id] ?? SECTION_STYLE.other!;
+  const question = `<p class="phr-section-question">${esc(info.question)}</p>`;
   const body = s.count === 0
     ? `<p class="phr-section-empty">${s.id === 'other' ? 'Nothing else is in your records.' : `No ${esc(info.many)} in your records.`}</p>`
-    : rowList(s.rows, esc, notes, true);
-  const more = s.count > s.rows.length ? `<p class="phr-section-more"><a href="?section=${encodeURIComponent(s.id)}">See all ${s.count}</a></p>` : '';
-  return `<section class="phr-section" id="phr-section-${esc(s.id)}">${head}${body}${more}</section>`;
+    : recordTable(s.rows, esc, notes, { status: s.id !== 'other', grouped: true, label: info.label });
+  const more = s.count > s.rows.length ? `<p class="phr-section-more"><a class="btn btn-outline-primary" href="?section=${encodeURIComponent(s.id)}">See all ${s.count}</a></p>` : '';
+  return card(s.id, style, esc(info.label), esc(countWords(info, s.count)), body + more, question);
 }
 
-async function sectionPage(phr: PhrManager, caller: PhrCaller, id: SectionId, page: number, esc: Esc): Promise<string> {
-  const p = await phr.section(caller, id, page);
-  const info = sectionInfo(id)!;
-  const pages = Math.max(1, Math.ceil(p.count / p.pageSize));
-  const parts = [
-    '<p class="phr-back"><a href="?">Back to your health dashboard</a></p>',
-    `<h2 class="h4">${esc(info.label)} <span class="text-muted small">${esc(countWords(info, p.count))}</span></h2>`,
-    `<p class="text-muted">${esc(info.question)}</p>`
-  ];
-  if (p.count === 0) parts.push(`<p class="phr-section-empty">${id === 'other' ? 'Nothing else is in your records.' : `No ${esc(info.many)} in your records.`}</p>`);
-  else if (p.rows.length === 0) parts.push('<p class="phr-section-empty">There is nothing on this page.</p>');
-  else parts.push(rowList(p.rows, esc, p.notes, true));
-  if (pages > 1) {
-    const link = (n: number, label: string) => `<a href="?section=${encodeURIComponent(id)}&amp;page=${n}">${label}</a>`;
-    parts.push(`<p class="phr-pages">${p.page > 1 ? `${link(p.page - 1, 'Previous')} ` : ''}Page ${Math.min(p.page, pages)} of ${pages}${p.page < pages ? ` ${link(p.page + 1, 'Next')}` : ''}</p>`);
+/** What a row shows, worked out once: its words, state, date and group. */
+interface RowView extends TableRow { w: RowWords }
+const views = new WeakMap<StoredRecord, RowView>();
+function viewOf(r: StoredRecord): RowView {
+  let v = views.get(r);
+  if (!v) {
+    const w = rowWords(r.resource);
+    const status = recordStatus(r.resource);
+    v = {
+      w, status, title: w.title, date: recordDate(r.resource) ?? '', group: placement(r.resource)?.rank ?? 2,
+      text: [w.title, w.detail ?? '', status.label, sourceWords(r.resource)].join(' ')
+    };
+    views.set(r, v);
   }
-  return `<div class="phr-records phr-dashboard-section">${parts.join('\n')}</div>`;
+  return v;
 }
 
-/** The two actions every row and detail view offers: Open file (a kept file only) and Show raw data. */
+async function sectionPage(phr: PhrManager, caller: PhrCaller, id: SectionId, page: number, q: TableQuery, esc: Esc): Promise<string> {
+  const p = await phr.section(caller, id, page, undefined, { all: true });
+  const info = sectionInfo(id)!;
+  const style = SECTION_STYLE[id] ?? SECTION_STYLE.other!;
+  const hasStatus = id !== 'other';
+  const parts: string[] = ['<p class="phr-back"><a href="?">Back to your health dashboard</a></p>'];
+  const question = `<p class="phr-section-question">${esc(info.question)}</p>`;
+
+  if (p.count === 0) {
+    const none = `<p class="phr-section-empty">${id === 'other' ? 'Nothing else is in your records.' : `No ${esc(info.many)} in your records.`}</p>`;
+    return wrap('phr-dashboard-section', card(id, style, esc(info.label), esc(countWords(info, 0)), none, question), parts);
+  }
+
+  let shown: StoredRecord[] = p.rows;
+  let total = p.count;
+  let current = p.page;
+  let tools = '';
+  let sortLinks = false;
+  let complete = false;
+  if (p.loadedAll) {
+    // Every row is here, so the page can filter and sort them all and still say how many there are.
+    const counts = bucketCounts(arrange(p.rows, viewOf, { ...q, status: 'all', filter: q.filter, sort: undefined }), viewOf);
+    const result = arrange(p.rows, viewOf, q);
+    total = result.length;
+    const pages = Math.max(1, Math.ceil(total / p.pageSize));
+    current = Math.min(Math.max(page, 1), pages);
+    shown = result.slice((current - 1) * p.pageSize, current * p.pageSize);
+    sortLinks = true;
+    // The script may filter and sort in place only when this page holds every row there is.
+    complete = q.status === 'all' && q.filter === '' && p.count <= p.pageSize;
+    tools = listTools(id, q, counts, hasStatus, total, p.count, esc);
+  }
+  const pagesCount = Math.max(1, Math.ceil(total / p.pageSize));
+  let body: string;
+  if (shown.length === 0) {
+    body = total === 0 && p.loadedAll ? '<p class="phr-section-empty">Nothing in this list matches. Choose “All” or clear the words.</p>' : '<p class="phr-section-empty">There is nothing on this page.</p>';
+  } else {
+    body = recordTable(shown, esc, p.notes, { status: hasStatus, grouped: true, label: info.label, ...(sortLinks ? { sort: { section: id, q } } : {}), complete });
+  }
+  if (pagesCount > 1) {
+    const link = (n: number, label: string) => `<a class="btn btn-outline-primary" href="${linkQuery({ section: id, status: q.status, filter: q.filter, sort: q.sort, dir: q.sort ? q.dir : undefined, page: n })}">${label}</a>`;
+    body += `<p class="phr-pages">${current > 1 ? `${link(current - 1, 'Previous')} ` : ''}Page ${Math.min(current, pagesCount)} of ${pagesCount}${current < pagesCount ? ` ${link(current + 1, 'Next')}` : ''}</p>`;
+  }
+  const list = `<div class="phr-list"${complete ? ' data-phr-complete="true"' : ''}>${tools}${body}</div>`;
+  return wrap('phr-dashboard-section', card(id, style, esc(info.label), esc(countWords(info, p.count)), list, question), parts);
+}
+
+/** The page around one card: the back link first, the card, and the one script. */
+function wrap(cls: string, cardHtml: string, before: string[]): string {
+  return `<div class="phr-records ${cls}">${before.join('\n')}\n${cardHtml}</div>\n${DASHBOARD_SCRIPT}`;
+}
+
+/**
+ * Above a section's table: one labelled "Filter this list" box (a plain GET
+ * form, so it works without the script), the status chips (links, same),
+ * and the "Showing X of Y" line, read out when it changes.
+ */
+function listTools(id: SectionId, q: TableQuery, counts: Record<string, number>, hasStatus: boolean, shown: number, all: number, esc: Esc): string {
+  const hidden = [['section', id], ['status', q.status === 'all' ? '' : q.status], ['sort', q.sort ?? ''], ['dir', q.sort ? q.dir : '']]
+    .filter(([, v]) => v !== '')
+    .map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v!)}">`).join('');
+  const form = `<form method="get" class="phr-filter-form" role="search" aria-label="Filter this list">${hidden}
+  <label for="phr-filter-${id}" class="form-label">Filter this list</label>
+  <div class="input-group"><input type="search" class="form-control phr-filter-input" id="phr-filter-${id}" name="filter" value="${esc(q.filter)}" placeholder="a name, a word or a year" autocomplete="off">
+  <button class="btn btn-primary" type="submit">Filter</button></div>
+</form>`;
+  const chips = hasStatus
+    ? `<nav class="phr-chips" aria-label="Show by status">${STATUS_CHIPS
+        .filter((c) => c.id !== 'other' || (counts.other ?? 0) > 0 || q.status === 'other')
+        .map((c) => {
+          const n = c.id === 'all' ? Object.values(counts).reduce((a, b) => a + b, 0) : (counts[c.id] ?? 0);
+          const on = q.status === c.id;
+          return `<a class="phr-chip${on ? ' is-active' : ''}" data-status="${c.id}" href="${linkQuery({ section: id, status: c.id, filter: q.filter, sort: q.sort, dir: q.sort ? q.dir : undefined })}"${on ? ' aria-current="true"' : ''}>${c.label} <span class="phr-chip-count">${n}</span></a>`;
+        }).join('')}</nav>`
+    : '';
+  const count = `<p class="phr-filter-count" role="status" aria-live="polite" data-phr-count data-total="${all}">Showing ${shown} of ${all}</p>`;
+  return `<div class="phr-tools">${form}${chips}${count}</div>`;
+}
+
+/** The two actions every row and detail view offers: Open file (a kept file only) and Show raw data. 44px targets. */
 function actions(r: StoredRecord, esc: Esc): string {
-  return `<span class="phr-row-actions">${openFile(r, esc, 'btn btn-outline-primary btn-sm')}<a class="btn btn-link btn-sm phr-show-raw" href="${recordHref(r, true)}">Show raw data</a></span>`;
+  return `<span class="phr-row-actions">${openFile(r, esc, 'btn btn-outline-primary')}<a class="btn btn-link phr-show-raw" href="${recordHref(r, true)}">Show raw data</a></span>`;
 }
 
 /** "Open file" for a record that is a file kept in the user's vault; '' for any other record. */
@@ -160,32 +262,70 @@ function ownNotes(list: readonly StoredRecord[], esc: Esc): string {
     .join('');
 }
 
+interface TableOptions {
+  /** A status column with a pill (the four built sections). */
+  status: boolean;
+  /** Ruled-out and withdrawn records in their own bodies, under their own sub-headings. */
+  grouped?: boolean;
+  /** What the table is, for screen readers. */
+  label: string;
+  /** Header cells are sort links (a full section page). */
+  sort?: { section: SectionId; q: TableQuery };
+  /** The page holds every row, so the script may sort and filter in place. */
+  complete?: boolean;
+}
+
+function headCell(label: string, key: SortKey | undefined, o: TableOptions, cls = ''): string {
+  if (!key || !o.sort) return `<th scope="col"${cls ? ` class="${cls}"` : ''}>${label}</th>`;
+  const { section, q } = o.sort;
+  const on = q.sort === key;
+  const next = on ? (q.dir === 'asc' ? 'desc' : 'asc') : (key === 'date' ? 'desc' : 'asc');
+  const href = linkQuery({ section, status: q.status, filter: q.filter, sort: key, dir: next });
+  return `<th scope="col" data-key="${key}" aria-sort="${on ? (q.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><a class="phr-sort" href="${href}">${label}</a></th>`;
+}
+
 /**
- * Rows in one shape: what it is, phr's words for its state and date, who it
- * came from; then the actions. With `grouped`, ruled-out and withdrawn
- * records (already last, by the store's order) get their own sub-heading.
+ * Rows in one table: what it is (icon, words, state in the record's own
+ * words, "More about this"), a status pill, its stated date, who it came
+ * from, and the actions. With `grouped`, ruled-out and withdrawn records
+ * (already last, by the store's order) get their own body and sub-heading,
+ * so sorting reorders inside a body and never mixes them with current ones.
  */
-function rowList(rows: readonly StoredRecord[], esc: Esc, notes: Map<string, StoredRecord[]> = new Map(), grouped = false): string {
-  const out: string[] = [];
+function recordTable(rows: readonly StoredRecord[], esc: Esc, notes: Map<string, StoredRecord[]> = new Map(), o: TableOptions): string {
+  const cols = o.status ? 5 : 4;
+  const head = `<thead><tr>${headCell('What', 'name', o)}${o.status ? headCell('Status', 'status', o) : ''}${headCell('Date', 'date', o)}${headCell('From', undefined, o)}<th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>`;
+  const bodies: string[] = [];
   let open = false;
-  let group: string | undefined;
-  const startList = () => { out.push('<ul class="phr-records-list">'); open = true; };
+  let group: string | undefined = '\0';
   for (const r of rows) {
-    const w = rowWords(r.resource);
-    if (grouped && w.group !== group) {
-      group = w.group;
-      if (open) out.push('</ul>');
-      if (group) out.push(`<h3 class="h6 phr-group">${group === 'withdrawn' ? 'Withdrawn by your provider (entered in error)' : 'Ruled out'}</h3>`);
-      startList();
-    } else if (!open) startList();
-    const title = w.titleFrom === 'narrative'
-      ? `<span class="text-muted">In your provider's words:</span> ${esc(w.title)}`
-      : esc(w.title);
-    const mine = ownNotes(notes.get(`${r.resourceType}/${r.id}`) ?? [], esc);
-    out.push(`<li class="phr-row"><a class="phr-row-title" href="${recordHref(r)}"><strong>${title}</strong></a>${w.detail ? `: ${esc(w.detail)}` : ''} <span class="text-muted phr-row-source">· ${esc(sourceWords(r.resource))}</span> ${actions(r, esc)}${mine ? `<ul class="phr-notes">${mine}</ul>` : ''}</li>`);
+    const v = viewOf(r);
+    if (!open || (o.grouped && v.w.group !== group)) {
+      if (open) bodies.push('</tbody>');
+      group = v.w.group;
+      const name = group === 'withdrawn' ? 'withdrawn' : group === 'ruled-out' ? 'ruled-out' : 'current';
+      bodies.push(`<tbody class="phr-group phr-group-${name}" data-group="${name}">`);
+      if (o.grouped && group) bodies.push(`<tr class="phr-group-head"><th colspan="${cols}" scope="colgroup">${group === 'withdrawn' ? 'Withdrawn by your provider (entered in error)' : 'Ruled out'}</th></tr>`);
+      open = true;
+    }
+    bodies.push(rowHtml(r, v, esc, notes, o));
   }
-  if (open) out.push('</ul>');
-  return out.join('');
+  if (open) bodies.push('</tbody>');
+  return `<div class="phr-table-wrap"><table class="table table-striped phr-table${o.status ? ' phr-table-typed' : ''}" data-phr-sortable${o.complete ? ' data-phr-complete="true"' : ''}><caption class="visually-hidden">${esc(o.label)}</caption>${head}${bodies.join('')}</table></div>`;
+}
+
+function rowHtml(r: StoredRecord, v: RowView, esc: Esc, notes: Map<string, StoredRecord[]>, o: TableOptions): string {
+  const w = v.w;
+  const title = w.titleFrom === 'narrative'
+    ? `<span class="phr-prefix">In your provider's words:</span> ${esc(w.title)}`
+    : esc(w.title);
+  const mine = ownNotes(notes.get(`${r.resourceType}/${r.id}`) ?? [], esc);
+  const fields = detailFields(r.resource).map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd>`).join('');
+  const theirs = providerNotes(r.resource).map((n) => `<blockquote class="phr-provider-note">${esc(n)}</blockquote>`).join('');
+  const more = fields || theirs
+    ? `<details class="phr-row-more"><summary>More about this</summary>${fields ? `<dl class="phr-more-fields">${fields}</dl>` : ''}${theirs}<p><a href="${recordHref(r)}">Open the full record</a></p></details>`
+    : '';
+  const date = v.date;
+  return `<tr class="phr-row" data-bucket="${v.status.bucket}"><td class="phr-cell-what" data-label="What" data-sort="${esc(v.title.toLowerCase())}">${kindMarks(r.resourceType, esc)}<a class="phr-row-title" href="${recordHref(r)}"><strong>${title}</strong></a>${w.detail ? ` <span class="phr-row-detail">${esc(w.detail)}</span>` : ''}${more}${mine ? `<ul class="phr-notes">${mine}</ul>` : ''}</td>${o.status ? `<td class="phr-cell-status" data-label="Status" data-sort="${v.status.rank}">${pill(v.status, esc)}</td>` : ''}<td class="phr-cell-date" data-label="Date" data-sort="${esc(date)}">${date ? esc(date) : 'Not stated'}</td><td class="phr-cell-from" data-label="From">${esc(sourceWords(r.resource))}</td><td class="phr-cell-actions" data-label="Actions">${actions(r, esc)}</td></tr>`;
 }
 
 /** Where phr's Provenance says a record came from, in words: a provider's server by its host, never a guess. */
@@ -202,17 +342,17 @@ function cameFrom(provenance: readonly StoredRecord[]): { origin?: string; recei
 }
 
 /**
- * The stored JSON, indented, for a `<pre>`: escaped by the caller; brackets
- * and braces are also written as character references so the wiki's markup
- * never reads a record's text as plugin or variable syntax. Shows the same.
+ * The stored JSON, indented, for a <pre>: escaped by the caller (whose
+ * escape also writes brackets and braces as character references, so the
+ * wiki's markup never reads a record's text as plugin or variable syntax).
+ * Shows the same.
  */
-const rawJson = (value: unknown, esc: Esc): string =>
-  esc(JSON.stringify(value, null, 2)).replace(/\[/g, '&#91;').replace(/\]/g, '&#93;').replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
+const rawJson = (value: unknown, esc: Esc): string => esc(JSON.stringify(value, null, 2));
 
 async function recordPage(phr: PhrManager, caller: PhrCaller, resourceType: string, id: string, technical: boolean, esc: Esc): Promise<string> {
   const v = await phr.recordView(caller, resourceType, id);
   const back = '<p class="phr-back"><a href="?">Back to your health dashboard</a></p>';
-  if (!v.record) return `<div class="phr-records phr-record">${back}<p class="phr-records-none">That record was not found in your health records.</p></div>`;
+  if (!v.record) return `<div class="phr-records phr-record">${back}<p class="phr-records-none">That record was not found in your health records.</p></div>\n${DASHBOARD_SCRIPT}`;
   const r = v.record;
   const w = rowWords(r.resource);
   const title = w.titleFrom === 'narrative' ? `In your provider's words: ${w.title}` : w.title;
@@ -224,7 +364,7 @@ async function recordPage(phr: PhrManager, caller: PhrCaller, resourceType: stri
     return `<div class="phr-records phr-record phr-record-technical">
 <p class="phr-back"><a href="${recordHref(r)}">Back to this record in plain words</a> · <a href="?">Back to your health dashboard</a></p>
 <h2 class="h4">Raw data: ${esc(title)}</h2>
-<p class="text-muted">This is the record exactly as it is stored in your health records, as your provider or you sent it.</p>
+<p>This is the record exactly as it is stored in your health records, as your provider or you sent it.</p>
 ${uploadedFileUrl(r.resource) ? `<p>${openFile(r, esc, 'btn btn-primary')}</p>` : ''}
 ${raw}
 ${rawProvenance}
@@ -240,21 +380,22 @@ ${rawProvenance}
     from.received ? `received ${from.received}` : ''
   ].filter((x) => x !== '').join(', ');
   const file = uploadedFileUrl(r.resource) !== undefined;
+  const status: RecordStatus = recordStatus(r.resource);
   return `<div class="phr-records phr-record">
 ${back}
-<h2 class="h4 phr-record-title">${esc(title)}</h2>
-${w.detail ? `<p class="lead phr-record-summary">${esc(w.detail)}</p>` : ''}
+<h2 class="h4 phr-record-title">${kindMarks(r.resourceType, esc)} ${esc(title)}</h2>
+${w.detail ? `<p class="lead phr-record-summary">${pill(status, esc)} ${esc(w.detail)}</p>` : ''}
 ${file ? `<p>${openFile(r, esc, 'btn btn-primary')}</p>` : ''}
 ${fields ? `<dl class="row phr-record-fields">${fields}</dl>` : ''}
 ${theirs ? `<h3 class="h6">Your provider's note</h3>${theirs}` : ''}
 <h3 class="h6">Your notes</h3>
-${mine ? `<ul class="phr-notes">${mine}</ul>` : '<p class="text-muted">You haven\'t added a note to this record. Use “Add a note” below.</p>'}
+${mine ? `<ul class="phr-notes">${mine}</ul>` : '<p>You haven\'t added a note to this record. Use “Add a note” below.</p>'}
 <h3 class="h6">Where this came from</h3>
 <p class="phr-record-source">${esc(where)}</p>
 <details class="phr-raw"><summary>Show raw data</summary>
-<p class="text-muted small">Exactly as stored in your health records. <a href="${recordHref(r, true)}">Open on its own page</a></p>
+<p class="phr-hint">Exactly as stored in your health records. <a href="${recordHref(r, true)}">Open on its own page</a></p>
 ${raw}
 ${rawProvenance}
 </details>
-</div>`;
+</div>\n${DASHBOARD_SCRIPT}`;
 }

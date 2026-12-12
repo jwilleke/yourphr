@@ -12,6 +12,7 @@
     "managers/**/*.js",
     "importers/**/*.js",
     "forms/**/*.js",
+    "public/",
     "config/",
     "pages/",
     "README.md"

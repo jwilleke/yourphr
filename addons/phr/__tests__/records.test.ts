@@ -89,7 +89,7 @@ describe('[{PhrRecords}]', () => {
     const html = await createPhrRecordsPlugin(() => phr, onFor('alice')).execute!(page(alice, { q: 'zwelterplan' }), {});
     expect(html).toContain('Nothing in your records matches “zwelterplan”');
     expect(html).not.toContain('Matching “zwelterplan”');
-    expect(html).not.toContain('phr-records-list');
+    expect(html).not.toContain('phr-table');
   });
 
   it('still lists a visible record when a search also hits a hidden note', async () => {
@@ -99,7 +99,7 @@ describe('[{PhrRecords}]', () => {
     const html = await createPhrRecordsPlugin(() => phr, onFor('alice')).execute!(page(alice, { q: 'glucose' }), {});
     expect(html).toContain('Matching “glucose”');
     expect(html).toContain('Glucose');
-    expect(html).toContain('phr-records-list');
+    expect(html).toContain('phr-table');
     expect(html).not.toContain('Nothing in your records matches');
   });
 });

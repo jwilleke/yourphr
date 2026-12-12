@@ -104,7 +104,11 @@ export interface Dashboard {
 }
 
 /** One section, a page of it at a time. */
-export interface DashboardSectionPage { id: SectionId; count: number; rows: StoredRecord[]; page: number; pageSize: number; notes: Map<string, StoredRecord[]> }
+export interface DashboardSectionPage {
+  id: SectionId; count: number; rows: StoredRecord[]; page: number; pageSize: number; notes: Map<string, StoredRecord[]>;
+  /** With `all`: every row of the section is in `rows` (count <= SECTION_ALL_LIMIT), so a page can sort and filter them. */
+  loadedAll?: boolean;
+}
 
 /** One record for its detail view: the record, its Provenance, and the user's notes on it. */
 export interface RecordView { record: StoredRecord | undefined; provenance: StoredRecord[]; notes: StoredRecord[] }
@@ -122,6 +126,8 @@ function notesByRecord(h: OwnerHandle): Map<string, StoredRecord[]> {
 }
 
 export const SECTION_PAGE_SIZE = 50;
+/** The most rows one `section(..., { all: true })` call reads: a household's list, not a warehouse. */
+export const SECTION_ALL_LIMIT = 2000;
 
 /** What a call is about: whose records (an identity @id), and which (a kind, and for one record its id). */
 interface Target { owner: string; resourceType: string; id?: string }
@@ -294,14 +300,24 @@ export class PhrManager {
     });
   }
 
-  /** One dashboard section, a page at a time (page 1 first). Audited as `dashboard:<section>`. */
-  async section(caller: PhrCaller, id: SectionId, page = 1, owner?: string): Promise<DashboardSectionPage> {
+  /**
+   * One dashboard section, a page at a time (page 1 first). Audited as `dashboard:<section>`.
+   * With `all`, one call reads up to `max` (SECTION_ALL_LIMIT) rows at once, so the page can sort and
+   * filter the whole section and still make one audit event; `loadedAll` says whether it fit.
+   */
+  async section(caller: PhrCaller, id: SectionId, page = 1, owner?: string, opts: { all?: boolean; max?: number } = {}): Promise<DashboardSectionPage> {
     const target = { owner, resourceType: `dashboard:${id}` };
     const p = Math.min(Math.max(Math.floor(page) || 1, 1), 10000);
     return this.access(caller, 'phr-read', target, (h) => {
       const count = h.countsBySection().find((c) => c.section === id)?.count ?? 0;
+      if (opts.all) {
+        const max = Math.min(Math.max(Math.floor(opts.max ?? SECTION_ALL_LIMIT) || 1, 1), SECTION_ALL_LIMIT);
+        if (count <= max) {
+          return { id, count, rows: count > 0 ? h.sectionRows(id, max, 0) : [], page: 1, pageSize: SECTION_PAGE_SIZE, notes: notesByRecord(h), loadedAll: true };
+        }
+      }
       const rows = count > 0 ? h.sectionRows(id, SECTION_PAGE_SIZE, (p - 1) * SECTION_PAGE_SIZE) : [];
-      return { id, count, rows, page: p, pageSize: SECTION_PAGE_SIZE, notes: notesByRecord(h) };
+      return { id, count, rows, page: p, pageSize: SECTION_PAGE_SIZE, notes: notesByRecord(h), ...(opts.all ? { loadedAll: false } : {}) };
     });
   }
 
