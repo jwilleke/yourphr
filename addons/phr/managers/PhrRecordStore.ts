@@ -169,7 +169,7 @@ export class PhrRecordStore {
    * a batch at a time; returns how many were placed. Run at start, in the
    * background, as rekeyOwner is. Reads each row's own content only.
    */
-  refillSections(batch = 500): number {
+  refillSections(batch = 500, log: (message: string) => void = (message) => console.error(message)): number {
     const pick = this.db.prepare('SELECT owner, resource_type, id, content FROM phr_resources WHERE section_version <> ? LIMIT ?');
     const update = this.db.prepare('UPDATE phr_resources SET section = ?, section_rank = ?, section_date = ?, section_version = ? WHERE owner = ? AND resource_type = ? AND id = ?');
     let done = 0;
@@ -178,7 +178,18 @@ export class PhrRecordStore {
       if (rows.length === 0) return done;
       this.db.transaction(() => {
         for (const r of rows) {
-          const p = placement(JSON.parse(r.content) as Record<string, unknown>);
+          // One unreadable row is logged and skipped, never left to stall the rest at every start.
+          // It is marked as handled so it is not picked again.
+          let p: ReturnType<typeof placement>;
+          try {
+            const parsed: unknown = JSON.parse(r.content);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not a JSON object');
+            p = placement(parsed as Record<string, unknown>);
+          } catch {
+            log(`[phr] a stored ${/^[A-Za-z]+$/.test(r.resource_type) ? r.resource_type : 'record'} could not be read to place it in a dashboard section; left out of the dashboard sections`);
+            // Left in no section, so listing a section never reads it.
+            p = null;
+          }
           update.run(p?.section ?? null, p?.rank ?? 2, p?.date ?? '', PHR_SECTION_VERSION, r.owner, r.resource_type, r.id);
         }
       })();

@@ -13,7 +13,7 @@ import { createPhrRecordsPlugin } from '../plugins/PhrRecordsPlugin.js';
 import { healthRecordsOnFor } from '../preferences.js';
 import { documentReference } from '../importers/documents.js';
 import {
-  BUILT_SECTIONS, PHR_SECTION_VERSION, SECTIONS, conditionTier, placement, rowWords, sectionOf, sourceWords, uploadedFileUrl
+  BUILT_SECTIONS, PHR_SECTION_VERSION, SECTIONS, detailFields, conditionTier, placement, rowWords, sectionOf, sourceWords, uploadedFileUrl
 } from '../sections.js';
 
 const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
@@ -129,7 +129,7 @@ describe('row words: plain language, no codes', () => {
     expect(rowWords(allergy)).toEqual({ title: 'Penicillin', titleFrom: 'stated', detail: 'Hives (confirmed), recorded 2001-07-01' });
     expect(rowWords(noKnown)).toMatchObject({ title: 'No known allergy', detail: 'as recorded 2023-02-10' });
     expect(rowWords(flu).detail).toBe('given 2023-10-05');
-    expect(rowWords(notGiven).detail).toBe('not given, 2022-11-01');
+    expect(rowWords(notGiven).detail).toBe('not given, date 2022-11-01');
     expect(rowWords(lab).detail).toBe('lab result or measurement, 98 mg/dL, 2024-03-02');
   });
 
@@ -455,6 +455,148 @@ describe('placing records already stored (migration and refill)', () => {
       expect(store.refillSections()).toBe(0);
       expect(store.forOwner('urn:test:alice').countsBySection()).toEqual([{ section: 'immunizations', count: 1 }]);
       expect(store.forOwner('urn:test:bob').countsBySection()).toEqual([{ section: 'allergies', count: 1 }]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+/** The detail view's labelled lines, as "Label: value". */
+const fieldText = (html: string): string[] =>
+  [...html.matchAll(/<dt class="col-sm-3">([\s\S]*?)<\/dt><dd class="col-sm-9">([\s\S]*?)<\/dd>/g)].map((m) => `${unescape(m[1]!)}: ${unescape(m[2]!)}`);
+
+describe('review of PR #1169: explicit negatives keep their meaning (row text and expanded details)', () => {
+  let db: Db & { close(): void };
+  let phr: PhrManager;
+  const alice = { username: 'alice', isAuthenticated: true, roles: ['reader'] };
+  const on = healthRecordsOnFor(() => ({ enabledAddonsFor: async () => ['phr'] }));
+  const detail = (ref: string) =>
+    createPhrRecordsPlugin(() => phr, on).execute!({ pageName: 'My Health Records', linkGraph: {}, formatters, userContext: alice, query: { record: ref } } as never, {}) as Promise<string>;
+
+  beforeEach(async () => {
+    db = openAddonTestDatabase<Db & { close(): void }>('phr', { migrations: PHR_MIGRATIONS, ledgerTable: PHR_LEDGER_TABLE }, { slug: 'phr', defaults });
+    const host = buildAddonHost('phr', defaults);
+    const sink = { logAuditEvent: async () => 'id', flushAuditQueue: async () => {} };
+    phr = new PhrManager({
+      store: new PhrRecordStore(db), decide: allowAll, recordAudit: (e) => host.recordAuditEvent(sink, e), host,
+      optedIn: async () => null, identityOf: async (c) => `urn:test:${c.username}`, usernameOf: async (id) => id.replace('urn:test:', '')
+    });
+  });
+  afterEach(() => db.close());
+
+  const write = async (records: Record<string, unknown>[]) => {
+    for (const r of records) await phr.write(caller('alice'), r, 'synthetic');
+  };
+
+  it('tells a MedicationRequest with doNotPerform: true apart from one with doNotPerform: false', async () => {
+    const base = { resourceType: 'MedicationRequest', status: 'active', intent: 'order', medicationCodeableConcept: { text: 'Example sleeping tablet' }, authoredOn: '2025-01-02', requester: { display: 'Dr. Example' } };
+    const negative = { ...base, id: 'mr-do-not', doNotPerform: true };
+    const positive = { ...base, id: 'mr-do', doNotPerform: false };
+    expect(rowWords(negative).detail).toBe('do not take (requested not to be given), active, requested 2025-01-02');
+    expect(rowWords(positive).detail).toBe('active, prescribed 2025-01-02');
+    expect(rowWords(negative).detail).not.toBe(rowWords(positive).detail);
+    const negFields = detailFields(negative).map((f) => `${f.label}: ${f.value}`);
+    expect(negFields).toContain('What it says: Do not take: the request asks for this medication not to be given');
+    expect(negFields).toContain('Requested: 2025-01-02');
+    expect(negFields).toContain('Requested by: Dr. Example');
+    expect(negFields.join(' | ')).not.toMatch(/Prescribed/);
+    const posFields = detailFields(positive).map((f) => `${f.label}: ${f.value}`);
+    expect(posFields).toContain('Prescribed: 2025-01-02');
+    expect(posFields.join(' | ')).not.toMatch(/Do not take/);
+
+    // And on the rendered pages.
+    await write([negative, positive]);
+    const negPage = await detail('MedicationRequest/mr-do-not');
+    expect(visibleText(negPage)).toContain('do not take (requested not to be given)');
+    expect(fieldText(negPage)).toContain('Requested: 2025-01-02');
+    expect(fieldText(negPage).join(' | ')).not.toMatch(/Prescribed/);
+    const posPage = await detail('MedicationRequest/mr-do');
+    expect(fieldText(posPage)).toContain('Prescribed: 2025-01-02');
+    expect(visibleText(posPage)).not.toContain('do not take');
+  });
+
+  it('never says "given" or "Taken from" for a MedicationAdministration with status not-done', async () => {
+    const notDone = { resourceType: 'MedicationAdministration', id: 'ma-not-done', status: 'not-done', statusReason: [{ text: 'Patient refused' }], medicationCodeableConcept: { text: 'Example injection' }, effectiveDateTime: '2024-05-06T09:00:00Z' };
+    const done = { ...notDone, id: 'ma-done', status: 'completed', statusReason: undefined };
+    expect(rowWords(notDone).detail).toBe('not done, date 2024-05-06');
+    expect(rowWords(notDone).detail).not.toMatch(/given/);
+    expect(rowWords(done).detail).toBe('completed, given 2024-05-06');
+    const fields = detailFields(notDone).map((f) => `${f.label}: ${f.value}`);
+    expect(fields).toContain('Status: not done');
+    expect(fields).toContain('Date: 2024-05-06T09:00:00Z');
+    expect(fields).toContain('Why not given: Patient refused');
+    expect(fields.join(' | ')).not.toMatch(/Taken (from|until)/);
+    expect(detailFields(done).map((f) => f.label)).toContain('Taken from');
+
+    await write([notDone, done]);
+    const page = fieldText(await detail('MedicationAdministration/ma-not-done'));
+    expect(page).toContain('Date: 2024-05-06T09:00:00Z');
+    expect(page.join(' | ')).not.toMatch(/Taken (from|until)/);
+    expect(fieldText(await detail('MedicationAdministration/ma-done'))).toContain('Taken from: 2024-05-06T09:00:00Z');
+  });
+
+  it('never pairs "Not given" with "Given on" for an Immunization that is not-done or notGiven', async () => {
+    const notDone = { resourceType: 'Immunization', id: 'imm-not-done', status: 'not-done', vaccineCode: { text: 'Example shingles vaccine' }, occurrenceDateTime: '2022-11-01', statusReason: { text: 'Patient declined' } };
+    const notGivenFlag = { resourceType: 'Immunization', id: 'imm-not-given', status: 'completed', notGiven: true, vaccineCode: { text: 'Example flu vaccine' }, occurrenceDateTime: '2021-10-01' };
+    for (const r of [notDone, notGivenFlag]) {
+      const fields = detailFields(r).map((f) => `${f.label}: ${f.value}`);
+      expect(fields).toContain('Status: Not given');
+      expect(fields.some((f) => f.startsWith('Date: '))).toBe(true);
+      expect(fields.join(' | ')).not.toContain('Given on');
+      expect(rowWords(r).detail).toMatch(/^not given, date \d{4}-\d{2}-\d{2}$/);
+    }
+    expect(detailFields(flu).map((f) => f.label)).toContain('Given on');
+
+    await write([notDone, notGivenFlag, flu]);
+    for (const id of ['imm-not-done', 'imm-not-given']) {
+      const page = fieldText(await detail(`Immunization/${id}`));
+      expect(page).toContain('Status: Not given');
+      expect(page.join(' | ')).not.toContain('Given on');
+    }
+    expect(fieldText(await detail('Immunization/imm-1'))).toContain('Given on: 2023-10-05');
+  });
+
+  it('keeps "No known food allergies" as the record words it, never broadened to "No known allergies"', async () => {
+    const food = { resourceType: 'AllergyIntolerance', id: 'nka-food', code: { text: 'No known food allergies' }, category: ['food'], recordedDate: '2023-02-10' };
+    const fields = detailFields(food).map((f) => `${f.label}: ${f.value}`);
+    expect(fields).toContain('What it says: No known food allergies (a statement, not an allergy)');
+    expect(fields).toContain('Category: food');
+    expect(rowWords(food).title).toBe('No known food allergies');
+    expect(detailFields(noKnown).map((f) => `${f.label}: ${f.value}`)).toContain('What it says: No known allergy (a statement, not an allergy)');
+
+    await write([food]);
+    const page = await detail('AllergyIntolerance/nka-food');
+    expect(fieldText(page)).toContain('What it says: No known food allergies (a statement, not an allergy)');
+    expect(fieldText(page)).not.toContain('What it says: No known allergies (a statement, not an allergy)');
+  });
+
+  it('never links an attachment id made only of dots', () => {
+    const doc = (url: string) => ({ resourceType: 'DocumentReference', id: 'd', content: [{ attachment: { url } }] });
+    for (const url of ['/attachments/.', '/attachments/..', '/attachments/...', '/attachments/%2e%2e', '/attachments/.%2E']) expect(uploadedFileUrl(doc(url))).toBeUndefined();
+    for (const url of ['/attachments/att-0123abcd', '/attachments/a..b', '/attachments/.hidden']) expect(uploadedFileUrl(doc(url))).toBe(url);
+  });
+});
+
+describe('review of PR #1169: refillSections and a corrupt row', () => {
+  it('logs the bad row and places the rest, and does not pick the bad row again', () => {
+    const db = openAddonTestDatabase<Db & { close(): void }>('phr', { migrations: PHR_MIGRATIONS, ledgerTable: PHR_LEDGER_TABLE }, { slug: 'phr', defaults });
+    try {
+      const store = new PhrRecordStore(db);
+      const h = store.forOwner('urn:test:alice');
+      h.put(flu, 'synthetic');
+      h.put(allergy, 'synthetic');
+      h.put(medRequest, 'synthetic');
+      db.prepare("UPDATE phr_resources SET section = 'other', section_version = 0").run();
+      db.prepare("UPDATE phr_resources SET content = '{not json' WHERE id = 'allergy-1'").run();
+      const logged: string[] = [];
+      expect(store.refillSections(1, (m) => logged.push(m))).toBe(3);
+      expect(store.refillSections(1, (m) => logged.push(m))).toBe(0);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toContain('AllergyIntolerance');
+      expect(logged[0]).not.toContain('not json');
+      const counts = Object.fromEntries(h.countsBySection().map((c) => [c.section, c.count]));
+      expect(counts).toEqual({ immunizations: 1, medications: 1 });
+      expect((db.prepare("SELECT section, section_version FROM phr_resources WHERE id = 'allergy-1'").get() as Record<string, unknown>)).toEqual({ section: null, section_version: PHR_SECTION_VERSION });
     } finally {
       db.close();
     }

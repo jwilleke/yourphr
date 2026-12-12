@@ -302,11 +302,17 @@ const MED_STATUS: Record<string, string> = {
   declined: 'declined', preparation: 'being prepared'
 };
 
+/** A MedicationRequest that asks for the medication NOT to be given (doNotPerform: true). */
+const doNotPerform = (r: Raw): boolean => r.resourceType === 'MedicationRequest' && r.doNotPerform === true;
+
 function medicationDetail(r: Raw): string | undefined {
   const status = str(r.status).toLowerCase();
   const state = status ? (MED_STATUS[status] ?? 'status not stated') : (r.resourceType === 'Medication' ? undefined : 'status not stated');
   switch (r.resourceType) {
-    case 'MedicationRequest': return join(state, day(r.authoredOn) && `prescribed ${day(r.authoredOn)}`);
+    case 'MedicationRequest':
+      // A negative request is never worded as prescribed.
+      if (doNotPerform(r)) return join('do not take (requested not to be given)', state, day(r.authoredOn) && `requested ${day(r.authoredOn)}`);
+      return join(state, day(r.authoredOn) && `prescribed ${day(r.authoredOn)}`);
     case 'MedicationStatement': {
       const from = day(r.effectiveDateTime) || day(r.effectivePeriod?.start);
       return join(state, from ? `since ${from}` : day(r.dateAsserted) && `recorded ${day(r.dateAsserted)}`);
@@ -314,6 +320,8 @@ function medicationDetail(r: Raw): string | undefined {
     case 'MedicationDispense': return join(state, day(r.whenHandedOver) && `dispensed ${day(r.whenHandedOver)}`);
     case 'MedicationAdministration': {
       const given = day(r.effectiveDateTime) || day(r.effectivePeriod?.start);
+      // Not given: keep the date, without saying it was given.
+      if (status === 'not-done') return join(state, given && `date ${given}`);
       return join(state, given && `given ${given}`);
     }
     default: return undefined;
@@ -358,11 +366,16 @@ function allergyDetail(r: Raw): string | undefined {
   return join(said, when && (day(r.onsetDateTime) ? `since ${when}` : `recorded ${when}`));
 }
 
+/** An immunization not given: status not-done, or notGiven: true (older exports carry it). */
+function immunizationNotGiven(r: Raw): boolean {
+  return str(r.status).toLowerCase() === 'not-done' || r.notGiven === true;
+}
+
 function immunizationDetail(r: Raw): string | undefined {
   const when = day(r.occurrenceDateTime) || str(r.occurrenceString).trim();
+  if (immunizationNotGiven(r)) return join('not given', when && `date ${when}`);
   switch (str(r.status).toLowerCase()) {
     case 'completed': return when ? `given ${when}` : 'given (date not stated)';
-    case 'not-done': return join('not given', when);
     default: return join('status not stated', when);
   }
 }
@@ -421,20 +434,29 @@ export function detailFields(resource: Json): { label: string; value: string }[]
     add('Ended', conditionAbated(r));
   } else if (MEDICATION_KINDS.has(type)) {
     const status = str(r.status).toLowerCase();
+    if (doNotPerform(r)) add('What it says', 'Do not take: the request asks for this medication not to be given');
     if (type !== 'Medication') add('Status', status ? (MED_STATUS[status] ?? status) : 'Not stated');
-    add('Prescribed', r.authoredOn);
-    add('Taken from', str(r.effectiveDateTime) || str(r.effectivePeriod?.start));
-    add('Taken until', r.effectivePeriod?.end);
+    add(doNotPerform(r) ? 'Requested' : 'Prescribed', r.authoredOn);
+    // Not given: a neutral "Date", never "Taken from" / "Taken until".
+    const notGiven = type === 'MedicationAdministration' && status === 'not-done';
+    if (notGiven) {
+      add('Date', str(r.effectiveDateTime) || str(r.effectivePeriod?.start) || str(r.effectivePeriod?.end));
+    } else {
+      add('Taken from', str(r.effectiveDateTime) || str(r.effectivePeriod?.start));
+      add('Taken until', r.effectivePeriod?.end);
+    }
+    if (notGiven) add('Why not given', (Array.isArray(r.statusReason) ? r.statusReason as Raw[] : [r.statusReason]).map((c) => conceptText(c)).filter((t) => t !== '').join(', '));
     add('Recorded', r.dateAsserted);
     add('Dispensed', r.whenHandedOver);
     const dosage = (Array.isArray(r.dosageInstruction) ? r.dosageInstruction[0] : undefined) ?? (Array.isArray(r.dosage) ? r.dosage[0] : undefined) ?? r.dosage;
     add('Dose and instructions', str(dosage?.text) || str(dosage?.patientInstruction));
     const reasons = ((r.reasonCode as Raw[] | undefined) ?? []).map((c) => conceptText(c)).filter((s) => s !== '');
     add('Why', reasons.join(', '));
-    add('Prescribed by', r.requester?.display);
+    add(doNotPerform(r) ? 'Requested by' : 'Prescribed by', r.requester?.display);
     add('Quantity', r.quantity?.value !== undefined ? `${String(r.quantity.value)} ${str(r.quantity.unit)}` : '');
   } else if (type === 'AllergyIntolerance') {
-    if (noKnownAllergy(r)) add('What it says', 'No known allergies (a statement, not an allergy)');
+    // The record's own words ("No known food allergies" stays about food): never broadened.
+    if (noKnownAllergy(r)) add('What it says', `${conceptText(r.code) || 'No known allergies'} (a statement, not an allergy)`);
     const clinical = conceptCode(r.clinicalStatus);
     add('Status', clinical ? ({ active: 'Active', inactive: 'No longer active', resolved: 'Resolved' } as Record<string, string>)[clinical] ?? clinical : 'Not stated');
     const verif = conceptCode(r.verificationStatus);
@@ -448,8 +470,10 @@ export function detailFields(resource: Json): { label: string; value: string }[]
     add('Last reaction', r.lastOccurrence);
   } else if (type === 'Immunization') {
     const status = str(r.status).toLowerCase();
-    add('Status', status === 'completed' ? 'Given' : status === 'not-done' ? 'Not given' : status === 'entered-in-error' ? 'Withdrawn by your provider (entered in error)' : 'Not stated');
-    add('Given on', str(r.occurrenceDateTime) || str(r.occurrenceString));
+    const notGiven = immunizationNotGiven(r);
+    add('Status', status === 'entered-in-error' ? 'Withdrawn by your provider (entered in error)' : notGiven ? 'Not given' : status === 'completed' ? 'Given' : 'Not stated');
+    // Not given: a neutral "Date", never "Given on".
+    add(notGiven ? 'Date' : 'Given on', str(r.occurrenceDateTime) || str(r.occurrenceString));
     add('Why not given', conceptText(r.statusReason));
     add('Recorded', r.recorded);
     add('Information from', typeof r.primarySource === 'boolean' ? (r.primarySource ? 'Recorded by the provider who gave it' : 'Reported to the provider') : '');
@@ -516,7 +540,9 @@ export function uploadedFileUrl(resource: Json): string | undefined {
   if (str(resource.resourceType) !== 'DocumentReference') return undefined;
   for (const c of Array.isArray(resource.content) ? resource.content as Raw[] : []) {
     const url = str(c?.attachment?.url);
-    if (/^\/attachments\/[A-Za-z0-9%._~-]{1,200}$/.test(url)) return url;
+    const m = url.match(/^\/attachments\/([A-Za-z0-9%._~-]{1,200})$/);
+    // An id made only of dots ("." or "..", also percent-encoded) walks out of /attachments.
+    if (m && !/^(\.|%2e)+$/i.test(m[1]!)) return url;
   }
   return undefined;
 }

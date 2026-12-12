@@ -189,7 +189,7 @@ async function rekeyOwners(store: PhrRecordStore, identities: IdentityManager, t
 function refillSections(store: PhrRecordStore, tools: AddonHost): void {
   setImmediate(() => {
     try {
-      const placed = store.refillSections();
+      const placed = store.refillSections(500, (message) => tools.logger.error(message));
       if (placed > 0) tools.logger.info(`[phr] placed ${placed} record(s) in their dashboard sections again`);
     } catch (err) {
       tools.logger.error(`[phr] placing records in dashboard sections failed: ${String(err)}`);
