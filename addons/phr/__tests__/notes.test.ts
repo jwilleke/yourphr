@@ -71,7 +71,8 @@ describe('a user\'s notes about their records', () => {
     expect(html).toContain('Your note');
     expect(html).toContain('&lt;b&gt;ask&lt;/b&gt; about this');
     expect(html).not.toMatch(/\d+ communications?/i);
-    expect(html).toContain('1 lab result or measurement');
+    // The record is listed once in its section (Everything else, until Lab Results is built) and among the newest.
+    expect(html).toContain('Everything else <span class="text-muted small">1 other record</span>');
     expect(html).not.toContain('Comments tab');
   });
 });
