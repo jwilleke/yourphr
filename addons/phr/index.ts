@@ -32,6 +32,7 @@ import { healthRecordsReceiver } from './importers/receiver.js';
 import { documentShim } from './importers/documents.js';
 import { createPhrWelcomePlugin } from './plugins/PhrWelcomePlugin.js';
 import { createPhrRecordsPlugin } from './plugins/PhrRecordsPlugin.js';
+import { createPhrBodyMapPlugin, createPhrGlancePlugin, createPhrNewestRecordsPlugin, createPhrSectionPlugin, createPhrVisitSummaryPlugin } from './plugins/PhrWidgets.js';
 import { profileSectionHtml, saveProfileSection } from './profile.js';
 import { healthRecordsOnFor, type AddonsManagerLike as PersonSwitchReader, type UserLike } from './preferences.js';
 
@@ -284,6 +285,12 @@ const PhrAddon = {
     const plugins = engine.getManager<PluginManagerLike>('PluginManager');
     await plugins?.registerPlugin('PhrWelcome', createPhrWelcomePlugin(healthRecordsOn));
     await plugins?.registerPlugin('PhrRecords', createPhrRecordsPlugin(phrRecords, healthRecordsOn));
+    // Composable pieces of the dashboard any page can embed (yourphr#1173 steps 3 and 4).
+    await plugins?.registerPlugin('PhrGlance', createPhrGlancePlugin(phrRecords, healthRecordsOn));
+    await plugins?.registerPlugin('PhrNewestRecords', createPhrNewestRecordsPlugin(phrRecords, healthRecordsOn));
+    await plugins?.registerPlugin('PhrSection', createPhrSectionPlugin(phrRecords, healthRecordsOn));
+    await plugins?.registerPlugin('PhrVisitSummary', createPhrVisitSummaryPlugin(phrRecords, healthRecordsOn));
+    await plugins?.registerPlugin('PhrBodyMap', createPhrBodyMapPlugin(phrRecords, healthRecordsOn));
     registerAssets(engine);
     engine.getManager<AddonsManagerLike>('AddonsManager')?.registerDashboardCard?.({
       addonName: 'phr',

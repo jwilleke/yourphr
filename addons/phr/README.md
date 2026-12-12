@@ -24,3 +24,20 @@ Needs ngdpbase 5.30.1 or later (its import engine takes phr's FHIR and C-CDA rea
 ## Source
 
 [github.com/jwilleke/yourphr](https://github.com/jwilleke/yourphr), folder `addons/phr/`. Licensed GPL-3.0-only.
+
+## Page widgets
+
+Any wiki page can show pieces of the health dashboard (yourphr#1173). Each one shows only the signed-in user's own records (or those of someone they act for), reads them through `PhrManager` in one audited call, and works without JavaScript.
+
+| Widget | What it shows |
+| --- | --- |
+| `[{PhrRecords}]` | The whole health dashboard (search, newest records, sections, one record). |
+| `[{PhrGlance}]` | At-a-glance tiles: active (or given) and total records per section. |
+| `[{PhrNewestRecords limit='10' view='timeline'}]` | The newest records by month: `timeline` by the date each record states, `changed` by when it arrived. |
+| `[{PhrSection section='concerns' view='table' status='all' limit='10'}]` | One section (`concerns`, `medications`, `allergies`, `immunizations`, `other`) as `table`, `cards` or `split` (current, past, ruled out). |
+| `[{PhrVisitSummary}]` | A one-page sheet to print for a visit. Anything it leaves out is counted. |
+| `[{PhrBodyMap}]` | Front and back body outlines with the places the records name (yourphr#352). |
+
+The body map places a record only from the body site it states (`Condition.bodySite`, `Procedure.bodySite`, `ImagingStudy.series.bodySite`). It never places one from a condition's name, and it shows a side only when the record states one. Records with no body site, and sites that match no region, are listed under the map, so nothing is hidden.
+
+Record links in a widget go to `/view/my-health-records`. The add-on ships two pages that use the widgets: `my-health-at-a-glance` and `my-visit-summary`.

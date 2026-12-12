@@ -110,6 +110,31 @@ export interface DashboardSectionPage {
   loadedAll?: boolean;
 }
 
+/** The composable widgets, each audited as `dashboard:<view>` (yourphr#1173). */
+export type WidgetView = 'glance' | 'newest' | 'section' | 'visit-summary' | 'body-map';
+
+/** What a widget asks for in its one door call. */
+export interface WidgetWant {
+  sections?: readonly SectionId[];
+  /** Record kinds read whole (newest first), e.g. 'Condition', 'Procedure', 'ImagingStudy'. */
+  kinds?: readonly string[];
+  /** How many of the newest records (1 to 50). */
+  recent?: number;
+  notes?: boolean;
+}
+
+/** A section read whole for a widget. `loadedAll` is false only past SECTION_ALL_LIMIT rows. */
+export interface WidgetSection { id: SectionId; count: number; rows: StoredRecord[]; loadedAll: boolean }
+
+export interface WidgetData {
+  sections: WidgetSection[];
+  kinds: Map<string, StoredRecord[]>;
+  recent: StoredRecord[];
+  /** Records of every kind shown as a record. */
+  recordTotal: number;
+  notes: Map<string, StoredRecord[]>;
+}
+
 /** One record for its detail view: the record, its Provenance, and the user's notes on it. */
 export interface RecordView { record: StoredRecord | undefined; provenance: StoredRecord[]; notes: StoredRecord[] }
 
@@ -318,6 +343,28 @@ export class PhrManager {
       }
       const rows = count > 0 ? h.sectionRows(id, SECTION_PAGE_SIZE, (p - 1) * SECTION_PAGE_SIZE) : [];
       return { id, count, rows, page: p, pageSize: SECTION_PAGE_SIZE, notes: notesByRecord(h), ...(opts.all ? { loadedAll: false } : {}) };
+    });
+  }
+
+  /**
+   * What one composable widget draws (yourphr#1173 steps 3 and 4): whole
+   * sections (up to SECTION_ALL_LIMIT rows each, current first), whole kinds
+   * (up to the same limit, newest first), the newest records, and the user's
+   * notes when asked. One door call and one audit event per render, audited
+   * as `dashboard:<view>`; never content.
+   */
+  async widget(caller: PhrCaller, view: WidgetView, want: WidgetWant = {}, owner?: string): Promise<WidgetData> {
+    const target = { owner, resourceType: `dashboard:${view}` };
+    return this.access(caller, 'phr-read', target, (h) => {
+      const counts = new Map(h.countsBySection().map((c) => [c.section, c.count]));
+      const sections = (want.sections ?? []).map((id) => {
+        const count = counts.get(id) ?? 0;
+        return { id, count, rows: count > 0 ? h.sectionRows(id, SECTION_ALL_LIMIT, 0) : [], loadedAll: count <= SECTION_ALL_LIMIT };
+      });
+      const kinds = new Map((want.kinds ?? []).map((k) => [k, h.list(k, SECTION_ALL_LIMIT)] as const));
+      const recordTotal = h.countsByType().filter((c) => shownAsRecord(c.resourceType)).reduce((n, c) => n + c.count, 0);
+      const recent = want.recent ? h.recent(Math.min(Math.max(Math.floor(want.recent), 1), 50), NOT_RECORD_KINDS) : [];
+      return { sections, kinds, recent, recordTotal, notes: want.notes ? notesByRecord(h) : new Map<string, StoredRecord[]>() };
     });
   }
 
