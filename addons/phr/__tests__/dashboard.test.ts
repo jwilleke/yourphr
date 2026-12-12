@@ -622,6 +622,17 @@ describe('the dashboard through the one door', () => {
     expect(capped.count).toBe(63);
   });
 
+  it('a whole-section read gets every row up to the cap, past the store\'s old 200-row page (review of #1174)', async () => {
+    const meds = Array.from({ length: 230 }, (_, i) => ({ resourceType: 'MedicationStatement', id: 'big' + i, status: 'active', medicationCodeableConcept: { text: 'Example medicine ' + i } }));
+    await writeAll(meds);
+    const all = await phr.section(caller('alice'), 'medications', 1, undefined, { all: true });
+    expect(all.loadedAll).toBe(true);
+    expect(all.rows.length).toBe(230);
+    const html = await view(alice, { section: 'medications', page: '5', sort: 'name' });
+    expect(html).toContain('Page 5 of 5');
+    expect(html).toContain('Showing 230 of 230');
+  });
+
 });
 
 describe('placing records already stored (migration and refill)', () => {

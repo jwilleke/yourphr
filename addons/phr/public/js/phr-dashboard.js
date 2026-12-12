@@ -1,4 +1,4 @@
-/* global document */
+/* global document, window */
 /*
  * yourPHR health dashboard: sorting and filtering in place (addons/phr, yourphr#1173).
  *
@@ -12,6 +12,10 @@
  */
 (function () {
   'use strict';
+  // Several phr widgets on one page each load this file; it runs once.
+  var root = document.documentElement;
+  if (root.hasAttribute('data-phr-dashboard-js')) return;
+  root.setAttribute('data-phr-dashboard-js', '');
 
   function rows(table) {
     return Array.prototype.slice.call(table.querySelectorAll('tr.phr-row'));
@@ -119,8 +123,51 @@
     });
   }
 
+  /*
+   * The body map (yourphr#1173 step 4, #352): choosing a place, on the
+   * outline or in the list of places, shows that place's records in place and
+   * moves focus to their heading. Without this the same links ask the server.
+   */
+  function initBodyMap(map) {
+    var groups = Array.prototype.slice.call(map.querySelectorAll('[data-phr-group]'));
+    var showAll = map.querySelector('.phr-bm-showall');
+    function choose(region, link) {
+      groups.forEach(function (g) { g.hidden = region !== '' && g.getAttribute('data-phr-group') !== region; });
+      Array.prototype.forEach.call(map.querySelectorAll('[data-phr-shape]'), function (shape) {
+        shape.classList.toggle('is-selected', region !== '' && shape.getAttribute('data-phr-shape') === region);
+      });
+      Array.prototype.forEach.call(map.querySelectorAll('.phr-bm-places a[data-phr-region]'), function (a) {
+        var on = region !== '' && a.getAttribute('data-phr-region') === region;
+        a.classList.toggle('is-active', on);
+        if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+      });
+      if (showAll) showAll.hidden = region === '';
+      if (link && window.history && window.history.replaceState) window.history.replaceState(null, '', link.getAttribute('href'));
+      var head = null;
+      groups.forEach(function (g) { if (!head && region !== '' && g.getAttribute('data-phr-group') === region) head = g.querySelector('.phr-bm-group-head'); });
+      if (head) head.focus();
+    }
+    map.addEventListener('click', function (event) {
+      var link = event.target && event.target.closest ? event.target.closest('a[data-phr-region]') : null;
+      if (!link || !map.contains(link)) return;
+      var region = link.getAttribute('data-phr-region') || '';
+      // Only a place that has records on this page is chosen in place; any other link asks the server.
+      if (region !== '' && !map.querySelector('[data-phr-group="' + region + '"]')) return;
+      event.preventDefault();
+      choose(region, link);
+    });
+  }
+
+  /** The visit summary's Print button: shown only when this script runs, since printing needs it. */
+  function initPrint(button) {
+    button.hidden = false;
+    button.addEventListener('click', function () { window.print(); });
+  }
+
   function start() {
     Array.prototype.forEach.call(document.querySelectorAll('.phr-list[data-phr-complete="true"]'), init);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-phr-bodymap]'), initBodyMap);
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-phr-print]'), initPrint);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

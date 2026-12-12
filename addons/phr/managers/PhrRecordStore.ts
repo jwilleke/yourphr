@@ -78,7 +78,7 @@ export interface OwnerHandle {
   findText(query: string, limit?: number): StoredRecord[];
   /** How many records each dashboard section holds (records in no section are not counted). */
   countsBySection(): { section: SectionId; count: number }[];
-  /** One section's records: current first, then ruled out, then withdrawn; each by stated date, newest first, undated last. */
+  /** One section's records: current first, then ruled out, then withdrawn; each by stated date, newest first, undated last. At most SECTION_ROWS_MAX a call. */
   sectionRows(section: SectionId, limit?: number, offset?: number): StoredRecord[];
   /** How many records of each kind this owner holds. */
   countsByType(): { resourceType: string; count: number }[];
@@ -86,6 +86,13 @@ export interface OwnerHandle {
   /** The newest records, leaving out the kinds named in `except`. */
   recent(limit?: number, except?: readonly string[]): StoredRecord[];
 }
+
+/**
+ * The most rows one sectionRows call returns: PhrManager's whole-section read
+ * (SECTION_ALL_LIMIT, a household's list) must get every row it asks for, or a
+ * section page would sort and filter only the first part and call it all.
+ */
+export const SECTION_ROWS_MAX = 2000;
 
 /** One filter as an EXISTS against the generic index, with the owner carried through. */
 function filterSql(filter: SearchFilter): { sql: string; values: unknown[] } {
@@ -322,7 +329,7 @@ export class PhrRecordStore {
           `SELECT resource_type, id, source_id, version_id, last_updated, deleted, content FROM phr_resources
             WHERE owner = ? AND deleted = 0 AND section = ?
             ORDER BY section_rank DESC, section_date DESC, id DESC LIMIT ? OFFSET ?`
-        ).all(owner, section, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0)) as Row[]).map(toRecord);
+        ).all(owner, section, Math.min(Math.max(limit, 1), SECTION_ROWS_MAX), Math.max(offset, 0)) as Row[]).map(toRecord);
       },
       findText(query, limit = 50) {
         // Matched in this user's rows only (yourphr#912); t.owner is still checked exactly.
