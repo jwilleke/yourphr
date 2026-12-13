@@ -66,6 +66,17 @@ export function recordDate(resource: Json): string | undefined {
     const start = asObj(resource[key])?.start;
     if (typeof start === 'string') return start.slice(0, 10);
   }
+  // A document's own stated dates, after its `date` (above): when its file was created, then the
+  // period of the care it is about. Only what the record says; never when phr stored or kept it.
+  if (resource.resourceType === 'DocumentReference') {
+    const content = Array.isArray(resource.content) ? resource.content : [];
+    for (const c of content) {
+      const created = asObj(asObj(c)?.attachment)?.creation;
+      if (typeof created === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?/.test(created)) return created.slice(0, 10);
+    }
+    const started = asObj(asObj(resource.context)?.period)?.start;
+    if (typeof started === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?/.test(started)) return started.slice(0, 10);
+  }
   return undefined;
 }
 

@@ -265,13 +265,38 @@ function medicationName(resource: Raw): string | undefined {
   return conceptText(resource.medicationCodeableConcept) || str(resource.medicationReference?.display).trim() || conceptText(resource.code) || undefined;
 }
 
-/** An uploaded or provided document's name: what it is, and the file it is. */
+/**
+ * An uploaded or provided document's name: what it is, and the file it is. What it
+ * is comes from the record's own words in this order: its description, then its type
+ * ("Image" or "PDF document" when that is all it says); the file's title (its name)
+ * always follows, so two files of the same kind are told apart.
+ */
 function documentName(resource: Raw): string | undefined {
-  const kind = conceptText(resource.type) || str(resource.description).trim();
+  const kind = str(resource.description).trim() || conceptText(resource.type);
   const attachment = asObj((Array.isArray(resource.content) ? resource.content[0] : undefined)?.attachment);
   const file = str(attachment?.title).trim();
-  if (kind && file) return `${kind}: ${file}`;
+  if (kind && file && kind !== file) return `${kind}: ${file}`;
   return kind || file || undefined;
+}
+
+/** What a stated file type is, in plain words ("JPEG image"); the type itself when it is not one phr knows. */
+function fileTypeWords(contentType: string): string {
+  const t = contentType.split(';')[0]!.trim().toLowerCase();
+  const known: Record<string, string> = {
+    'image/jpeg': 'JPEG image', 'image/png': 'PNG image', 'image/gif': 'GIF image', 'image/webp': 'WebP image',
+    'application/pdf': 'PDF document', 'text/plain': 'Text document', 'application/dicom': 'DICOM imaging'
+  };
+  return known[t] ?? t;
+}
+
+/** A document's detail line: its file type and size, and its date or "date not stated". Only what the record states. */
+function documentDetail(resource: Raw): string | undefined {
+  const attachment = asObj((Array.isArray(resource.content) ? resource.content[0] : undefined)?.attachment);
+  const type = str(attachment?.contentType).trim();
+  const size = typeof attachment?.size === 'number' && attachment.size > 0
+    ? (attachment.size >= 1024 * 1024 ? `${(attachment.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(attachment.size / 1024))} KB`)
+    : '';
+  return join(type ? fileTypeWords(type) : kindName('DocumentReference', 1), size, recordDate(resource as Json) ?? 'date not stated');
 }
 
 function statedName(resource: Json): string | undefined {
@@ -404,6 +429,7 @@ export function rowWords(resource: Json): RowWords {
   else if (MEDICATION_KINDS.has(type)) detail = medicationDetail(r);
   else if (type === 'AllergyIntolerance') detail = allergyDetail(r);
   else if (type === 'Immunization') detail = immunizationDetail(r);
+  else if (type === 'DocumentReference') detail = documentDetail(r);
   else {
     detail = join(kindName(type, 1), recordValue(resource), recordDate(resource) ?? 'date not stated');
   }
@@ -483,11 +509,15 @@ export function detailFields(resource: Json): { label: string; value: string }[]
     add('Dose', r.doseQuantity?.value !== undefined ? `${String(r.doseQuantity.value)} ${str(r.doseQuantity.unit)}` : '');
   } else if (type === 'DocumentReference') {
     add('What it is', conceptText(r.type) || r.description);
+    // The description too, when the type said what it is and the description says more.
+    if (conceptText(r.type) && str(r.description).trim() !== '') add('Description', r.description);
     const a = asObj((Array.isArray(r.content) ? r.content[0] : undefined)?.attachment) as Raw | undefined;
     add('File name', a?.title);
     add('File type', a?.contentType);
     add('Size', typeof a?.size === 'number' ? `${Math.max(1, Math.round(a.size / 1024))} KB` : '');
     add('Dated', r.date);
+    add('File created', a?.creation);
+    add('Care period started', asObj(asObj(r.context)?.period)?.start);
   } else {
     add('Date', recordDate(resource));
   }
@@ -537,14 +567,29 @@ export function sourceWords(resource: Json): string {
  * is ever linked, so a record can't make the page link anywhere else.
  */
 export function uploadedFileUrl(resource: Json): string | undefined {
+  return uploadedFile(resource)?.url;
+}
+
+/**
+ * The kept file a DocumentReference points at: its core address (`url`), its id in the
+ * vault (still percent-encoded, as in the url), and the file type the record states.
+ */
+export function uploadedFile(resource: Json): { url: string; id: string; contentType: string } | undefined {
   if (str(resource.resourceType) !== 'DocumentReference') return undefined;
   for (const c of Array.isArray(resource.content) ? resource.content as Raw[] : []) {
     const url = str(c?.attachment?.url);
     const m = url.match(/^\/attachments\/([A-Za-z0-9%._~-]{1,200})$/);
     // An id made only of dots ("." or "..", also percent-encoded) walks out of /attachments.
-    if (m && !/^(\.|%2e)+$/i.test(m[1]!)) return url;
+    if (m && !/^(\.|%2e)+$/i.test(m[1]!)) return { url, id: m[1]!, contentType: str(c?.attachment?.contentType).split(';')[0]!.trim().toLowerCase() };
   }
   return undefined;
+}
+
+/** Where phr serves a kept file to its owner (routes/files.ts): the page's "Open file" link, never core's download-only address. */
+export const FILE_ROUTE = '/api/phr/files/';
+export function fileOpenUrl(resource: Json): string | undefined {
+  const f = uploadedFile(resource);
+  return f ? `${FILE_ROUTE}${f.id}` : undefined;
 }
 
 /** "Type/id" as the page accepts it in `?record=`: checked before it reaches the door. */

@@ -117,6 +117,9 @@
 .phr-more-fields dt { font-weight: 700; }
 .phr-more-fields dd { margin: 0; }
 .phr-provider-note { border-left: 4px solid var(--phr-line); padding-left: .75rem; margin: .5rem 0; }
+.phr-record-preview { margin: 1rem 0; }
+.phr-preview-img { display: block; max-width: 100%; max-height: 32rem; height: auto; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; }
+.phr-note-form { margin: 1.5rem 0; max-width: 40rem; }
 .phr-row-actions { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
 .phr-show-raw { color: var(--phr-focus); }
 .phr-notes { list-style: none; padding: 0; margin: .5rem 0 0; }
@@ -164,7 +167,7 @@
 /* ---- Print: black and white. Icons solid black, states kept apart by border style and weight. ---- */
 @media print {
   .phr-records, .phr-records * { color: #000 !important; background: transparent !important; box-shadow: none !important; }
-  .phr-tools, .phr-records-search, .phr-records-import, .phr-back, .phr-row-actions, .phr-section-more, .phr-pages, .phr-row-more summary { display: none !important; }
+  .phr-tools, .phr-records-search, .phr-records-import, .phr-back, .phr-note-form, .phr-row-actions, .phr-section-more, .phr-pages, .phr-row-more summary { display: none !important; }
   .phr-card { border: 1px solid #000; border-top-width: 3px; break-inside: avoid; }
   .phr-icon-tile { border: 1px solid #000; }
   .phr-kind-badge { display: inline !important; }

@@ -26,6 +26,7 @@ import type { ActorContext, AddonHost, ConsentManager, Decision, IdentityManager
 import { openPhrStore, type PhrRecordStore } from './managers/PhrRecordStore.js';
 import { PhrManager } from './managers/PhrManager.js';
 import { NOTE_FORM, NOTE_FORM_ID, noteFormHandler } from './forms/noteForm.js';
+import type { VaultFiles } from './routes/files.js';
 import { mountApi } from './routes/api.js';
 import { ccdaShim, fhirShim } from './importers/shims.js';
 import { healthRecordsReceiver } from './importers/receiver.js';
@@ -277,7 +278,7 @@ const PhrAddon = {
     // "fetch:PhrManager.toFormOptions()" fills the note form's record list (ngdpbase guide §6).
     engine.registerManager('PhrManager', records);
 
-    mountApi(engine.app, engine, tools, healthRecordsOn, phrRecords);
+    mountApi(engine.app, engine, tools, healthRecordsOn, phrRecords, () => engine.getManager<VaultFiles>('AttachmentManager') ?? null);
     await maybeMountDevSeed(engine, _config, tools);
     await registerNoteForm(engine, tools);
     registerConsent(engine, tools);
