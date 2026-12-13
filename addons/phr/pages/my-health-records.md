@@ -16,6 +16,4 @@ Your medical records, immediately and in your hands — for free.
 
 [{PhrRecords}]
 
-## Add a note
-
-[{Form id='phr-note'}]
+To add a note, open a record: its page has an "Add a note" form for that record.

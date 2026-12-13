@@ -9,8 +9,12 @@ import type { AddonHost, WikiEngine } from '@jwilleke/ngdpbase-types';
 import type { HealthRecordsOn } from '../preferences.js';
 import type { PhrManager } from '../managers/PhrManager.js';
 import { StoreError } from '../managers/PhrRecordStore.js';
+import { mountFiles, type VaultFiles } from './files.js';
 
-export function mountApi(app: Application, engine: WikiEngine, host: AddonHost, healthRecordsOn: HealthRecordsOn, records: () => PhrManager | null = () => null): void {
+export function mountApi(app: Application, engine: WikiEngine, host: AddonHost, healthRecordsOn: HealthRecordsOn, records: () => PhrManager | null = () => null, vault: () => VaultFiles | null = () => null): void {
+  // A kept file, opened in the browser when it is safe to (routes/files.ts).
+  mountFiles(app, engine, host, records, vault);
+
   // Who you are, as phr sees you. The first proof that phr rides ngdpbase's sign-in.
   app.get('/api/phr/whoami', (req: Request, res: Response) => {
     void (async () => {

@@ -326,7 +326,7 @@ describe('the dashboard through the one door', () => {
     const ref = `DocumentReference/${String(uploadedPdf.id)}`;
     const dash = await view(alice);
     const other = sectionHtml(dash, 'other');
-    expect(other).toContain('href="/attachments/att-0123abcd"');
+    expect(other).toContain('href="/api/phr/files/att-0123abcd"');
     expect(other).toContain('>Open file</a>');
     expect(other).toContain(`href="?record=${encodeURIComponent(ref)}&amp;view=technical">Show raw data</a>`);
     // Newest records and search results offer the same.

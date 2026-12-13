@@ -29,11 +29,12 @@ import type { SimplePlugin } from '@jwilleke/ngdpbase-types';
 import type { DashboardSection, PhrCaller, PhrManager } from '../managers/PhrManager.js';
 import type { StoredRecord } from '../managers/PhrRecordStore.js';
 import type { HealthRecordsOn } from '../preferences.js';
-import { noteText } from '../managers/notes.js';
+import { NOTE_MAX_CHARS, noteText } from '../managers/notes.js';
+import { PREVIEW_TYPES } from '../routes/files.js';
 import { PHR_RECEIVER } from '../importers/shims.js';
 import { recordDate } from '../display.js';
 import {
-  BUILT_SECTIONS, RECORD_REF, detailFields, placement, providerNotes, recordStatus, rowWords, sectionInfo, sourceWords, uploadedFileUrl,
+  BUILT_SECTIONS, FILE_ROUTE, RECORD_REF, detailFields, fileOpenUrl, placement, providerNotes, recordStatus, rowWords, sectionInfo, sourceWords, uploadedFile, uploadedFileUrl,
   type RecordStatus, type RowWords, type SectionId, type SectionInfo
 } from '../sections.js';
 import {
@@ -223,8 +224,41 @@ export function actions(r: StoredRecord, esc: Esc, base = ''): string {
 
 /** "Open file" for a record that is a file kept in the user's vault; '' for any other record. */
 function openFile(r: StoredRecord, esc: Esc, cls: string): string {
-  const file = uploadedFileUrl(r.resource);
+  // phr's own file route (routes/files.ts) opens a viewable file in the browser; core's /attachments link only downloads it.
+  const file = fileOpenUrl(r.resource);
   return file ? `<a class="${cls} phr-open-file" href="${esc(file)}" target="_blank" rel="noopener">Open file</a> ` : '';
+}
+
+/** A picture's preview on the record's own page: only a type a browser shows as a picture, from phr's file route. */
+function filePreview(r: StoredRecord, title: string, esc: Esc): string {
+  const f = uploadedFile(r.resource);
+  if (!f || !PREVIEW_TYPES.includes(f.contentType)) return '';
+  return `<p class="phr-record-preview"><a href="${esc(`${FILE_ROUTE}${f.id}`)}" target="_blank" rel="noopener"><img class="phr-preview-img" src="${esc(`${FILE_ROUTE}${f.id}`)}" alt="Preview of ${esc(title)}" loading="lazy"></a></p>`;
+}
+
+/** The "Download" link beside "Open file" on a record's own page. */
+function downloadFile(r: StoredRecord, esc: Esc): string {
+  const file = fileOpenUrl(r.resource);
+  return file ? `<a class="btn btn-outline-secondary phr-download-file" href="${esc(file)}?download=1">Download</a> ` : '';
+}
+
+/**
+ * The "Add a note" form of one record (yourphr#1178): on that record's own page only,
+ * bound to that record. phr-dashboard.js sends it to POST /api/phr/notes (CSRF and
+ * sign-in as for any API call); the server checks the record is the user's own, so a
+ * changed attribute only ever gets a "not found".
+ */
+function noteForm(r: StoredRecord, esc: Esc): string {
+  const id = `phr-note-${r.id}`;
+  return `<form class="phr-note-form" data-phr-note-form data-resource-type="${esc(r.resourceType)}" data-record-id="${esc(r.id)}" aria-labelledby="${esc(id)}-title">
+<h3 class="h6" id="${esc(id)}-title">Add a note to this record</h3>
+<p class="phr-hint">Your note is kept with this record, private to you (and anyone you share your records with). It never changes what your provider sent.</p>
+<label class="form-label" for="${esc(id)}">Your note</label>
+<textarea class="form-control" id="${esc(id)}" name="note" rows="4" maxlength="${NOTE_MAX_CHARS}" required placeholder="for example: ask Dr. X about this at my next visit"></textarea>
+<div class="form-text">Up to ${NOTE_MAX_CHARS} characters.</div>
+<button class="btn btn-primary mt-2" type="submit">Save note</button>
+<p class="phr-note-status" role="status" aria-live="polite" data-phr-note-status></p>
+</form>`;
 }
 
 export function ownNotes(list: readonly StoredRecord[], esc: Esc): string {
@@ -358,11 +392,13 @@ ${rawProvenance}
 ${back}
 <h2 class="h4 phr-record-title">${kindMarks(r.resourceType, esc)} ${esc(title)}</h2>
 ${w.detail ? `<p class="lead phr-record-summary">${pill(status, esc)} ${esc(w.detail)}</p>` : ''}
-${file ? `<p>${openFile(r, esc, 'btn btn-primary')}</p>` : ''}
+${file ? `<p>${openFile(r, esc, 'btn btn-primary')}${downloadFile(r, esc)}</p>` : ''}
+${filePreview(r, title, esc)}
 ${fields ? `<dl class="row phr-record-fields">${fields}</dl>` : ''}
 ${theirs ? `<h3 class="h6">Your provider's note</h3>${theirs}` : ''}
 <h3 class="h6">Your notes</h3>
 ${mine ? `<ul class="phr-notes">${mine}</ul>` : '<p>You haven\'t added a note to this record. Use “Add a note” below.</p>'}
+${noteForm(r, esc)}
 <h3 class="h6">Where this came from</h3>
 <p class="phr-record-source">${esc(where)}</p>
 <details class="phr-raw"><summary>Show raw data</summary>

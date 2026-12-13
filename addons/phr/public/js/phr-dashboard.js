@@ -164,7 +164,54 @@
     button.addEventListener('click', function () { window.print(); });
   }
 
+  /**
+   * The "Add a note" form on one record's page: sends the note about the record the form
+   * is bound to (data-resource-type, data-record-id) to phr's notes API, with core's CSRF
+   * token (csrfFetch), then reloads the page so the new note shows. The server checks the
+   * record is the signed-in user's own, whatever the attributes say.
+   */
+  function initNoteForm(form) {
+    var status = form.querySelector('[data-phr-note-status]');
+    var button = form.querySelector('button[type="submit"]');
+    function say(text, bad) {
+      if (!status) return;
+      status.textContent = text;
+      status.classList.toggle('text-danger', !!bad);
+    }
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var box = form.querySelector('textarea[name="note"]');
+      var text = box ? box.value.trim() : '';
+      if (text === '') { say('Please write a note first.', true); return; }
+      if (button) button.disabled = true;
+      say('Saving your note\u2026', false);
+      (window.csrfFetch || window.fetch)('/api/phr/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resourceType: form.getAttribute('data-resource-type'),
+          id: form.getAttribute('data-record-id'),
+          text: text
+        })
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (json) { return { ok: res.ok, json: json }; });
+      }).then(function (answer) {
+        if (answer.ok) {
+          say('Saved.', false);
+          window.location.reload();
+          return;
+        }
+        if (button) button.disabled = false;
+        say((answer.json && answer.json.error) || 'Your note could not be saved. What you wrote is still here; please try again.', true);
+      }).catch(function () {
+        if (button) button.disabled = false;
+        say('Your note could not be saved. What you wrote is still here; please try again.', true);
+      });
+    });
+  }
+
   function start() {
+    Array.prototype.forEach.call(document.querySelectorAll('form[data-phr-note-form]'), initNoteForm);
     Array.prototype.forEach.call(document.querySelectorAll('.phr-list[data-phr-complete="true"]'), init);
     Array.prototype.forEach.call(document.querySelectorAll('[data-phr-bodymap]'), initBodyMap);
     Array.prototype.forEach.call(document.querySelectorAll('button[data-phr-print]'), initPrint);
