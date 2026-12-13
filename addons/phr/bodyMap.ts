@@ -16,6 +16,8 @@
  * stated but not placed on the map", so nothing a provider sent is hidden.
  */
 
+import { isNarrativeRefStub } from './display.js';
+
 export type RegionId = 'head' | 'ent' | 'chest' | 'abdomen' | 'back' | 'arms' | 'legs' | 'skin';
 
 export interface Region {
@@ -139,7 +141,7 @@ function regionOf(words: string, codes: readonly Coding[]): RegionId | undefined
 function fromConcept(cc: Json | undefined): StatedSite | undefined {
   if (!cc) return undefined;
   const cs = codings(cc);
-  const words = str(cc.text).trim() || cs.map((c) => str(c.display).trim()).filter((d) => d !== '').join(', ');
+  const words = (isNarrativeRefStub(cc.text, cc) ? '' : str(cc.text).trim()) || cs.map((c) => str(c.display).trim()).filter((d) => d !== '').join(', ');
   const codeWords = cs.map((c) => str(c.code)).filter((c) => c !== '');
   if (words === '' && codeWords.length === 0) return undefined;
   return { words: words || `code ${codeWords.join(', ')}`, region: regionOf(words, cs), side: sideOf(words, cs) };

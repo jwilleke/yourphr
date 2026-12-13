@@ -26,10 +26,16 @@
  *    kept as its date only: the day is stated, the moment is not.
  *  - a document with no date would get the date it was imported. Its
  *    Composition says the date is unknown instead.
+ *
+ * Medplum also copies a C-CDA text pointer (<originalText><reference
+ * value="#med9"/>) as it is into CodeableConcept.text. It is resolved here to
+ * the words of the element with that ID in the section's <text> narrative
+ * (yourphr#1180).
  */
 import { createHash } from 'node:crypto';
 import { convertCcdaToFhir, convertXmlToCcda } from '@medplum/ccda';
 import type { Ccda } from '@medplum/ccda';
+import { isNarrativeRefStub, NARRATIVE_REF_EXTENSION } from '../display.js';
 
 export type CcdaResult =
   | { ok: true; resources: Record<string, unknown>[]; partial?: string }
@@ -77,7 +83,83 @@ export function readCcda(xml: string): CcdaResult {
     .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null && typeof (r as Record<string, unknown>).resourceType === 'string');
   if (resources.length === 0) return { ok: false, reason: 'C-CDA, but no records in it' };
   if (!ccda.effectiveTime?.some((t) => typeof t['@_value'] === 'string' && t['@_value'] !== '')) markUndated(resources);
-  return { ok: true, resources: withStableIds(resources, patientIdOf(ccda, xml)), ...(partial ? { partial } : {}) };
+  // Ids come first: they hash the record's content, and a record read before this fix must keep its id.
+  const stable = withStableIds(resources, patientIdOf(ccda, xml));
+  resolveNarrativeRefs(stable, narrativeTexts(xml));
+  return { ok: true, resources: stable, ...(partial ? { partial } : {}) };
+}
+
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+/** Tags that end a word, so the text on either side of one doesn't run together. */
+const BLOCK_TAGS = new Set(['br', 'td', 'th', 'tr', 'item', 'li', 'list', 'paragraph', 'caption', 'table', 'thead', 'tbody', 'tfoot']);
+
+/** Plain words from a piece of narrative markup: tags gone, basic entities decoded, spaces collapsed. */
+function plainText(markup: string): string {
+  const stripped = markup
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\/?([A-Za-z_][\w.:-]*)[^>]*>/g, (_m, name: string) => (BLOCK_TAGS.has(name.replace(/^.*:/, '')) ? ' ' : ''));
+  const decoded = stripped.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|([A-Za-z]+));/g, (m, dec?: string, hex?: string, named?: string) => {
+    if (named) return XML_ENTITIES[named] ?? m;
+    const code = dec ? Number(dec) : parseInt(hex ?? '', 16);
+    return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+  });
+  return decoded.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The words of every element that has an ID attribute (ID or id) inside a
+ * section's <text> narrative, by that ID. An element with no words is left out.
+ */
+export function narrativeTexts(xml: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const block of xml.matchAll(/<((?:[\w.-]+:)?text)(?:\s[^>]*)?>([\s\S]*?)<\/\1\s*>/g)) {
+    const body = block[2];
+    const open: { name: string; id: string | undefined; from: number }[] = [];
+    for (const tag of body.matchAll(/<(\/?)([A-Za-z_][\w.:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g)) {
+      const [whole, closing, name, attrs, selfClosing] = tag;
+      if (selfClosing) continue;
+      if (!closing) {
+        const idMatch = attrs.match(/(?:^|\s)id\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        open.push({ name, id: (idMatch?.[1] ?? idMatch?.[2])?.trim() || undefined, from: tag.index + whole.length });
+        continue;
+      }
+      const at = open.map((o) => o.name).lastIndexOf(name);
+      if (at < 0) continue;
+      const [el] = open.splice(at);
+      if (!el.id || out.has(el.id)) continue;
+      const words = plainText(body.slice(el.from, tag.index));
+      if (words !== '') out.set(el.id, words);
+    }
+  }
+  return out;
+}
+
+/** The id a concept's text points at ("#med9" is "med9"), or undefined when its text is words. */
+function narrativeRefId(cc: Record<string, unknown>): string | undefined {
+  if (typeof cc.text === 'string' && isNarrativeRefStub(cc.text, cc)) return cc.text.trim().replace(/^#/, '');
+  if (cc.text !== undefined && !(typeof cc.text === 'string' && cc.text.trim() === '')) return undefined;
+  const ext = (Array.isArray(cc.extension) ? (cc.extension as Record<string, unknown>[]) : []).find((e) => e?.url === NARRATIVE_REF_EXTENSION);
+  return typeof ext?.valueString === 'string' ? ext.valueString.trim().replace(/^#/, '') || undefined : undefined;
+}
+
+/**
+ * A concept whose text is a pointer into the document's narrative ("#med9")
+ * gets the narrative's words. When the narrative has none, a coding's display
+ * is the name (the stub is dropped); with neither, the stub stays, as the
+ * document gave it. Text that is words is never touched, and the extension
+ * that names the pointer stays as provenance.
+ */
+function resolveNarrativeRefs(node: unknown, narrative: Map<string, string>): void {
+  if (Array.isArray(node)) { node.forEach((n) => resolveNarrativeRefs(n, narrative)); return; }
+  if (!node || typeof node !== 'object') return;
+  const obj = node as Record<string, unknown>;
+  const id = narrativeRefId(obj);
+  if (id !== undefined) {
+    const words = narrative.get(id);
+    if (words) obj.text = words;
+    else if ((Array.isArray(obj.coding) ? (obj.coding as Record<string, unknown>[]) : []).some((c) => typeof c?.display === 'string' && c.display.trim() !== '')) delete obj.text;
+  }
+  for (const v of Object.values(obj)) resolveNarrativeRefs(v, narrative);
 }
 
 const MEDICATIONS_SECTION = '2.16.840.1.113883.10.20.22.2.1.1';

@@ -39,14 +39,40 @@ const firstCodingDisplay = (cc: Json | undefined): string | undefined => {
   return typeof d === 'string' ? d : undefined;
 };
 
-/** What the record calls itself: its code's text, else a coding's display, else a name or title it states. */
+/** The extension @medplum/ccda puts on a CodeableConcept whose C-CDA text was a pointer into the section narrative. */
+export const NARRATIVE_REF_EXTENSION = 'https://medplum.com/fhir/StructureDefinition/ccda-narrative-reference';
+/** A C-CDA narrative pointer such as "#med9": a '#' and an XML id, and nothing else. */
+const NARRATIVE_REF = /^#[A-Za-z0-9._-]+$/;
+
+/**
+ * Is this text an unresolved C-CDA narrative pointer (a stub like "#med9"),
+ * not words a person wrote? It is when the whole text is '#' and an id, or
+ * when it is the value of the concept's own narrative-reference extension.
+ * Text that merely contains a '#' ("Dose #2", "Batch #42") is not a stub.
+ */
+export function isNarrativeRefStub(text: unknown, cc?: Json): boolean {
+  if (typeof text !== 'string') return false;
+  const t = text.trim();
+  if (t === '') return false;
+  if (NARRATIVE_REF.test(t)) return true;
+  const exts = Array.isArray(cc?.extension) ? cc!.extension as Json[] : [];
+  return exts.some((e) => e?.url === NARRATIVE_REF_EXTENSION && typeof e.valueString === 'string' && e.valueString.trim() === t);
+}
+
+/** A CodeableConcept's words: its text unless that is a narrative pointer stub, else its first coding display. */
+export function conceptWords(cc: Json | undefined): string | undefined {
+  if (!cc) return undefined;
+  if (typeof cc.text === 'string' && cc.text.trim() !== '' && !isNarrativeRefStub(cc.text, cc)) return cc.text.trim();
+  return firstCodingDisplay(cc)?.trim() || undefined;
+}
+
+/** What the record calls itself: its code's text (never a C-CDA narrative pointer like #med9), else a coding's display, else a name or title it states. */
 export function recordName(resource: Json): string | undefined {
   for (const key of ['code', 'medicationCodeableConcept', 'vaccineCode', 'type']) {
     const cc = asObj(resource[key]) ?? (Array.isArray(resource[key]) ? asObj((resource[key] as unknown[])[0]) : undefined);
     if (!cc) continue;
-    if (typeof cc.text === 'string' && cc.text.trim()) return cc.text.trim();
-    const d = firstCodingDisplay(cc);
-    if (d) return d;
+    const words = conceptWords(cc);
+    if (words) return words;
   }
   for (const key of ['description', 'title']) {
     if (typeof resource[key] === 'string' && (resource[key] as string).trim()) return (resource[key] as string).trim();
@@ -86,7 +112,7 @@ export function recordValue(resource: Json): string | undefined {
   if (q && typeof q.value === 'number') return [String(q.value), typeof q.unit === 'string' ? q.unit : ''].join(' ').trim();
   if (typeof resource.valueString === 'string') return resource.valueString;
   const cc = asObj(resource.valueCodeableConcept);
-  if (cc) return (typeof cc.text === 'string' && cc.text) || firstCodingDisplay(cc);
+  if (cc) return conceptWords(cc);
   return undefined;
 }
 
