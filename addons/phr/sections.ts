@@ -19,7 +19,7 @@
  * - A row never shows a code, a FHIR kind name or an id: the record's own
  *   name, phr's own words for its state, and its stated date.
  */
-import { kindName, recordDate, recordName, recordValue } from './display.js';
+import { conceptWords, kindName, recordDate, recordName, recordValue } from './display.js';
 
 export type SectionId =
   | 'concerns' | 'profile' | 'medications' | 'allergies' | 'vitals' | 'labs'
@@ -101,7 +101,9 @@ function conceptCode(cc: unknown): string {
 function conceptText(cc: unknown): string {
   const o = asObj(cc);
   if (!o) return '';
-  if (typeof o.text === 'string' && o.text.trim() !== '') return o.text.trim();
+  // Text first, but never a C-CDA narrative pointer such as "#med9" (yourphr#1180).
+  const words = conceptWords(o);
+  if (words) return words;
   for (const c of (o.coding as Raw[] | undefined) ?? []) {
     if (typeof c?.display === 'string' && c.display.trim() !== '') return c.display.trim();
   }
