@@ -999,6 +999,9 @@ export class SourcesManager extends BaseManager {
     let read = 0;
     let refused = 0;
     let left = 0;
+    // The first refusal's own words: "403 for every read" and "404 for one stale id" need different
+    // fixes, and a count alone cannot tell them apart.
+    let firstRefusal = '';
     try {
       // The records that name others, plus the referenced records already held: a Location read on
       // an earlier sync (the budget ran out) still has its organization to follow.
@@ -1025,6 +1028,7 @@ export class SourcesManager extends BaseManager {
               if (err instanceof FhirHttpError && err.status === 401) throw err; // the token is refused: every read would be
               unreadable.add(key);
               refused++;
+              if (!firstRefusal) firstRefusal = `${key}: ${(err as Error).message.slice(0, 200)}`;
             }
           }
         }
@@ -1035,7 +1039,8 @@ export class SourcesManager extends BaseManager {
       return `referenced records: the pass stopped (${(err as Error).message.slice(0, 120)}); ${read} read`;
     }
     if (read + refused + left === 0) return '';
-    return `referenced records (doctors, places, organizations): ${read} read${refused ? `, ${refused} refused or missing` : ''}${left ? `, ${left} left for the next sync` : ''}`;
+    if (firstRefusal) this.log(`sync: source ${source.id} (${source.display}): referenced records: ${refused} refused or missing, first: ${firstRefusal}`);
+    return `referenced records (doctors, places, organizations): ${read} read${refused ? `, ${refused} refused or missing (first: ${firstRefusal})` : ''}${left ? `, ${left} left for the next sync` : ''}`;
   }
 
   /** Where a source's documents stand (yourphr#776) — counts by state, for the source page. */
