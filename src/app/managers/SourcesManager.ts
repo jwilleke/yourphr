@@ -48,6 +48,16 @@ export const MANUAL_SOURCE_DISPLAY = 'Added by you';
 /** What one document may weigh when nothing is configured (yourphr#776): 20 MiB of content. */
 const DEFAULT_MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 /**
+ * Types whose records name the people, places and organizations behind them (yourphr#280): who saw
+ * the patient (participant, performer, requester, asserter, recorder), where (location), and for
+ * whom (serviceProvider, managingOrganization, insurer).
+ */
+const REFERENCE_OWNER_TYPES = [
+  'Encounter', 'Procedure', 'ServiceRequest', 'DiagnosticReport', 'Observation', 'Immunization',
+  'MedicationRequest', 'MedicationStatement', 'MedicationAdministration', 'MedicationDispense',
+  'Condition', 'AllergyIntolerance', 'CareTeam', 'CarePlan', 'DocumentReference', 'Coverage', 'Goal', 'Device', 'Patient',
+] as const;
+/**
  * The display of the ONE source per account holding the PDFs, DICOM files and images it uploaded
  * (yourphr#737). One, not one per file: a document's ids come from its content, so a second upload
  * of the same file must land beside the first to read as "already there" rather than as a refused
@@ -63,7 +73,7 @@ import type { EventBus } from '../../events/index.js';
 import { providerRequiresLegalConsent } from '../../account/index.js';
 import { emptySyncReport, storeEntries } from '../../sync/index.js';
 import { documentSummary, fetchDocuments, type DocumentPassReport } from '../../sync/documents.js';
-import { ATTACHMENT_OWNER_TYPES, FhirHttpError, attachmentRefs, decodeCapability, encodeCapability, narrowTypes, type AttachmentRef } from '../../sources/index.js';
+import { ATTACHMENT_OWNER_TYPES, FhirHttpError, REFERENCED_TYPES, attachmentRefs, decodeCapability, encodeCapability, grantsRead, narrowTypes, referencedRecords, type AttachmentRef } from '../../sources/index.js';
 import { resourceTypesFromScopes } from '../../migrate/index.js';
 import { UploadFormatError, isCdaDocument, parseFhirUpload, patientOf, type ParsedUpload } from '../../upload/index.js';
 import { isZip, readZip } from '../../upload/zip.js';
@@ -117,6 +127,11 @@ export interface SourcesOptions {
    * many at a time. 0 or absent: documents are not fetched — the records keep their metadata only.
    */
   maxDocumentsPerSync?: number;
+  /**
+   * Referenced records (Practitioner, PractitionerRole, Organization, Location) one sync may read by
+   * id (yourphr#280); the rest wait for the next sync. Absent: 100. 0: none are read.
+   */
+  maxReferencesPerSync?: number;
   /** The largest document, in bytes of content, this instance keeps (yourphr#776). */
   maxDocumentBytes?: number;
   /** Seconds one sync may spend fetching documents before it leaves the rest for the next one (yourphr#776). */
@@ -247,6 +262,12 @@ export class SourcesManager extends BaseManager {
   private readonly capabilityWarned = new Set<number>();
   /** Sources with a sync currently in flight (yourphr#916): refuses a second concurrent sync. */
   private readonly syncing = new Set<number>();
+  /**
+   * Referenced records a provider refused or does not have (yourphr#280), per source, as "Type/id".
+   * Not asked again until a restart: a 403 or 404 does not change from one cycle to the next, and
+   * asking every 15 minutes would only add load. Per process: a restart asks once more.
+   */
+  private readonly unreadableRefs = new Map<number, Set<string>>();
 
   constructor(
     engine: Engine,
@@ -956,6 +977,67 @@ export class SourcesManager extends BaseManager {
     }
   }
 
+  /**
+   * The people, places and organizations the source's records point at (yourphr#280): read each
+   * referenced Practitioner, PractitionerRole, Organization and Location by id and store it, so a
+   * visit's doctor, a procedure's performer or a visit's facility is a record with a name instead
+   * of a bare id. Providers serve these by id, not by patient, so the per-type searches never bring
+   * them in. Two rounds: what a PractitionerRole or Location points at in turn (the practitioner,
+   * the organization) is read too.
+   *
+   * Like the document pass it never fails a sync: a refusal is remembered and left, a stop is a note.
+   * A record already held, by this source or another of the account's, is not read again.
+   */
+  private async referencePass(ctx: ApiContext, source: ConnectedSource, accessToken: string, writer: RecordsWriter): Promise<string> {
+    const budget = this.options.maxReferencesPerSync ?? 100;
+    if (!this.client.readsReferences || budget <= 0 || source.platformType === MANUAL_PLATFORM_TYPE || source.platformType === DEVICE_PLATFORM_TYPE || source.fhirBaseUrl === '') return '';
+    const publicId = `source-${source.id}`;
+    const records = this.engine.managers.records;
+    const unreadable = this.unreadableRefs.get(source.id) ?? new Set<string>();
+    this.unreadableRefs.set(source.id, unreadable);
+    const readable = REFERENCED_TYPES.filter((t) => grantsRead(source.grantedScopes, t));
+    let read = 0;
+    let refused = 0;
+    let left = 0;
+    try {
+      // The records that name others, plus the referenced records already held: a Location read on
+      // an earlier sync (the budget ran out) still has its organization to follow.
+      let owners: Resource[] = [];
+      for (const type of [...REFERENCE_OWNER_TYPES, ...REFERENCED_TYPES]) owners.push(...(await records.heldBySource(ctx, publicId, type)));
+      const asked = new Set<string>();
+      for (let round = 0; round < 2 && owners.length > 0; round++) {
+        const next: Resource[] = [];
+        for (const owner of owners) {
+          for (const ref of referencedRecords(owner, source.fhirBaseUrl)) {
+            const key = `${ref.type}/${ref.id}`;
+            if (asked.has(key) || unreadable.has(key) || !readable.includes(ref.type)) continue;
+            asked.add(key);
+            if (await records.exists(ctx, ref.type, ref.id)) continue;
+            if (read + refused >= budget) { left++; continue; }
+            try {
+              const r = await this.client.readReferenced(source, accessToken, writer, ref.type, ref.id);
+              if (r.received > 0) {
+                read++;
+                const stored = (await records.heldBySource(ctx, publicId, ref.type)).find((x) => x.id === ref.id);
+                if (stored) next.push(stored);
+              }
+            } catch (err) {
+              if (err instanceof FhirHttpError && err.status === 401) throw err; // the token is refused: every read would be
+              unreadable.add(key);
+              refused++;
+            }
+          }
+        }
+        owners = next;
+      }
+    } catch (err) {
+      this.log(`sync: source ${source.id} (${source.display}): referenced records: ${(err as Error).message}`);
+      return `referenced records: the pass stopped (${(err as Error).message.slice(0, 120)}); ${read} read`;
+    }
+    if (read + refused + left === 0) return '';
+    return `referenced records (doctors, places, organizations): ${read} read${refused ? `, ${refused} refused or missing` : ''}${left ? `, ${left} left for the next sync` : ''}`;
+  }
+
   /** Where a source's documents stand (yourphr#776) — counts by state, for the source page. */
   async documentCounts(ctx: ApiContext, publicId: string): Promise<Record<string, number> | undefined> {
     const s = await this.get(ctx, publicId);
@@ -1057,9 +1139,10 @@ export class SourcesManager extends BaseManager {
         try {
           const all = await this.client.fetchEverything(source, accessToken, writer, Math.min(this.options.maxPages, pagesLeft));
           const documents = await this.documentPass(ctx, source, accessToken, writer, now);
+          const references = await this.referencePass(ctx, source, accessToken, writer);
           const job = await this.recordJob(ctx, source, now, {
             received: all.received, created: all.created, updated: all.updated, unchanged: all.unchanged,
-            detail: [`fetched through Patient/$everything${all.truncated ? ' — stopped at the page cap, this provider has more than the budget allows' : ''}`, documents].filter(Boolean).join('; '),
+            detail: [`fetched through Patient/$everything${all.truncated ? ' — stopped at the page cap, this provider has more than the budget allows' : ''}`, documents, references].filter(Boolean).join('; '),
           });
           return job;
         } catch (err) {
@@ -1101,6 +1184,9 @@ export class SourcesManager extends BaseManager {
       if (!fatal) {
         const documents = await this.documentPass(ctx, source, accessToken, writer, now);
         if (documents) notes.push(documents);
+        // The doctors, places and organizations those records name (yourphr#280); same rules.
+        const references = await this.referencePass(ctx, source, accessToken, writer);
+        if (references) notes.push(references);
       }
       const detail = [fatal, ...(skipped.length ? [`skipped ${skipped.length} of ${types.length} types: ${skipped.join('; ')}`] : []), ...notes].filter(Boolean).join('; ');
       // One line per sync, success or not: the job row alone was the only trace, and the container

@@ -28,3 +28,4 @@ export { categorySearches, intentSearches, searchesAfterRefusal, plainSearch, re
 export { decodeCapability, encodeCapability, narrowTypes, readCapability, searchableByPatient, type SourceCapability } from './capability.js';
 export { CATEGORY_CODES, REQUIRED_COMBINATIONS, US_CORE_SOURCE, categoryIsCombinable } from './us-core-search.js';
 export { ATTACHMENT_OWNER_TYPES, AttachmentFetchError, attachmentRefs, fetchAttachment, resolveBinaryUrl, type AttachmentFailure, type AttachmentFetchOptions, type AttachmentRef, type SkippedAttachment } from './attachments.js';
+export { REFERENCED_TYPES, grantsRead, referencedRecord, referencedRecords, type ReferencedRecord, type ReferencedType } from './references.js';
