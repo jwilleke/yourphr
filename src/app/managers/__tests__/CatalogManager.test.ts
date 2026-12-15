@@ -320,6 +320,63 @@ describe('CatalogManager — a member connects', () => {
   });
 });
 
+describe('reconnecting a source in place (yourphr#705)', () => {
+  const callback = { code_verifier: 'v', code: 'c', redirect_uri: 'https://app/cb' };
+
+  beforeEach(async () => {
+    await catalog.createEntry(admin, { ...PROD, consentPolicy: 'skip' }); // id 1
+    await catalog.createEntry(admin, { ...PROD, display: 'Off', enabled: false }); // id 2, same server
+  });
+
+  it('a second connect of the same provider and patient lands on the existing source: no duplicate, new tokens', async () => {
+    const first = await catalog.connect(alice, '1', callback);
+    expect(first.data).toEqual({ status: 'import_started' });
+    client.grantedScope = 'patient/Condition.read';
+    const again = await catalog.connect(alice, '1', callback);
+    expect(again.data).toEqual({ status: 'reconnected' });
+    expect(again.source).toMatchObject({ id: 'source-1' });
+    expect(await sourcesProvider.list()).toHaveLength(1);
+    // The grant is new; the source's identity is not.
+    expect(sourcesProvider.rows.get(1)).toMatchObject({ resourceTypes: ['Condition'], grantedScopes: 'patient/Condition.read', display: 'Big Hospital', patient: 'p-123' });
+  });
+
+  it('a source whose app was re-registered under a new client id takes the new one, and its tokens', async () => {
+    await catalog.connect(alice, '1', callback);
+    await sourcesProvider.clearTokens(1); // the old client's tokens are dead
+    await catalog.updateEntry(admin, 1, { ...PROD, consentPolicy: 'skip', clientId: 'cid-2' });
+    await catalog.connect(alice, '1', callback);
+    expect(await sourcesProvider.list()).toHaveLength(1);
+    expect(sourcesProvider.rows.get(1)).toMatchObject({ clientId: 'cid-2', accessToken: 'at', refreshToken: 'rt', expiresAt: 2_000 });
+  });
+
+  it('another patient on the same server is another source; another member\'s source is never touched', async () => {
+    await catalog.connect(alice, '1', callback);
+    client.patient = 'p-456';
+    await catalog.connect(alice, '1', callback);
+    const bob = ApiContext.from({ username: 'bob', role: 'user' }, engine);
+    client.patient = 'p-123';
+    await catalog.connect(bob, '1', callback);
+    expect((await sourcesProvider.list()).map((s) => [s.userId, s.patient])).toEqual([['alice', 'p-123'], ['alice', 'p-456'], ['bob', 'p-123']]);
+  });
+
+  it('reconnect answers the authorize step for the enabled entry serving the source, with that entry\'s id to finish on', async () => {
+    await catalog.connect(alice, '1', callback);
+    const r = await catalog.reconnect(alice, 'source-1', { redirect_uri: 'https://app/cb' });
+    expect(r).toMatchObject({ catalog_id: '1', source_id: 'source-1', redirect_uri: 'https://app/cb', state: 'st', code_verifier: 'ver' });
+    expect(String(r['authorize_url'])).toContain('client_id=cid');
+  });
+
+  it('reconnect is refused for a source that is not the caller\'s, and in plain words when no enabled entry serves it', async () => {
+    await catalog.connect(alice, '1', callback);
+    const bob = ApiContext.from({ username: 'bob', role: 'user' }, engine);
+    await expect(catalog.reconnect(bob, 'source-1', {})).rejects.toMatchObject({ status: 404 });
+    await expect(catalog.reconnect(alice, 'nope', {})).rejects.toMatchObject({ status: 404 });
+    await catalog.updateEntry(admin, 1, { ...PROD, consentPolicy: 'skip', enabled: false });
+    await expect(catalog.reconnect(alice, 'source-1', { redirect_uri: 'https://app/cb' }))
+      .rejects.toMatchObject({ status: 409, extra: { error_code: 'no_catalog_entry' }, message: expect.stringContaining('Big Hospital cannot be reconnected') });
+  });
+});
+
 describe('a confidential source refreshes with its catalog entry\'s secret (yourphr#872)', () => {
   it('the catalog finds the secret by client id and FHIR base — a trailing slash or case is no difference; no match or a public entry is empty', async () => {
     await catalog.create(admin, { display: 'Big Hospital', environment: 'production', api_endpoint_base_url: 'https://fhir.example.org/r4', scopes: 's', client_id: 'cid', client_secret: 'the-secret', enabled: true });

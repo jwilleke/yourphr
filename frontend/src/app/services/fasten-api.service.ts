@@ -680,6 +680,24 @@ export class FastenApiService {
       );
   }
 
+  // reconnectSource starts a fresh sign-in for an EXISTING source (yourphr#705): the authorize answer
+  // for the catalog entry serving it, plus that entry's id. Finish with connectSourceFromCatalog on
+  // catalog_id — the backend lands the new grant on this same source instead of adding another.
+  reconnectSource(sourceId: string): Observable<SmartAuthorizeResponse & { catalog_id: string }> {
+    return this._httpClient.post<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/source/${encodeURIComponent(sourceId)}/reconnect`, {})
+      .pipe(
+        map((response: any) => ({
+          authorize_url: response.authorize_url,
+          state: response.state,
+          code_verifier: response.code_verifier,
+          login_wait_seconds: response.login_wait_seconds,
+          relay_poll_seconds: response.relay_poll_seconds,
+          redirect_uri: response.redirect_uri,
+          catalog_id: response.catalog_id,
+        }))
+      );
+  }
+
   // getCDAConverterStatus reports whether this server can actually convert a C-CDA/XML upload, so the
   // UI can show setup steps instead of a Convert button that is guaranteed to fail (#397).
   getCDAConverterStatus(): Observable<CDAConverterStatus> {

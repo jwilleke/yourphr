@@ -1489,11 +1489,26 @@ export function createYourPhrServer(options: ServerOptions) {
           send(res, 202, {success: true, data: {importing: true}, source: result.source});
           return;
         }
-        const sourceMatch = url.pathname.match(/^\/api\/secure\/source\/([^/]+)(?:\/(summary|sync|disconnect|remove-data|export))?$/);
+        const sourceMatch = url.pathname.match(/^\/api\/secure\/source\/([^/]+)(?:\/(summary|sync|disconnect|remove-data|export|reconnect))?$/);
         if (sourceMatch) {
           const id = decodeURIComponent(sourceMatch[1]!);
           const action = sourceMatch[2];
           const notFound = (): void => send(res, 404, {success: false, error: 'source not found'});
+          if (action === 'reconnect' && req.method === 'POST') {
+            // yourphr#705: the authorize step for the catalog entry serving this source; the page then
+            // runs the usual connect on that entry, which lands on this same source.
+            if (!engine.has('catalog')) {
+              send(res, 501, {success: false, error: 'this instance has no provider catalog to reconnect through'});
+              return;
+            }
+            try {
+              send(res, 200, {success: true, ...(await engine.managers.catalog.reconnect(ctx, id, (await readJsonBody(req)) ?? {}))});
+            } catch (err) {
+              const e = err as Error & { status?: number; extra?: Record<string, unknown> };
+              send(res, e.status ?? 400, {success: false, error: e.message, ...(e.extra ?? {})});
+            }
+            return;
+          }
           if (!action && req.method === 'GET') {
             const source = await src.getShaped(ctx, id);
             source === undefined ? notFound() : send(res, 200, {success: true, data: source});

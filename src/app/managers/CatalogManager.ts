@@ -426,6 +426,31 @@ export class CatalogManager extends BaseManager {
     }
   }
 
+  /**
+   * Reconnect an existing source (yourphr#705): the catalog entry that serves its FHIR server, and
+   * that entry's authorize answer, so the page runs the usual popup + relay flow and finishes with
+   * `connect` on that entry, which lands on this same source. Matched by server, not client id: a
+   * provider app replaced under a new client is a reason to reconnect. Several entries for one
+   * server (one per practice, say) prefer the one named like the source. A source with no enabled
+   * entry for its server cannot be reconnected, and the answer says so in plain words.
+   */
+  async reconnect(ctx: ApiContext, sourcePublicId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    ctx.requireAuthenticated();
+    const source = await this.engine.managers.sources.get(ctx, sourcePublicId);
+    if (!source) throw new ApiError(404, 'no such source');
+    const base = (u: string): string => u.trim().replace(/\/+$/, '').toLowerCase();
+    const env = environmentFor(ctx);
+    const serving = (await this.provider.list())
+      .filter((e) => e.enabled && e.environment === env && base(e.fhirBaseUrl) !== '' && base(e.fhirBaseUrl) === base(source.fhirBaseUrl));
+    const e = serving.find((x) => x.display === source.display || connectableShape(x)['display'] === source.display) ?? serving[0];
+    if (!e) {
+      throw new ApiError(409, `${source.display} cannot be reconnected: no enabled provider in the catalog serves its FHIR server any more. Ask an administrator to restore it, or remove this source and connect another provider.`,
+        { error_code: 'no_catalog_entry' });
+    }
+    const id = String(e.id);
+    return { ...(await this.authorize(ctx, id, body)), catalog_id: id, source_id: sourcePublicId };
+  }
+
   /** The callback: exchange the code, connect the source for the caller, start the first import. */
   async connect(ctx: ApiContext, publicId: string, body: Record<string, unknown>): Promise<{ source: Record<string, unknown>; data: Record<string, unknown> }> {
     ctx.requireAuthenticated();
@@ -478,16 +503,25 @@ export class CatalogManager extends BaseManager {
     if (!capability) this.options.log?.(`capability: ${display}: could not read the provider's capability statement (${reason}); using the granted scopes only`);
     else if (narrowed.dropped.length) this.options.log?.(`capability: ${display}: not asking for ${narrowed.dropped.map((d) => `${d.type} (${d.reason})`).join(', ')}`);
 
-    const source = await sources.add(ctx, {
-      userId: ctx.username, display, fhirBaseUrl: e.fhirBaseUrl, tokenUrl: granted_.tokenUrl, clientId: e.clientId, patient: granted_.patient,
-      resourceTypes: narrowed.keep, accessToken: granted_.accessToken, refreshToken: granted_.refreshToken, expiresAt: granted_.expiresAt,
-      platformType: e.platformType || 'ehr', environment: e.environment,
-      capability: capability ? encodeCapability(capability) : '',
-      grantedScopes: granted_.scope,
-    });
-    // The initial import runs in the background, as Go's does; the page follows it on the event stream.
+    const grant = {
+      tokenUrl: granted_.tokenUrl, clientId: e.clientId, resourceTypes: narrowed.keep,
+      accessToken: granted_.accessToken, refreshToken: granted_.refreshToken, expiresAt: granted_.expiresAt,
+      capability: capability ? encodeCapability(capability) : '', grantedScopes: granted_.scope,
+    };
+    // The caller already holds this server and patient (yourphr#705): a reconnect, or a second
+    // connect of the same provider. Either way the grant goes onto that source, never a duplicate
+    // whose records the store would refuse as cross-source collisions.
+    const existing = await sources.sameSource(ctx, e.fhirBaseUrl, granted_.patient);
+    const source = existing
+      ? await sources.reauthorize(ctx, existing, grant)
+      : await sources.add(ctx, {
+        userId: ctx.username, display, fhirBaseUrl: e.fhirBaseUrl, patient: granted_.patient,
+        platformType: e.platformType || 'ehr', environment: e.environment, ...grant,
+      });
+    // The initial import (or, reconnected, the catch-up sync) runs in the background, as Go's does;
+    // the page follows it on the event stream.
     sources.syncInBackground(ctx, source);
-    return { source: sourceShape(source, undefined), data: { status: 'import_started' } };
+    return { source: sourceShape(source, undefined), data: { status: existing ? 'reconnected' : 'import_started' } };
   }
 
   // --- provisioning ----------------------------------------------------------------------------

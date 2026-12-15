@@ -40,6 +40,17 @@ describe('SqliteSourcesProvider — the connected_sources and dynamic_clients ta
     expect(await provider.byId(1)).toMatchObject({ accessToken: '', refreshToken: '', expiresAt: 0, lastSyncAt: 123 });
   });
 
+  it('reauthorize replaces the grant in one write and leaves who, what and when alone (yourphr#705)', async () => {
+    await provider.add(src('alice', { platformType: 'ehr', environment: 'production' }));
+    await provider.markSynced(1, 123);
+    await provider.clearTokens(1);
+    await provider.reauthorize(1, { tokenUrl: 'https://idp2.example.org/token', clientId: 'cid-2', resourceTypes: ['Condition'], accessToken: 'a3', refreshToken: 'r3', expiresAt: 999, capability: '{"v":1}', grantedScopes: 'patient/Condition.read' });
+    expect(await provider.byId(1)).toEqual({
+      id: 1, userId: 'alice', display: 'Clinic', fhirBaseUrl: 'https://fhir.example.org/r4', patient: 'p1', platformType: 'ehr', environment: 'production', lastSyncAt: 123,
+      tokenUrl: 'https://idp2.example.org/token', clientId: 'cid-2', resourceTypes: ['Condition'], accessToken: 'a3', refreshToken: 'r3', expiresAt: 999, capability: '{"v":1}', grantedScopes: 'patient/Condition.read',
+    });
+  });
+
   it('a dynamic client is one per source, replaced on re-registration, removed with the source', async () => {
     await provider.add(src('alice'));
     const dyn = { clientId: 'dyn-1', clientSecret: 's', registrationAccessToken: 'rat', registrationClientUri: 'https://idp.example.org/reg/1' };

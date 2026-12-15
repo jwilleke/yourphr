@@ -9,21 +9,14 @@ import {PatientAccessBrand} from '../../models/patient-access-brands';
 import {extractErrorFromResponse} from '../../../lib/utils/error_extract';
 import {BackgroundJobSyncData} from '../../models/fasten/background-job';
 import {
+  connectAcrossLoginWindow,
   formatSmartConnectFailure,
-  isRetryableSmartConnectError,
 } from '../../../lib/utils/smart-connect-error';
 import {ConnectableProvider} from '../../models/fasten/provider-catalog';
 import {SmartAuthorizeResponse} from '../../models/fasten/smart-authorize';
 import {LegalConsentStatus} from '../../models/fasten/legal-consent';
 import {AttributionNotice, attributionsForContext} from '../../models/fasten/attributions';
 import {PreConnectCopy, preConnectCopyForProfile} from '../../models/fasten/pre-connect-copy';
-
-// Max time to wait for the patient to finish logging in at the provider (relay-poll phase, across
-// retries). A first login can be slow (read consent, pick account, authorize) — allow several
-// minutes. Does NOT bound the data download, which runs in the background after connect returns.
-const catalogConnectWindowMs = 4 * 60 * 1000 // 4 minutes
-// Default single connect poll window when authorize omits relay_poll_seconds (matches backend #406).
-const defaultRelayPollSeconds = 55
 
 export class SourceListItem {
   source?: Source
@@ -242,29 +235,12 @@ export class MedicalSourcesComponent implements OnInit {
       // Backend polls the relay for relay_poll_seconds (default 55) per connect attempt, then
       // exchanges. A slow login can outlast one poll, so retry across the login window. Only true
       // poll timeouts are retried (#406) — secret/config errors must not spin for minutes.
-      const windowMs = (authorize.login_wait_seconds && authorize.login_wait_seconds > 0)
-        ? authorize.login_wait_seconds * 1000
-        : catalogConnectWindowMs
-      const pollSec = (authorize.relay_poll_seconds && authorize.relay_poll_seconds > 0)
-        ? authorize.relay_poll_seconds
-        : defaultRelayPollSeconds
-      const maxAttempts = Math.max(1, Math.ceil(windowMs / (pollSec * 1000)))
-      let lastErr: any = null
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        try {
-          await this.fastenApi.connectSourceFromCatalog(provider.id, {
-            state: authorize.state,
-            code_verifier: authorize.code_verifier,
-            redirect_uri: authorize.redirect_uri,
-            display: provider.display,
-          }).toPromise()
-          lastErr = null
-          break
-        } catch (err) {
-          lastErr = err
-          if (!isRetryableSmartConnectError(err)) { break }
-        }
-      }
+      const lastErr: any = await connectAcrossLoginWindow(authorize, () => this.fastenApi.connectSourceFromCatalog(provider.id, {
+        state: authorize.state,
+        code_verifier: authorize.code_verifier,
+        redirect_uri: authorize.redirect_uri,
+        display: provider.display,
+      }).toPromise())
 
       if (lastErr) {
         this.connectErrorMsg = formatSmartConnectFailure(lastErr)

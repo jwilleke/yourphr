@@ -3,7 +3,7 @@ import {Source} from '../../models/fasten/source';
 import {SourceListItem} from '../../pages/medical-sources/medical-sources.component';
 import {ModalDismissReasons, NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import {FastenApiService} from '../../services/fasten-api.service';
-import {forkJoin, of, Subscription} from 'rxjs';
+import {firstValueFrom, forkJoin, of, Subscription} from 'rxjs';
 import {ToastNotification, ToastType} from '../../models/fasten/toast';
 import {ToastService} from '../../services/toast.service';
 import {ActivatedRoute, Router} from '@angular/router';
@@ -13,6 +13,7 @@ import {PatientAccessBrand} from '../../models/patient-access-brands';
 import {environment} from '../../../environments/environment';
 import {BackgroundJobSyncData} from '../../models/fasten/background-job';
 import {extractErrorFromResponse, replaceErrors} from '../../../lib/utils/error_extract';
+import {connectAcrossLoginWindow, formatSmartConnectFailure} from '../../../lib/utils/smart-connect-error';
 
 @Component({
     selector: 'app-medical-sources-connected',
@@ -261,6 +262,64 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
   }
 
 
+
+  /**
+   * Reconnect in place (yourphr#705): sign in at the provider again and put the new grant on THIS
+   * source — same id, same records — instead of disconnecting, removing data and connecting again.
+   * The popup opens in the click's own gesture (popup blockers), then follows the server's authorize
+   * answer; the connect that finishes it is the catalog's usual one, which the server routes back
+   * onto this source.
+   */
+  public async sourceReconnectHandler(source: Source): Promise<void> {
+    const popup = window.open('', '_blank')
+    this.modalService.dismissAll()
+    const notify = (type: ToastType, message: string, sticky = false): void => {
+      const toastNotification = new ToastNotification()
+      toastNotification.type = type
+      toastNotification.message = message
+      if (sticky) {
+        toastNotification.autohide = false
+        toastNotification.link = {text: "View Details", url: `/background-jobs`}
+      }
+      this.toastService.show(toastNotification)
+    }
+    if (!popup) {
+      notify(ToastType.Error, 'Your browser blocked the login popup. Please allow popups for this site, then try Reconnect again.')
+      return
+    }
+    try {
+      popup.document.write('<!doctype html><title>Reconnecting…</title><p style="font:14px sans-serif;padding:1rem">Preparing secure sign-in…</p>')
+    } catch (_) { /* popup not navigable yet */ }
+
+    this.status[source.id] = "authorize"
+    try {
+      const authorize = await firstValueFrom(this.fastenApi.reconnectSource(source.id))
+      if (!authorize?.authorize_url || !authorize?.state || !authorize?.code_verifier || !authorize?.catalog_id) {
+        popup.close()
+        delete this.status[source.id]
+        notify(ToastType.Error, `Could not start reconnecting ${source.display}: the server did not return a valid sign-in URL.`)
+        return
+      }
+      popup.location.href = authorize.authorize_url
+      const lastErr = await connectAcrossLoginWindow(authorize, () => firstValueFrom(this.fastenApi.connectSourceFromCatalog(authorize.catalog_id, {
+        state: authorize.state,
+        code_verifier: authorize.code_verifier,
+        redirect_uri: authorize.redirect_uri,
+      })))
+      if (lastErr) {
+        delete this.status[source.id]
+        notify(ToastType.Error, `Reconnecting ${source.display} failed: ${formatSmartConnectFailure(lastErr)}`, true)
+        return
+      }
+      this.status[source.id] = "token"
+      notify(ToastType.Success, `Reconnected ${source.display}. Syncing in the background; your records stay where they are.`)
+      this.ensureJobPoll()
+    } catch (err) {
+      try { popup.close() } catch (_) { /* already closed */ }
+      delete this.status[source.id]
+      notify(ToastType.Error, `Could not reconnect ${source.display}: ${formatSmartConnectFailure(err)}`, true)
+    }
+  }
 
   public sourceSyncHandler(source: Source){
     this.status[source.id] = "token"

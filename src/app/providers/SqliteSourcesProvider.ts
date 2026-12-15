@@ -1,6 +1,6 @@
 /** The connected_sources and dynamic_clients tables in the app database (yourphr#612). */
 import type Database from 'better-sqlite3-multiple-ciphers';
-import { BaseSourcesProvider, type ConnectedSource, type DocumentCounts, type DocumentState, type DocumentStatus, type DynamicClient, type NewSource } from './BaseSourcesProvider.js';
+import { BaseSourcesProvider, type ConnectedSource, type DocumentCounts, type DocumentState, type DocumentStatus, type DynamicClient, type NewSource, type Reauthorization } from './BaseSourcesProvider.js';
 
 export class SqliteSourcesProvider extends BaseSourcesProvider {
   constructor(private readonly db: InstanceType<typeof Database>) {
@@ -105,6 +105,12 @@ export class SqliteSourcesProvider extends BaseSourcesProvider {
 
   async updateTokens(id: number, accessToken: string, refreshToken: string, expiresAt: number): Promise<void> {
     this.db.prepare('UPDATE connected_sources SET access_token = ?, refresh_token = ?, expires_at = ? WHERE id = ?').run(accessToken, refreshToken, expiresAt, id);
+  }
+
+  async reauthorize(id: number, f: Reauthorization): Promise<void> {
+    this.db.prepare(`UPDATE connected_sources SET token_url = ?, client_id = ?, resource_types = ?, access_token = ?, refresh_token = ?, expires_at = ?,
+                       capability = ?, granted_scopes = ? WHERE id = ?`)
+      .run(f.tokenUrl, f.clientId, f.resourceTypes.join(','), f.accessToken, f.refreshToken, f.expiresAt, f.capability, f.grantedScopes, id);
   }
 
   async markSynced(id: number, at: number): Promise<void> {

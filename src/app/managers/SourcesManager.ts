@@ -17,7 +17,7 @@ import { BaseManager, type BackupData } from '../../framework/BaseManager.js';
 import type { Engine } from '../../framework/Engine.js';
 import { ApiContext, ApiError } from '../../framework/ApiContext.js';
 import { backgroundJobShape, type JobRecord } from '../../framework/managers/JobsManager.js';
-import type { BaseSourcesProvider, ConnectedSource, DynamicClient, NewSource } from '../providers/BaseSourcesProvider.js';
+import type { BaseSourcesProvider, ConnectedSource, DynamicClient, NewSource, Reauthorization } from '../providers/BaseSourcesProvider.js';
 
 /**
  * Go's platform_type for a source nobody syncs: the records the patient writes, and every file
@@ -290,6 +290,36 @@ export class SourcesManager extends BaseManager {
   async list(ctx: ApiContext): Promise<ConnectedSource[]> {
     ctx.requireAuthenticated();
     return (await this.provider.list()).filter((s) => s.userId === ctx.username);
+  }
+
+  /**
+   * The caller's source that a new authorization for this server and patient would duplicate
+   * (yourphr#705), or undefined. The same rule `importLegacy` uses for "the same source": one
+   * account, one FHIR server (compared without case or a trailing slash), one patient. A
+   * disconnected source counts: reconnecting it is the point. Uploads and the patient's own records
+   * (no FHIR server) never match.
+   */
+  async sameSource(ctx: ApiContext, fhirBaseUrl: string, patient: string): Promise<ConnectedSource | undefined> {
+    const base = (u: string): string => u.trim().replace(/\/+$/, '').toLowerCase();
+    if (base(fhirBaseUrl) === '' || patient === '') return undefined;
+    return (await this.list(ctx)).find((s) => s.patient === patient && base(s.fhirBaseUrl) === base(fhirBaseUrl));
+  }
+
+  /**
+   * Reconnect in place (yourphr#705): a fresh authorization's tokens and grant onto the caller's
+   * existing source, so it keeps its id, its records and its history instead of a second source
+   * fetching the same records (which the records store would refuse as cross-source collisions).
+   * Clears what an old grant left behind: the paused-sync notice and document refusals that a new
+   * grant may now allow.
+   */
+  async reauthorize(ctx: ApiContext, source: ConnectedSource, fields: Reauthorization): Promise<ConnectedSource> {
+    const mine = await this.owned(ctx, source.id);
+    if (!mine) throw new ApiError(404, 'no such source');
+    await this.provider.reauthorize(mine.id, fields);
+    await this.provider.resetDocumentRetries(mine.id);
+    this.unrefreshable.delete(mine.id);
+    this.log(`connect: source ${mine.id} (${mine.display}): reconnected in place${fields.clientId !== mine.clientId ? ' under a new client id' : ''}`);
+    return (await this.provider.byId(mine.id))!;
   }
 
   /** A source's name for the records that carry its id — '' when the source is gone. */
