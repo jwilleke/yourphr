@@ -204,6 +204,10 @@ export class SmartClient {
       // therefore out of anything that logs request bodies.
       const credentials = Buffer.from(`${this.config.clientId}:${this.config.clientSecret}`).toString('base64');
       headers['authorization'] = `Basic ${credentials}`;
+      // The header IS the client's identity, so client_id leaves the body: RFC 6749 §4.1.3 asks for
+      // it only from a client that is not authenticating, and athenahealth refuses a request that
+      // carries both ("Cannot supply multiple client credentials"), on the exchange and on refresh.
+      delete body['client_id'];
     }
 
     const response = await this.http.get(endpoints.token, { method: 'POST', form: body, headers });
