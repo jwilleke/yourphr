@@ -156,6 +156,14 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
   }
 
   /** A document's `Binary`, read as the provider's own FHIR server serves it, with the source's token (yourphr#776). */
+  override readonly readsReferences = true;
+
+  /** A referenced Practitioner, PractitionerRole, Organization or Location, read by id (yourphr#280). */
+  override async readReferenced(source: ConnectedSource, accessToken: string, writer: RecordsWriter, type: string, id: string): Promise<FetchReport> {
+    const one = await syncResource(`${source.fhirBaseUrl}/${type}/${encodeURIComponent(id)}`, { writer, accessToken, policy: this.options.policy, transport: this.options.transport });
+    return { received: one.received, created: one.created, updated: one.updated, unchanged: one.unchanged, pages: one.pages };
+  }
+
   async fetchDocument(_source: ConnectedSource, accessToken: string, ref: AttachmentRef, maxBytes: number): Promise<Binary> {
     return fetchAttachment(ref, { accessToken, maxBytes, policy: this.options.policy, transport: this.options.transport });
   }
