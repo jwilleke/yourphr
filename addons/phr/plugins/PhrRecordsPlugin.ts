@@ -356,6 +356,15 @@ function cameFrom(provenance: readonly StoredRecord[]): { origin?: string; recei
  */
 const rawJson = (value: unknown, esc: Esc): string => esc(JSON.stringify(value, null, 2));
 
+/**
+ * One stored record's JSON in a <pre>, with a "Copy raw data" button
+ * (yourphr#1187). The button starts hidden: the dashboard script shows it and
+ * copies the <pre>'s text exactly (the JSON as stored, unescaped by the
+ * browser), so without the script there is no button that does nothing.
+ */
+export const rawBlock = (value: unknown, esc: Esc, label = 'Copy raw data'): string =>
+  `<div class="phr-raw-block"><p class="phr-raw-tools"><button type="button" class="btn btn-outline-secondary phr-copy-raw" data-phr-copy-raw hidden>${esc(label)}</button> <span class="phr-copy-status" role="status" aria-live="polite"></span></p><pre class="phr-raw-json"><code>${rawJson(value, esc)}</code></pre></div>`;
+
 async function recordPage(phr: PhrManager, caller: PhrCaller, resourceType: string, id: string, technical: boolean, esc: Esc): Promise<string> {
   const v = await phr.recordView(caller, resourceType, id);
   const back = '<p class="phr-back"><a href="?">Back to your health dashboard</a></p>';
@@ -363,9 +372,9 @@ async function recordPage(phr: PhrManager, caller: PhrCaller, resourceType: stri
   const r = v.record;
   const w = rowWords(r.resource);
   const title = w.titleFrom === 'narrative' ? `In your provider's words: ${w.title}` : w.title;
-  const raw = `<pre class="phr-raw-json"><code>${rawJson(r.resource, esc)}</code></pre>`;
+  const raw = rawBlock(r.resource, esc);
   const rawProvenance = v.provenance.length
-    ? `<h3 class="h6">Where it came from (its Provenance record, as stored)</h3>${v.provenance.map((p) => `<pre class="phr-raw-json"><code>${rawJson(p.resource, esc)}</code></pre>`).join('')}`
+    ? `<h3 class="h6">Where it came from (its Provenance record, as stored)</h3>${v.provenance.map((p) => rawBlock(p.resource, esc, 'Copy this Provenance record')).join('')}`
     : '';
   if (technical) {
     return `<div class="phr-records phr-record phr-record-technical">
@@ -375,7 +384,7 @@ async function recordPage(phr: PhrManager, caller: PhrCaller, resourceType: stri
 ${uploadedFileUrl(r.resource) ? `<p>${openFile(r, esc, 'btn btn-primary')}</p>` : ''}
 ${raw}
 ${rawProvenance}
-</div>`;
+</div>\n${DASHBOARD_SCRIPT}`;
   }
   const fields = detailFields(r.resource).map((f) => `<dt class="col-sm-3">${esc(f.label)}</dt><dd class="col-sm-9">${esc(f.value)}</dd>`).join('');
   const theirs = providerNotes(r.resource).map((n) => `<blockquote class="phr-provider-note">${esc(n)}</blockquote>`).join('');

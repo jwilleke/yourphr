@@ -19,7 +19,7 @@
  * - A row never shows a code, a FHIR kind name or an id: the record's own
  *   name, phr's own words for its state, and its stated date.
  */
-import { conceptWords, kindName, recordDate, recordName, recordValue } from './display.js';
+import { PLACEHOLDER_DATE_WORDS, conceptWords, isPlaceholderDate, kindName, recordDate, recordName, recordValue } from './display.js';
 
 export type SectionId =
   | 'concerns' | 'profile' | 'medications' | 'allergies' | 'vitals' | 'labs'
@@ -175,8 +175,10 @@ export function conditionTier(raw: Raw): ConditionTier {
 }
 
 const conditionOnset = (raw: Raw): string => str(raw.onsetDateTime) || str(raw.onsetPeriod?.start);
+/** When a condition ended, as stated. A placeholder date (0001-01-01) is not an end date, so it never makes a condition "resolved". */
 const conditionAbated = (raw: Raw): string =>
-  str(raw.abatementDateTime) || str(raw.abatementPeriod?.end) || str(raw.abatementPeriod?.start) || str(raw.abatementString);
+  [raw.abatementDateTime, raw.abatementPeriod?.end, raw.abatementPeriod?.start, raw.abatementString]
+    .map((v) => str(v)).find((v) => v !== '' && !isPlaceholderDate(v)) ?? '';
 
 export function conditionState(raw: Raw): ConditionState {
   const verif = conceptCode(raw.verificationStatus);
@@ -317,7 +319,7 @@ export function rowTitle(resource: Json): { title: string; titleFrom: TitleFrom 
   return { title: `Your provider sent a ${kindName(str(resource.resourceType), 1)} without a name`, titleFrom: 'unnamed' };
 }
 
-const day = (v: unknown): string => (typeof v === 'string' && /^\d{4}/.test(v) ? v.slice(0, 10) : '');
+const day = (v: unknown): string => (typeof v === 'string' && /^\d{4}/.test(v) && !isPlaceholderDate(v) ? v.slice(0, 10) : '');
 const join = (...parts: (string | undefined)[]): string | undefined => {
   const out = parts.filter((p): p is string => !!p && p.trim() !== '').join(', ');
   return out === '' ? undefined : out;
@@ -451,7 +453,7 @@ export function detailFields(resource: Json): { label: string; value: string }[]
   const out: { label: string; value: string }[] = [];
   const add = (label: string, value: unknown): void => {
     const v = typeof value === 'number' ? String(value) : str(value).trim();
-    if (v) out.push({ label, value: v });
+    if (v) out.push({ label, value: isPlaceholderDate(v) ? PLACEHOLDER_DATE_WORDS : v });
   };
   if (type === 'Condition') {
     const state = conditionState(r);
