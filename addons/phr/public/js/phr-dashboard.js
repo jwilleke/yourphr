@@ -210,7 +210,39 @@
     });
   }
 
+  /** "Copy raw data" (yourphr#1187): copies the record's JSON exactly as shown, and says so. */
+  function initCopyRaw(button) {
+    var block = button.closest('.phr-raw-block');
+    var code = block && block.querySelector('pre.phr-raw-json');
+    var status = block && block.querySelector('.phr-copy-status');
+    if (!code) return;
+    button.hidden = false;
+    function say(text) { if (status) status.textContent = text; }
+    function selectIt() {
+      var range = document.createRange();
+      range.selectNodeContents(code);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    button.addEventListener('click', function () {
+      var text = code.textContent || '';
+      if (window.navigator.clipboard && window.navigator.clipboard.writeText) {
+        window.navigator.clipboard.writeText(text).then(function () {
+          say('Copied.');
+        }).catch(function () {
+          selectIt();
+          say('Could not copy by itself. The text is selected: press Ctrl+C (or \u2318C on a Mac) to copy it.');
+        });
+      } else {
+        selectIt();
+        say('The text is selected: press Ctrl+C (or \u2318C on a Mac) to copy it.');
+      }
+    });
+  }
+
   function start() {
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-phr-copy-raw]'), initCopyRaw);
     Array.prototype.forEach.call(document.querySelectorAll('form[data-phr-note-form]'), initNoteForm);
     Array.prototype.forEach.call(document.querySelectorAll('.phr-list[data-phr-complete="true"]'), init);
     Array.prototype.forEach.call(document.querySelectorAll('[data-phr-bodymap]'), initBodyMap);

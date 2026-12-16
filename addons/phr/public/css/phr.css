@@ -122,6 +122,9 @@
 .phr-note-form { margin: 1.5rem 0; max-width: 40rem; }
 .phr-row-actions { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
 .phr-show-raw { color: var(--phr-focus); }
+.phr-raw-tools { display: flex; align-items: center; gap: .75rem; margin: .5rem 0 .25rem; }
+.phr-copy-raw { min-height: 44px; font-size: 1rem; }
+.phr-copy-status { color: var(--phr-ink-2); }
 .phr-notes { list-style: none; padding: 0; margin: .5rem 0 0; }
 
 /* ---- Status pills: a shape, a weight and the word ---- */
