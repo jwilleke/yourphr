@@ -23,6 +23,9 @@ describe('placeholder dates (yourphr#1187)', () => {
     expect(isPlaceholderDate('1900-01-01')).toBe(false);
     expect(isPlaceholderDate('2024-05-01')).toBe(false);
     expect(isPlaceholderDate(undefined)).toBe(false);
+    // Only a whole date: a lot number or code that starts with 0001- is not one.
+    expect(isPlaceholderDate('0001-ABC-77')).toBe(false);
+    expect(isPlaceholderDate('0001-01-01-LOT')).toBe(false);
   });
 
   it('says "not stated" for a placeholder onset, and the raw record keeps it', () => {
@@ -33,6 +36,11 @@ describe('placeholder dates (yourphr#1187)', () => {
     expect(recordDate(r)).toBeUndefined();
     expect(rowWords(r).detail ?? '').not.toContain('0001');
     expect(r.onsetDateTime).toBe('0001-01-01T06:00:00+00:00');
+  });
+
+  it('leaves a non-date value that starts with 0001- as it is', () => {
+    const shot = { resourceType: 'Immunization', status: 'completed', vaccineCode: { text: 'Made-up vaccine' }, occurrenceDateTime: '2020-10-01', lotNumber: '0001-ABC-77' };
+    expect(detailFields(shot).find((f) => f.label === 'Lot number')?.value).toBe('0001-ABC-77');
   });
 
   it('keeps a real onset date as stated', () => {

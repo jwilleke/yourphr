@@ -87,7 +87,8 @@ export function recordName(resource: Json): string | undefined {
  * so phr says "not stated" in plain words; the raw record keeps it exactly.
  */
 export function isPlaceholderDate(v: unknown): boolean {
-  return typeof v === 'string' && /^000[01]-/.test(v.trim());
+  // The whole value must be a date (or dateTime), so a lot number or code that starts "0001-" is left as it is.
+  return typeof v === 'string' && /^000[01]-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(v.trim());
 }
 
 /** The words phr shows for a placeholder date in a record's details. */
