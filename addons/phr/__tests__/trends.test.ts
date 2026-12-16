@@ -153,9 +153,31 @@ describe('trends: honest time and gaps', () => {
     expect(frac).toBeCloseTo(10 / 365, 2);
   });
 
+  it('orders two readings on one day by their stated time, whatever their ids', () => {
+    for (const [morning, evening] of [['z', 'a'], ['a', 'z']] as const) {
+      const t = trendsOf([
+        obs(A1C, 20, '%', '2024-03-05T18:00:00Z', { id: evening }),
+        obs(A1C, 10, '%', '2024-03-05T08:00:00Z', { id: morning })
+      ]);
+      const pts = t.series[0]!.lines[0]!.points;
+      expect(pts.map((p) => p.value)).toEqual([10, 20]);
+      expect(pts[0]!.time).toBeLessThan(pts[1]!.time);
+      expect(chartSvg(t.series[0]!, 'c', esc)).toMatch(/Latest: 20/);
+      // The table lists newest first.
+      const table = renderTrends(t, '', esc).split('<details class="phr-trend-data">')[1]!;
+      const at = (id: string) => table.indexOf('href="' + recordLink('Observation/' + id) + '"');
+      expect(at(evening)).toBeGreaterThan(-1);
+      expect(at(evening)).toBeLessThan(at(morning));
+    }
+  });
+
   it('works out dates, spans and ticks', () => {
     expect(dateTime('2020')).toBe(Date.UTC(2020, 0, 1));
     expect(dateTime('2020-05')).toBe(Date.UTC(2020, 4, 1));
+    expect(dateTime('2024-03-05T08:00:00Z')).toBe(Date.UTC(2024, 2, 5, 8));
+    // The same instant stated in two zones is one time.
+    expect(dateTime('2024-03-05T03:00:00-05:00')).toBe(dateTime('2024-03-05T08:00:00Z'));
+    expect(dateTime('2024-03-05T18:30')).toBe(Date.UTC(2024, 2, 5, 18, 30));
     expect(spanWords(1461)).toBe('4 years');
     expect(spanWords(90)).toBe('3 months');
     expect(niceTicks(0, 10)).toEqual([0, 2, 4, 6, 8, 10]);

@@ -69,11 +69,21 @@ export function effectiveDate(resource: Json): string | undefined {
   return undefined;
 }
 
-/** A stated date as a time for the x-axis (a partial date counts from its start). */
+/**
+ * A stated date as a time for the x-axis. A dateTime with a time and an
+ * explicit zone (Z or +hh:mm) is that exact instant, so two readings on one
+ * day keep their order; a time with no zone is read as stated (UTC wall
+ * clock); a partial date counts from its start.
+ */
 export function dateTime(date: string): number | undefined {
-  const m = date.match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
+  const m = date.match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?/);
   if (!m) return undefined;
-  const t = Date.UTC(Number(m[1]), m[2] ? Number(m[2]) - 1 : 0, m[3] ? Number(m[3]) : 1);
+  if (m[4] && m[7]) {
+    const instant = Date.parse(date);
+    if (Number.isFinite(instant)) return instant;
+  }
+  const t = Date.UTC(Number(m[1]), m[2] ? Number(m[2]) - 1 : 0, m[3] ? Number(m[3]) : 1,
+    m[4] ? Number(m[4]) : 0, m[5] ? Number(m[5]) : 0, m[6] ? Number(m[6]) : 0);
   return Number.isFinite(t) ? t : undefined;
 }
 
