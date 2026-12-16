@@ -14,6 +14,8 @@ Your medical records, immediately and in your hands — for free.
 
 [{PhrWelcome}]
 
+See your lab results and measurements over time in [My Health Trends].
+
 [{PhrRecords}]
 
 To add a note, open a record: its page has an "Add a note" form for that record.
