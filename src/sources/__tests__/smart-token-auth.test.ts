@@ -41,6 +41,8 @@ function fakeTokenEndpoint(trusted: { jwks?: JsonWebKey[]; clientId: string; sec
       } else if (trusted.secret !== undefined) {
         const expected = `Basic ${Buffer.from(`${trusted.clientId}:${trusted.secret}`).toString('base64')}`;
         if (req.headers.authorization !== expected) return refuse('bad client secret');
+        // As athenahealth does: Basic plus a client_id in the body is two sets of credentials.
+        if (form['client_id'] !== undefined) return refuse('Cannot supply multiple client credentials');
       }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ access_token: 'at', refresh_token: 'rt2', token_type: 'Bearer', expires_in: 300, scope: 'patient/*.read', patient: 'p1' }));
@@ -111,10 +113,18 @@ describe('client secret and public clients are unchanged', () => {
     await expect(client({ clientSecret: 'wrong' }).refresh(endpoints, 'rt1')).rejects.toThrow(/HTTP 401: .*bad client secret/);
   });
 
+  it('client_secret_basic names the client only in the header, never also in the body (athenahealth refuses both)', async () => {
+    await start({ clientId: 'cid', secret: 's3cret' });
+    await client({ clientSecret: 's3cret' }).exchangeCode(endpoints, 'c', 'v');
+    await client({ clientSecret: 's3cret' }).refresh(endpoints, 'rt1');
+    expect(seen.map((s) => s.form['client_id'])).toEqual([undefined, undefined]);
+  });
+
   it('a public client sends neither, even when an instance key exists', async () => {
     await start({ clientId: 'cid' });
     await client({ clientKey: newKey() }).exchangeCode(endpoints, 'c', 'v');
     expect(seen[0]!.authorization).toBeUndefined();
     expect(seen[0]!.form['client_assertion']).toBeUndefined();
+    expect(seen[0]!.form['client_id']).toBe('cid');
   });
 });
