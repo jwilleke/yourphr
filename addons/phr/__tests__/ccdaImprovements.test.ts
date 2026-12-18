@@ -192,3 +192,83 @@ describe('C-CDA non-destructive re-import & cross-patient isolation (yourphr#117
     expect(bobObs.map((r) => (r.resource.valueQuantity as { value: number }).value)).toEqual([90]);
   });
 });
+
+describe('C-CDA negation matching: id priority and unmatched refs (yourphr#1170, review of #1201)', () => {
+  const immEntry = (id: string, negated: boolean, date: string, code = '141') =>
+    '<entry><substanceAdministration classCode="SBADM" moodCode="EVN"' + (negated ? ' negationInd="true"' : '') + '><templateId root="2.16.840.1.113883.10.20.22.4.52"/><templateId root="2.16.840.1.113883.10.20.22.4.52" extension="2015-08-01"/><id root="2.16.840.1.113883.19" extension="' + id + '"/><statusCode code="completed"/><effectiveTime value="' + date + '"/>' +
+    '<consumable><manufacturedProduct classCode="MANU"><templateId root="2.16.840.1.113883.10.20.22.4.54"/><manufacturedMaterial><code code="' + code + '" codeSystem="2.16.840.1.113883.12.292" displayName="Influenza vaccine"/></manufacturedMaterial></manufacturedProduct></consumable></substanceAdministration></entry>';
+  const procEntry = (id: string, negated: boolean, code = '80146002') =>
+    '<entry><procedure classCode="PROC" moodCode="EVN"' + (negated ? ' negationInd="true"' : '') + '><templateId root="2.16.840.1.113883.10.20.22.4.14"/><templateId root="2.16.840.1.113883.10.20.22.4.14" extension="2014-06-09"/><id root="2.16.840.1.113883.19" extension="' + id + '"/><code code="' + code + '" codeSystem="2.16.840.1.113883.6.96" displayName="Appendectomy"/><statusCode code="completed"/><effectiveTime value="20260105"/></procedure></entry>';
+  const medEntry = (id: string, negated: boolean, code = '197361') =>
+    '<entry><substanceAdministration classCode="SBADM" moodCode="EVN"' + (negated ? ' negationInd="true"' : '') + '><templateId root="2.16.840.1.113883.10.20.22.4.16"/><templateId root="2.16.840.1.113883.10.20.22.4.16" extension="2014-06-09"/><id root="2.16.840.1.113883.19" extension="' + id + '"/><statusCode code="completed"/><effectiveTime value="20260105"/>' +
+    '<consumable><manufacturedProduct classCode="MANU"><templateId root="2.16.840.1.113883.10.20.22.4.23"/><manufacturedMaterial><code code="' + code + '" codeSystem="2.16.840.1.113883.6.88" displayName="Amlodipine 5 MG"/></manufacturedMaterial></manufacturedProduct></consumable></substanceAdministration></entry>';
+  const algEntry = (id: string, negated: boolean, code = '7980') =>
+    '<entry><act classCode="ACT" moodCode="EVN"><templateId root="2.16.840.1.113883.10.20.22.4.30" extension="2015-08-01"/><id root="' + id + '-act"/><statusCode code="active"/><entryRelationship typeCode="SUBJ"><observation classCode="OBS" moodCode="EVN"' + (negated ? ' negationInd="true"' : '') + '>' +
+    '<templateId root="2.16.840.1.113883.10.20.22.4.7"/><templateId root="2.16.840.1.113883.10.20.22.4.7" extension="2014-06-09"/><id root="' + id + '"/><code code="ASSERTION" codeSystem="2.16.840.1.113883.5.4"/><statusCode code="completed"/><value xsi:type="CD" code="419199007" codeSystem="2.16.840.1.113883.6.96" displayName="Allergy to substance"/>' +
+    '<participant typeCode="CSM"><participantRole classCode="MANU"><playingEntity classCode="MMAT"><code code="' + code + '" codeSystem="2.16.840.1.113883.6.88" displayName="Penicillin"/></playingEntity></participantRole></participant></observation></entryRelationship></act></entry>';
+  const section = (templateId: string, loinc: string, title: string, entries: string) =>
+    '<component><section><templateId root="' + templateId + '" extension="2015-08-01"/><code code="' + loinc + '" codeSystem="2.16.840.1.113883.6.1"/><title>' + title + '</title>' + entries + '</section></component>';
+  const idOf = (r: Record<string, unknown>) => ((r.identifier as Array<{ value: string }> | undefined) ?? [])[0]?.value;
+  const codeOf = (r: Record<string, unknown>) => (((r.code ?? r.vaccineCode ?? r.medicationCodeableConcept) as { coding: Array<{ code: string }> }).coding)[0]!.code;
+  const verifOf = (r: Record<string, unknown>) => ((r.verificationStatus as { coding: Array<{ code: string }> } | undefined)?.coding ?? [])[0]?.code;
+
+  it('keeps a given immunization and procedure listed before a refused one of the same code, and negates the refused one', () => {
+    const xml = wrapDoc(
+      section('2.16.840.1.113883.10.20.22.2.2.1', '11369-6', 'Immunizations', immEntry('imm-given', false, '20250110') + immEntry('imm-refused', true, '20260105')) +
+      section('2.16.840.1.113883.10.20.22.2.7.1', '47519-4', 'Procedures', procEntry('proc-given', false) + procEntry('proc-refused', true))
+    );
+    const res = readCcda(xml);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const imms = res.resources.filter((r) => r.resourceType === 'Immunization');
+    expect(imms).toHaveLength(2);
+    expect(imms.find((r) => idOf(r) === 'imm-given')?.status).toBe('completed');
+    expect(imms.find((r) => idOf(r) === 'imm-refused')?.status).toBe('not-done');
+    const procs = res.resources.filter((r) => r.resourceType === 'Procedure');
+    expect(procs).toHaveLength(2);
+    expect(procs.find((r) => idOf(r) === 'proc-given')?.status).toBe('completed');
+    expect(procs.find((r) => idOf(r) === 'proc-refused')?.status).toBe('not-done');
+    expect(res.diagnostics).toContainEqual({ kind: 'negation-preserved', resourceType: 'Immunization', count: 1 });
+    expect(res.diagnostics).toContainEqual({ kind: 'negation-preserved', resourceType: 'Procedure', count: 1 });
+    expect(((res.diagnostics ?? []) as Array<{ kind: string }>).some((d) => d.kind === 'negation-unmatched')).toBe(false);
+  });
+
+  it('keeps a given medication and allergy listed before a negated one of the same code (converter keeps no ids on these)', () => {
+    const xml = wrapDoc(
+      section('2.16.840.1.113883.10.20.22.2.1.1', '10160-0', 'Medications', medEntry('med-given', false) + medEntry('med-refused', true)) +
+      section('2.16.840.1.113883.10.20.22.2.6.1', '48765-2', 'Allergies', algEntry('alg-given', false) + algEntry('alg-negated', true))
+    );
+    const res = readCcda(xml);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const meds = res.resources.filter((r) => r.resourceType === 'MedicationRequest');
+    expect(meds).toHaveLength(2);
+    // Document order is preserved by the converter, so the given medication comes first.
+    expect(meds[0]!.doNotPerform).toBeUndefined();
+    expect(meds[0]!.status).toBe('completed');
+    expect(meds[1]!.doNotPerform).toBe(true);
+    const algs = res.resources.filter((r) => r.resourceType === 'AllergyIntolerance');
+    expect(algs).toHaveLength(2);
+    expect(verifOf(algs[0]!)).toBe('confirmed');
+    expect(verifOf(algs[1]!)).toBe('refuted');
+  });
+
+  it('reports a negated entry that matches no record as a PHI-free negation-unmatched diagnostic', () => {
+    // A negated immunization nested in an organizer is collected, but the converter does not turn it into an Immunization.
+    const xml = wrapDoc(
+      section('2.16.840.1.113883.10.20.22.2.2.1', '11369-6', 'Immunizations',
+        '<entry><organizer classCode="CLUSTER" moodCode="EVN"><templateId root="2.16.840.1.113883.10.20.22.4.52"/><statusCode code="completed"/>' +
+        immEntry('imm-nested-refused', true, '20250110', '333').replace('<entry>', '<component>').replace('</entry>', '</component>') +
+        '</organizer></entry>' + immEntry('imm-given', false, '20240110', '111'))
+    );
+    const res = readCcda(xml);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.resources.find((r) => r.resourceType === 'Immunization' && codeOf(r) === '111')?.status).toBe('completed');
+    const diags = (res.diagnostics ?? []) as Array<{ kind: string; resourceType?: string; count: number }>;
+    expect(diags).toContainEqual({ kind: 'negation-unmatched', resourceType: 'Immunization', count: 1 });
+    expect(diags.some((d) => d.kind === 'negation-preserved' && d.resourceType === 'Immunization')).toBe(false);
+    expect(JSON.stringify(res.diagnostics)).not.toContain('Synthetic');
+    expect(JSON.stringify(res.diagnostics)).not.toContain('222');
+  });
+});
