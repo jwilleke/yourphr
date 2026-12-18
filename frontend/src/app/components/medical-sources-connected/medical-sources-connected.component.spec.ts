@@ -27,7 +27,7 @@ describe('MedicalSourcesConnectedComponent', () => {
   beforeEach(async () => {
     sourceComplete$ = new Subject<EventSourceComplete>();
     sourceSync$ = new Subject<EventSourceSync>();
-    fastenApi = jasmine.createSpyObj('FastenApiService', ['getSources', 'syncSource', 'deleteSource', 'exportSource']);
+    fastenApi = jasmine.createSpyObj('FastenApiService', ['getSources', 'syncSource', 'deleteSource', 'exportSource', 'reconnectSource', 'connectSourceFromCatalog']);
     fastenApi.getSources.and.returnValue(of([]));
 
     const eventBus = {
@@ -191,5 +191,40 @@ describe('MedicalSourcesConnectedComponent', () => {
     expect(component.status['source-41']).toBe('failed');
     expect(component.status['source-42']).toBeUndefined();
     expect(Object.keys(component.status)).toEqual(['source-41']);
+  });
+
+  describe('Reconnect (yourphr#705)', () => {
+    const source = { id: 'source-7', display: 'Clinic', platform_type: 'ehr', api_endpoint_base_url: 'https://fhir.example.org/r4' } as any;
+    const authorize = { authorize_url: 'https://idp.example.org/authorize?x=1', state: 'st', code_verifier: 'ver', redirect_uri: 'https://relay/callback', catalog_id: '3' };
+    let popup: any;
+
+    beforeEach(() => {
+      popup = { document: { write: jasmine.createSpy('write') }, location: { href: '' }, close: jasmine.createSpy('close') };
+      spyOn(window, 'open').and.returnValue(popup);
+    });
+
+    it('signs in through the catalog entry serving the source, then finishes on that entry: same source, success toast', async () => {
+      fastenApi.reconnectSource.and.returnValue(of(authorize));
+      fastenApi.connectSourceFromCatalog.and.returnValue(of({ summary: { status: 'reconnected' }, source }));
+      await component.sourceReconnectHandler(source);
+      expect(fastenApi.reconnectSource).toHaveBeenCalledWith('source-7');
+      expect(popup.location.href).toBe(authorize.authorize_url);
+      expect(fastenApi.connectSourceFromCatalog).toHaveBeenCalledWith('3', { state: 'st', code_verifier: 'ver', redirect_uri: 'https://relay/callback' });
+      const toast = (TestBed.inject(ToastService).show as jasmine.Spy).calls.mostRecent().args[0];
+      expect(toast.type).toBe(ToastType.Success);
+      expect(toast.message).toContain('Reconnected Clinic');
+      expect(component.status['source-7']).toBe('token');
+    });
+
+    it('says so in plain words when the source cannot be reconnected, and closes the popup', async () => {
+      fastenApi.reconnectSource.and.returnValue(throwError(() => ({ status: 409, error: { error: 'Clinic cannot be reconnected: no enabled provider in the catalog serves its FHIR server any more.', error_code: 'no_catalog_entry' } })));
+      await component.sourceReconnectHandler(source);
+      expect(popup.close).toHaveBeenCalled();
+      expect(fastenApi.connectSourceFromCatalog).not.toHaveBeenCalled();
+      const toast = (TestBed.inject(ToastService).show as jasmine.Spy).calls.mostRecent().args[0];
+      expect(toast.type).toBe(ToastType.Error);
+      expect(toast.message).toContain('cannot be reconnected');
+      expect(component.status['source-7']).toBeUndefined();
+    });
   });
 });

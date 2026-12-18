@@ -33,6 +33,36 @@ export function isRetryableSmartConnectError(err: any): boolean {
   return /timed out waiting for the authorization code|timed out waiting for authorization code/i.test(msg);
 }
 
+/** How long to keep finishing a connect, and one relay poll, when the backend does not say (#406). */
+export const catalogConnectWindowMs = 4 * 60 * 1000; // 4 minutes
+export const defaultRelayPollSeconds = 55;
+
+/**
+ * Finish a SMART sign-in the backend started (the authorize answer): keep calling `connect`
+ * across the login window, one relay poll per call, retrying only true poll timeouts (#406) so a
+ * misconfiguration fails at once. Resolves to null when it connected, else the last error. Shared
+ * by connecting a provider and reconnecting a source (yourphr#705).
+ */
+export async function connectAcrossLoginWindow(
+  authorize: {login_wait_seconds?: number; relay_poll_seconds?: number},
+  connect: () => Promise<unknown>,
+): Promise<unknown> {
+  const windowMs = authorize.login_wait_seconds && authorize.login_wait_seconds > 0 ? authorize.login_wait_seconds * 1000 : catalogConnectWindowMs;
+  const pollSec = authorize.relay_poll_seconds && authorize.relay_poll_seconds > 0 ? authorize.relay_poll_seconds : defaultRelayPollSeconds;
+  const maxAttempts = Math.max(1, Math.ceil(windowMs / (pollSec * 1000)));
+  let lastErr: unknown = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await connect();
+      return null;
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryableSmartConnectError(err)) { break; }
+    }
+  }
+  return lastErr;
+}
+
 /** Patient/admin-facing message after the connect loop gives up (or hits a terminal error). */
 export function formatSmartConnectFailure(err: any): string {
   const code = extractSmartConnectErrorCode(err);

@@ -36,6 +36,15 @@ export interface ConnectedSource {
 
 export type NewSource = Omit<ConnectedSource, 'id' | 'lastSyncAt' | 'platformType' | 'environment' | 'capability' | 'grantedScopes'> & Partial<Pick<ConnectedSource, 'platformType' | 'environment' | 'capability' | 'grantedScopes'>>;
 
+/**
+ * What a fresh authorization replaces on a source that already exists (yourphr#705): the tokens and
+ * everything the grant decided. The client id is here on purpose: a provider app re-registered
+ * under a new client is exactly when a source must be reconnected. Who the source belongs to, which
+ * server and patient it reads, its name and its sync history are not: that is what makes it the
+ * same source.
+ */
+export type Reauthorization = Pick<ConnectedSource, 'tokenUrl' | 'clientId' | 'resourceTypes' | 'accessToken' | 'refreshToken' | 'expiresAt' | 'capability' | 'grantedScopes'>;
+
 export interface DynamicClient {
   clientId: string;
   clientSecret: string;
@@ -90,6 +99,8 @@ export abstract class BaseSourcesProvider {
   abstract updateGrantedScopes(id: number, scopes: string): Promise<void>;
   abstract updateTokenUrl(id: number, tokenUrl: string): Promise<void>;
   abstract updateTokens(id: number, accessToken: string, refreshToken: string, expiresAt: number): Promise<void>;
+  /** A reconnect (yourphr#705): every field of `Reauthorization` in one write, so no half-new source is ever read. */
+  abstract reauthorize(id: number, fields: Reauthorization): Promise<void>;
   abstract markSynced(id: number, at: number): Promise<void>;
   abstract remove(id: number): Promise<void>;
   abstract saveDynamicClient(sourceId: number, client: DynamicClient): Promise<void>;

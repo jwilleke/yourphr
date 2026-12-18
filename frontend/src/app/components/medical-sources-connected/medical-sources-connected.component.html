@@ -37,7 +37,7 @@
       <ul>
         <li><p><strong>Sync</strong> — Download updated records from this provider into YourPHR</p></li>
         <li><p><strong>Download</strong> — Export every record retrieved from this provider as a FHIR Bundle (.json)</p></li>
-        <li><p><strong>Reconnect</strong> — If the connection expired, disconnect and connect the provider again from the Sources page</p></li>
+        <li><p><strong>Reconnect</strong> — Sign in at the provider again when the connection expired or stopped syncing. Keeps this source and its records; nothing is imported twice.</p></li>
         <li><p><strong>Disconnect</strong> — Clear OAuth tokens so this instance stops syncing. Imported records stay until you remove them. Does not change data held by Medicare/CMS or your provider.</p></li>
         <li><p><strong>Remove data</strong> — Delete records imported from this source on this instance. Connection/tokens can remain (or reconnect later).</p></li>
         <li><p><strong>Disconnect &amp; remove data</strong> — Both at once: clear tokens and delete imported records, and remove the source card. Does not delete your whole YourPHR account.</p></li>
@@ -75,6 +75,9 @@
         <div ngbDropdownMenu aria-labelledby="dropdownManual">
           @if (modalSelectedSourceListItem?.source?.platform_type != 'manual') {
             <button ngbDropdownItem (click)="sourceSyncHandler($safeNavigationMigration(modalSelectedSourceListItem?.source))" type="button" class="btn btn-az-primary">Sync</button>
+          }
+          @if (modalSelectedSourceListItem?.source?.platform_type !== 'manual' && modalSelectedSourceListItem?.source?.api_endpoint_base_url) {
+            <button ngbDropdownItem (click)="sourceReconnectHandler($safeNavigationMigration(modalSelectedSourceListItem?.source))" type="button" class="btn btn-az-primary">Reconnect</button>
           }
           <button ngbDropdownItem (click)="sourceExportHandler($safeNavigationMigration(modalSelectedSourceListItem?.source))" type="button" class="btn btn-az-primary">Download</button>
           @if (modalSelectedSourceListItem?.source?.platform_type != 'manual') {

@@ -1,5 +1,5 @@
 /** An in-memory sources provider for the manager specs. */
-import { BaseSourcesProvider, type ConnectedSource, type DocumentCounts, type DocumentStatus, type DynamicClient, type NewSource } from '../BaseSourcesProvider.js';
+import { BaseSourcesProvider, type ConnectedSource, type DocumentCounts, type DocumentStatus, type DynamicClient, type NewSource, type Reauthorization } from '../BaseSourcesProvider.js';
 
 export class FakeSourcesProvider extends BaseSourcesProvider {
   rows = new Map<number, ConnectedSource>();
@@ -22,6 +22,7 @@ export class FakeSourcesProvider extends BaseSourcesProvider {
   async updateGrantedScopes(id: number, grantedScopes: string): Promise<void> { this.patch(id, { grantedScopes }); }
   async updateTokenUrl(id: number, tokenUrl: string): Promise<void> { this.patch(id, { tokenUrl }); }
   async updateTokens(id: number, accessToken: string, refreshToken: string, expiresAt: number): Promise<void> { this.patch(id, { accessToken, refreshToken, expiresAt }); }
+  async reauthorize(id: number, fields: Reauthorization): Promise<void> { this.patch(id, { ...fields, resourceTypes: [...fields.resourceTypes] }); }
   async markSynced(id: number, at: number): Promise<void> { this.patch(id, { lastSyncAt: at }); }
   async remove(id: number): Promise<void> { this.rows.delete(id); this.clients.delete(id); this.documents.delete(id); }
   async saveDynamicClient(sourceId: number, client: DynamicClient): Promise<void> { this.clients.set(sourceId, client); }

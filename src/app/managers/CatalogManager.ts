@@ -96,6 +96,9 @@ export interface RelayStatus {
   warning: RelayWarning | null;
 }
 
+/** How long a started reconnect waits for its connect (yourphr#705): the login window, plus a minute for the last poll. */
+const RECONNECT_PENDING_MS = (LOGIN_WAIT_SECONDS + 60) * 1000;
+
 /** The one kind of provider an account may connect (yourphr#919): sandbox for a test account, production otherwise. */
 function environmentFor(ctx: ApiContext): ProviderEnvironment {
   return ctx.isTest ? 'sandbox' : 'production';
@@ -108,6 +111,15 @@ export class CatalogManager extends BaseManager {
   constructor(engine: Engine, private readonly provider: BaseCatalogProvider, private readonly client: BaseSourceClientProvider, private readonly options: CatalogOptions = {}) {
     super(engine);
   }
+
+  /**
+   * Reconnects started but not yet finished (yourphr#705): the authorize `state` a reconnect handed
+   * out -> the caller's source it was started for. `connect` finishes on that state, so the new grant
+   * lands on the source the patient clicked Reconnect on, not on whichever source the returned
+   * patient matches. Per-process, like the paused-sync notice: a restart mid-login only means the
+   * connect falls back to matching by server and patient. Entries expire after the login window.
+   */
+  private readonly pendingReconnects = new Map<string, { username: string; sourceId: number; catalogId: string; expiresAt: number }>();
 
   override async initialize(config: Record<string, unknown> = {}): Promise<void> {
     await super.initialize(config);
@@ -426,6 +438,37 @@ export class CatalogManager extends BaseManager {
     }
   }
 
+  /**
+   * Reconnect an existing source (yourphr#705): the catalog entry that serves its FHIR server, and
+   * that entry's authorize answer, so the page runs the usual popup + relay flow and finishes with
+   * `connect` on that entry, which lands on this same source. Matched by server, not client id: a
+   * provider app replaced under a new client is a reason to reconnect. Several entries for one
+   * server (one per practice, say) prefer the one named like the source. A source with no enabled
+   * entry for its server cannot be reconnected, and the answer says so in plain words.
+   */
+  async reconnect(ctx: ApiContext, sourcePublicId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    ctx.requireAuthenticated();
+    const source = await this.engine.managers.sources.get(ctx, sourcePublicId);
+    if (!source) throw new ApiError(404, 'no such source');
+    const base = (u: string): string => u.trim().replace(/\/+$/, '').toLowerCase();
+    const env = environmentFor(ctx);
+    const serving = (await this.provider.list())
+      .filter((e) => e.enabled && e.environment === env && base(e.fhirBaseUrl) !== '' && base(e.fhirBaseUrl) === base(source.fhirBaseUrl));
+    const e = serving.find((x) => x.display === source.display || connectableShape(x)['display'] === source.display) ?? serving[0];
+    if (!e) {
+      throw new ApiError(409, `${source.display} cannot be reconnected: no enabled provider in the catalog serves its FHIR server any more. Ask an administrator to restore it, or remove this source and connect another provider.`,
+        { error_code: 'no_catalog_entry' });
+    }
+    const id = String(e.id);
+    const answer = await this.authorize(ctx, id, body);
+    const now = Date.now();
+    for (const [k, v] of this.pendingReconnects) if (v.expiresAt <= now) this.pendingReconnects.delete(k);
+    if (typeof answer['state'] === 'string' && answer['state'] !== '') {
+      this.pendingReconnects.set(answer['state'], { username: ctx.username, sourceId: source.id, catalogId: id, expiresAt: now + RECONNECT_PENDING_MS });
+    }
+    return { ...answer, catalog_id: id, source_id: sourcePublicId };
+  }
+
   /** The callback: exchange the code, connect the source for the caller, start the first import. */
   async connect(ctx: ApiContext, publicId: string, body: Record<string, unknown>): Promise<{ source: Record<string, unknown>; data: Record<string, unknown> }> {
     ctx.requireAuthenticated();
@@ -478,16 +521,44 @@ export class CatalogManager extends BaseManager {
     if (!capability) this.options.log?.(`capability: ${display}: could not read the provider's capability statement (${reason}); using the granted scopes only`);
     else if (narrowed.dropped.length) this.options.log?.(`capability: ${display}: not asking for ${narrowed.dropped.map((d) => `${d.type} (${d.reason})`).join(', ')}`);
 
-    const source = await sources.add(ctx, {
-      userId: ctx.username, display, fhirBaseUrl: e.fhirBaseUrl, tokenUrl: granted_.tokenUrl, clientId: e.clientId, patient: granted_.patient,
-      resourceTypes: narrowed.keep, accessToken: granted_.accessToken, refreshToken: granted_.refreshToken, expiresAt: granted_.expiresAt,
-      platformType: e.platformType || 'ehr', environment: e.environment,
-      capability: capability ? encodeCapability(capability) : '',
-      grantedScopes: granted_.scope,
-    });
-    // The initial import runs in the background, as Go's does; the page follows it on the event stream.
+    // A reconnect finishes on the state its /reconnect handed out (yourphr#705): it lands on the
+    // source the patient clicked, and only if the provider signed them in for that source's patient.
+    // Otherwise a family or proxy login that picked another patient would put that patient's grant on
+    // this source, or on another of the caller's sources, while the page said this one reconnected.
+    const state = str('state');
+    const pending = state === '' ? undefined : this.pendingReconnects.get(state);
+    const target = pending && pending.username === ctx.username && pending.catalogId === publicId && pending.expiresAt > Date.now()
+      ? await sources.owned(ctx, pending.sourceId)
+      : undefined;
+    // The code is spent once the exchange succeeded, so this reconnect is finished either way.
+    if (pending && pending.username === ctx.username && pending.catalogId === publicId) this.pendingReconnects.delete(state);
+    if (target) {
+      const base = (u: string): string => u.trim().replace(/\/+$/, '').toLowerCase();
+      if (base(target.fhirBaseUrl) !== base(e.fhirBaseUrl) || target.patient !== granted_.patient) {
+        throw new ApiError(409, `${target.display} was not reconnected: the provider signed you in for a different patient than this source holds. Nothing was changed. Click Reconnect again and choose the same patient as before.`,
+          { error_code: 'reconnect_patient_mismatch' });
+      }
+    }
+    // The caller already holds this server and patient (yourphr#705): a reconnect, or a second
+    // connect of the same provider. Either way the grant goes onto that source, never a duplicate
+    // whose records the store would refuse as cross-source collisions.
+    const existing = target ?? await sources.sameSource(ctx, e.fhirBaseUrl, granted_.patient);
+    const grant = {
+      tokenUrl: granted_.tokenUrl, clientId: e.clientId, resourceTypes: narrowed.keep,
+      accessToken: granted_.accessToken, refreshToken: granted_.refreshToken, expiresAt: granted_.expiresAt,
+      // A reconnect whose CapabilityStatement could not be read keeps the one the source already has.
+      capability: capability ? encodeCapability(capability) : (existing?.capability ?? ''), grantedScopes: granted_.scope,
+    };
+    const source = existing
+      ? await sources.reauthorize(ctx, existing, grant)
+      : await sources.add(ctx, {
+        userId: ctx.username, display, fhirBaseUrl: e.fhirBaseUrl, patient: granted_.patient,
+        platformType: e.platformType || 'ehr', environment: e.environment, ...grant,
+      });
+    // The initial import (or, reconnected, the catch-up sync) runs in the background, as Go's does;
+    // the page follows it on the event stream.
     sources.syncInBackground(ctx, source);
-    return { source: sourceShape(source, undefined), data: { status: 'import_started' } };
+    return { source: sourceShape(source, undefined), data: { status: existing ? 'reconnected' : 'import_started' } };
   }
 
   // --- provisioning ----------------------------------------------------------------------------

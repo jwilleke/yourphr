@@ -1,4 +1,5 @@
 import {
+  connectAcrossLoginWindow,
   extractSmartConnectErrorCode,
   formatSmartConnectFailure,
   isRetryableSmartConnectError,
@@ -64,5 +65,30 @@ describe('smart-connect-error', () => {
       httpErr({error_code: 'relay_not_configured', error: 'missing'})
     );
     expect(noconf.toLowerCase()).toContain('relay.secret');
+  });
+
+  describe('connectAcrossLoginWindow (shared by connect and reconnect, yourphr#705)', () => {
+    it('resolves null as soon as a connect succeeds', async () => {
+      let calls = 0;
+      const err = await connectAcrossLoginWindow({login_wait_seconds: 120, relay_poll_seconds: 60}, async () => { calls++; });
+      expect(err).toBeNull();
+      expect(calls).toBe(1);
+    });
+
+    it('retries only relay poll timeouts, at most login_wait / relay_poll times, and returns the last error', async () => {
+      let calls = 0;
+      const timeout = httpErr({error_code: 'relay_poll_timeout'}, 504);
+      const err = await connectAcrossLoginWindow({login_wait_seconds: 120, relay_poll_seconds: 60}, async () => { calls++; throw timeout; });
+      expect(calls).toBe(2);
+      expect(err).toBe(timeout);
+    });
+
+    it('stops at once on anything else (a token exchange failure is not worth minutes of retries)', async () => {
+      let calls = 0;
+      const refused = httpErr({error: 'token exchange failed: HTTP 401'});
+      const err = await connectAcrossLoginWindow({}, async () => { calls++; throw refused; });
+      expect(calls).toBe(1);
+      expect(err).toBe(refused);
+    });
   });
 });

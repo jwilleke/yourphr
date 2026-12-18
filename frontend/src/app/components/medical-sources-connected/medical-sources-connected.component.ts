@@ -3,7 +3,7 @@ import {Source} from '../../models/fasten/source';
 import {SourceListItem} from '../../pages/medical-sources/medical-sources.component';
 import {ModalDismissReasons, NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import {FastenApiService} from '../../services/fasten-api.service';
-import {forkJoin, of, Subscription} from 'rxjs';
+import {firstValueFrom, forkJoin, of, Subscription} from 'rxjs';
 import {ToastNotification, ToastType} from '../../models/fasten/toast';
 import {ToastService} from '../../services/toast.service';
 import {ActivatedRoute, Router} from '@angular/router';
@@ -13,6 +13,7 @@ import {PatientAccessBrand} from '../../models/patient-access-brands';
 import {environment} from '../../../environments/environment';
 import {BackgroundJobSyncData} from '../../models/fasten/background-job';
 import {extractErrorFromResponse, replaceErrors} from '../../../lib/utils/error_extract';
+import {connectAcrossLoginWindow, formatSmartConnectFailure} from '../../../lib/utils/smart-connect-error';
 
 @Component({
     selector: 'app-medical-sources-connected',
@@ -39,6 +40,10 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
   private eventSubs: Subscription[] = []
   private jobPollId: ReturnType<typeof setInterval> | null = null
   private readonly jobPollMs = 5000
+  // Reconnect (yourphr#705): the latest job each reconnected source had BEFORE the reconnect. Until the
+  // catch-up sync records a newer job, that old one (often the failure that paused it) says nothing
+  // about the reconnect, so the progress check must not read it as this sync's outcome.
+  private preReconnectJob: Record<string, string | undefined> = {}
 
   constructor(
     private fastenApi: FastenApiService,
@@ -122,6 +127,7 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
   /** Clear in-progress / failed indicators for a source id (#1157: never keyed by brand). */
   private clearSourceStatus(sourceId: string): void {
     if (!sourceId) { return }
+    delete this.preReconnectJob[sourceId]
     delete this.status[sourceId]
   }
 
@@ -170,6 +176,12 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
             listItem.source.latest_background_job = source.latest_background_job
           }
 
+          if (source.id in this.preReconnectJob) {
+            if (this.jobKey(source.latest_background_job) === this.preReconnectJob[source.id]) {
+              continue // still the job from before the reconnect: keep showing progress
+            }
+            delete this.preReconnectJob[source.id]
+          }
           if (jobStatus === 'STATUS_FAILED') {
             this.status[source.id] = 'failed'
           } else if (jobStatus === 'STATUS_DONE' || jobStatus === 'STATUS_READY' || !jobStatus) {
@@ -261,6 +273,83 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
   }
 
 
+
+  /**
+   * Reconnect in place (yourphr#705): sign in at the provider again and put the new grant on THIS
+   * source — same id, same records — instead of disconnecting, removing data and connecting again.
+   * The popup opens in the click's own gesture (popup blockers), then follows the server's authorize
+   * answer; the connect that finishes it is the catalog's usual one, which the server routes back
+   * onto this source.
+   */
+  public async sourceReconnectHandler(source: Source): Promise<void> {
+    const popup = window.open('', '_blank')
+    this.modalService.dismissAll()
+    const notify = (type: ToastType, message: string, sticky = false): void => {
+      const toastNotification = new ToastNotification()
+      toastNotification.type = type
+      toastNotification.message = message
+      if (sticky) {
+        toastNotification.autohide = false
+        toastNotification.link = {text: "View Details", url: `/background-jobs`}
+      }
+      this.toastService.show(toastNotification)
+    }
+    if (!popup) {
+      notify(ToastType.Error, 'Your browser blocked the login popup. Please allow popups for this site, then try Reconnect again.')
+      return
+    }
+    try {
+      popup.document.write('<!doctype html><title>Reconnecting…</title><p style="font:14px sans-serif;padding:1rem">Preparing secure sign-in…</p>')
+    } catch (_) { /* popup not navigable yet */ }
+
+    this.status[source.id] = "authorize"
+    try {
+      const authorize = await firstValueFrom(this.fastenApi.reconnectSource(source.id))
+      if (!authorize?.authorize_url || !authorize?.state || !authorize?.code_verifier || !authorize?.catalog_id) {
+        popup.close()
+        delete this.status[source.id]
+        notify(ToastType.Error, `Could not start reconnecting ${source.display}: the server did not return a valid sign-in URL.`)
+        return
+      }
+      popup.location.href = authorize.authorize_url
+      const lastErr = await connectAcrossLoginWindow(authorize, () => firstValueFrom(this.fastenApi.connectSourceFromCatalog(authorize.catalog_id, {
+        state: authorize.state,
+        code_verifier: authorize.code_verifier,
+        redirect_uri: authorize.redirect_uri,
+      })))
+      if (lastErr) {
+        delete this.status[source.id]
+        notify(ToastType.Error, `Reconnecting ${source.display} failed: ${formatSmartConnectFailure(lastErr)}`, true)
+        return
+      }
+      this.preReconnectJob[source.id] = this.jobKey(source.latest_background_job)
+      this.status[source.id] = "token"
+      this.refreshConnectedSources()
+      notify(ToastType.Success, `Reconnected ${source.display}. Syncing in the background; your records stay where they are.`)
+      this.ensureJobPoll()
+    } catch (err) {
+      try { popup.close() } catch (_) { /* already closed */ }
+      delete this.status[source.id]
+      notify(ToastType.Error, `Could not reconnect ${source.display}: ${formatSmartConnectFailure(err)}`, true)
+    }
+  }
+
+  private jobKey(job: Source['latest_background_job']): string | undefined {
+    return job ? `${job.job_status ?? ''}|${String(job.done_time ?? '')}|${String(job.created_at ?? '')}` : undefined
+  }
+
+  /** Re-reads the connected sources into the tiles (after a reconnect), keeping each tile's brand and patient name. */
+  private refreshConnectedSources(): void {
+    this.fastenApi.getSources().subscribe({
+      next: (results) => {
+        for (const fresh of results as Source[]) {
+          const item = this.connectedSourceList.find((i) => i.source?.id === fresh.id)
+          if (item) { item.source = fresh }
+        }
+      },
+      error: () => { /* the progress poll re-reads them anyway */ },
+    })
+  }
 
   public sourceSyncHandler(source: Source){
     this.status[source.id] = "token"

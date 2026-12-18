@@ -126,7 +126,7 @@ const SERVER_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^\/api\/secure\/provider-catalog\/([^/]+)\/(authorize|connect)$/, '/api/secure/provider-catalog/:id/$2'],
   [/^\/api\/secure\/provider-catalog\/([^/]+)$/, '/api/secure/provider-catalog/:id'],
   [/^\/api\/secure\/source\/([^/]+)$/, '/api/secure/source/:id'],
-  [/^\/api\/secure\/source\/([^/]+)\/(summary|sync|disconnect|remove-data|export)$/, '/api/secure/source/:id/$2'],
+  [/^\/api\/secure\/source\/([^/]+)\/(summary|sync|disconnect|remove-data|export|reconnect)$/, '/api/secure/source/:id/$2'],
   [/^\/api\/secure\/resource\/provenance\/([^/]+)\/([^/]+)$/, '/api/secure/resource/provenance/:sourceId/:resourceId'],
   [/^\/api\/secure\/admin\/config\/reveal\/([^/]+)$/, '/api/secure/admin/config/reveal/:key'],
   [/^\/api\/secure\/admin\/config\/([^/]+)$/, '/api/secure/admin/config/:key'],

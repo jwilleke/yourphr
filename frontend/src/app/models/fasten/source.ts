@@ -18,6 +18,9 @@ export class Source {
 
   patient: string
   client_id: string
+  // The provider's FHIR server; empty for uploads, the patient's own records and devices. A source
+  // with one can be reconnected (yourphr#705).
+  api_endpoint_base_url?: string
   access_token:          string
   refresh_token?:         string
   id_token?:              string
