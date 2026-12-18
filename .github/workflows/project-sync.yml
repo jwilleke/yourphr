@@ -1,0 +1,22 @@
+name: project-sync
+
+# Calls the reusable label → project 5 sync in jwilleke/ngdpbase, so this repo's issues reach
+# the board on the event instead of waiting for ngdpbase's nightly full run. The mapping lives
+# there, in one copy: .github/scripts/project-sync.mjs.
+#
+# Needs the secret PROJECT_SYNC_TOKEN in THIS repo: a classic personal access token with the
+# `project` scope. Without it the job warns and does nothing.
+#
+# https://github.com/jwilleke/mjs-project-template/issues/122
+
+on:
+  issues:
+    types: [opened, reopened, closed, labeled, unlabeled, transferred]
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    uses: jwilleke/ngdpbase/.github/workflows/project-sync.yml@master
+    secrets: inherit
