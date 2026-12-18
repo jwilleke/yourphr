@@ -72,6 +72,28 @@ describe('reading a C-CDA document', () => {
     expect(byType(got.resources, 'Immunization')).toHaveLength(1);
   });
 
+  it('names every part it left out, with a count each, not only the first (yourphr#1108)', () => {
+    // Two section kinds Medplum has no mapping for: the problem list (acts) and the medications (substance administrations).
+    const odd = CCD
+      .replace('<templateId root="2.16.840.1.113883.10.20.22.2.5.1" extension="2015-08-01"/>', '<templateId root="2.16.840.1.113883.10.20.22.2.999"/>')
+      .replace('<templateId root="2.16.840.1.113883.10.20.22.2.1.1" extension="2014-06-09"/>', '<templateId root="2.16.840.1.113883.10.20.22.2.998"/>');
+    const got = ok(odd);
+    expect(got.skipped).toEqual([
+      { templateId: '2.16.840.1.113883.10.20.22.2.999', entryKind: 'act', entries: 1 },
+      { templateId: '2.16.840.1.113883.10.20.22.2.998', entryKind: 'substance administration', entries: 1 }
+    ]);
+    expect(got.partial).toBe('some parts were not converted (template 2.16.840.1.113883.10.20.22.2.999: 1 act entry; template 2.16.840.1.113883.10.20.22.2.998: 1 substance administration entry)');
+    // What is converted is unchanged: the rest is read, the skipped parts are not.
+    expect(byType(got.resources, 'Condition')).toHaveLength(0);
+    expect(byType(got.resources, 'MedicationStatement').length + byType(got.resources, 'MedicationRequest').length).toBe(0);
+    expect(byType(got.resources, 'Immunization')).toHaveLength(1);
+    expect(byType(got.resources, 'AllergyIntolerance').length).toBe(byType(ok(CCD).resources, 'AllergyIntolerance').length);
+  });
+
+  it('lists nothing skipped for a document it reads whole', () => {
+    expect(ok(CCD).skipped).toBeUndefined();
+  });
+
   describe('the Discharge Medications section', () => {
     const entry = (ext: string, code: string, name: string) => `
           <entry typeCode="DRIV">

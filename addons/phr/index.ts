@@ -34,6 +34,7 @@ import { documentShim } from './importers/documents.js';
 import { createPhrWelcomePlugin } from './plugins/PhrWelcomePlugin.js';
 import { createPhrRecordsPlugin } from './plugins/PhrRecordsPlugin.js';
 import { createPhrBodyMapPlugin, createPhrGlancePlugin, createPhrNewestRecordsPlugin, createPhrSectionPlugin, createPhrVisitSummaryPlugin } from './plugins/PhrWidgets.js';
+import { createPhrTrendsPlugin } from './plugins/PhrTrendsPlugin.js';
 import { profileSectionHtml, saveProfileSection } from './profile.js';
 import { healthRecordsOnFor, type AddonsManagerLike as PersonSwitchReader, type UserLike } from './preferences.js';
 
@@ -61,9 +62,13 @@ interface AddonsManagerLike {
  * must run offline. Its icons are Font Awesome, which core already loads.
  */
 export const PHR_STYLESHEET = '/addons/phr/css/phr.css';
+/** The trends charts' stylesheet (yourphr#940), its own file beside phr.css. */
+export const PHR_TRENDS_STYLESHEET = '/addons/phr/css/phr-trends.css';
 function registerAssets(engine: WikiEngine): void {
   engine.app?.use('/addons/phr', engine.serveStatic(fileURLToPath(new URL('./public', import.meta.url))));
-  engine.getManager<AddonsManagerLike>('AddonsManager')?.registerStylesheet?.(PHR_STYLESHEET, 'phr');
+  const addons = engine.getManager<AddonsManagerLike>('AddonsManager');
+  addons?.registerStylesheet?.(PHR_STYLESHEET, 'phr');
+  addons?.registerStylesheet?.(PHR_TRENDS_STYLESHEET, 'phr');
 }
 
 let unavailable: string | null = 'not registered yet';
@@ -125,7 +130,7 @@ async function registerNoteForm(engine: WikiEngine, tools: AddonHost): Promise<v
  */
 export const PHR_CONSENT = {
   documents: ['phr-terms-of-service', 'phr-privacy-policy'],
-  paths: ['/api/phr', '/view/My%20Health%20Records', '/view/my-health-records']
+  paths: ['/api/phr', '/view/My%20Health%20Records', '/view/my-health-records', '/view/My%20Health%20Trends', '/view/my-health-trends']
 };
 function registerConsent(engine: WikiEngine, tools: AddonHost): void {
   const consent = engine.getManager<ConsentManager>('ConsentManager');
@@ -285,6 +290,7 @@ const PhrAddon = {
     registerImport(engine, tools, decide);
     const plugins = engine.getManager<PluginManagerLike>('PluginManager');
     await plugins?.registerPlugin('PhrWelcome', createPhrWelcomePlugin(healthRecordsOn));
+    await plugins?.registerPlugin('PhrTrends', createPhrTrendsPlugin(phrRecords, healthRecordsOn));
     await plugins?.registerPlugin('PhrRecords', createPhrRecordsPlugin(phrRecords, healthRecordsOn));
     // Composable pieces of the dashboard any page can embed (yourphr#1173 steps 3 and 4).
     await plugins?.registerPlugin('PhrGlance', createPhrGlancePlugin(phrRecords, healthRecordsOn));

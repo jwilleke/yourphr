@@ -1,4 +1,4 @@
-<!-- KIT:START v1.15.0-9-g36f16d5 — managed by mjs-project-template; edit below the KIT:END marker -->
+<!-- KIT:START v1.15.0-10-gf5ad5aa — managed by mjs-project-template; edit below the KIT:END marker -->
 ## Agent Kit Protocols
 
 This section is __managed by the kit__ (`install-kit.sh`) — it is identical across repos. Put repo-specific context __below the `KIT:END` marker__; do not edit here.

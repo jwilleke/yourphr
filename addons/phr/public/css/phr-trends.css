@@ -1,0 +1,85 @@
+/*
+ * yourPHR lab and vital trends (addons/phr, yourphr#940). Its own file beside
+ * phr.css, served from this add-on's public/ folder: no font, image or
+ * script from another site. Charts are inline SVG drawn by the server.
+ *
+ * Tokens follow phr.css: light, dark (data-bs-theme), and the system's dark
+ * when the page has not chosen. Text pairs are 4.5:1 or better and chart
+ * lines and markers 3:1 or better against the card, in both themes
+ * (addons/phr/__tests__/trends.test.ts, "palette"). Nothing is told by color
+ * alone: diastolic is a square, a reading that isn't final is an open marker,
+ * an out-of-range reading has a ring, and a gap is a dashed mark and words.
+ */
+.phr-trends {
+  --phr-trends: #6d28d9;       --phr-trends-bg: #f1ebfd;
+  --phr-trend-1: #1d4ed8;
+  --phr-trend-2: #9a3412;
+  --phr-trend-flag: #b91c1c;
+  --phr-trend-grid: #dde2e8;
+  --phr-trend-band: #e4f3e9;
+  --phr-trend-band-edge: #166534;
+}
+[data-bs-theme="dark"] .phr-trends {
+  --phr-trends: #c4b5fd;       --phr-trends-bg: #2a2142;
+  --phr-trend-1: #93c5fd;
+  --phr-trend-2: #fdba74;
+  --phr-trend-flag: #fca5a5;
+  --phr-trend-grid: #2f3742;
+  --phr-trend-band: #173a28;
+  --phr-trend-band-edge: #86efac;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-bs-theme="light"]) .phr-trends {
+    --phr-trends: #c4b5fd;       --phr-trends-bg: #2a2142;
+    --phr-trend-1: #93c5fd;
+    --phr-trend-2: #fdba74;
+    --phr-trend-flag: #fca5a5;
+    --phr-trend-grid: #2f3742;
+    --phr-trend-band: #173a28;
+    --phr-trend-band-edge: #86efac;
+  }
+}
+
+/* ---- Cards and the picker ---- */
+.phr-accent-trends { --a: var(--phr-trends); --a-bg: var(--phr-trends-bg); }
+.phr-trends-intro { max-width: 70ch; }
+.phr-trend-picker ul.phr-chips { list-style: none; padding: 0; margin: .25rem 0 1rem; display: flex; flex-wrap: wrap; gap: .5rem; }
+.phr-trend-picker .phr-chip { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* ---- The chart ---- */
+.phr-trend-figure { margin: .75rem 0 0; }
+.phr-trend-svg { display: block; width: 100%; max-width: 760px; height: auto; overflow: visible; }
+.phr-trend-grid { stroke: var(--phr-trend-grid); stroke-width: 1; }
+.phr-trend-axis { stroke: var(--phr-ink-2); stroke-width: 1.5; }
+.phr-trend-tick { fill: var(--phr-ink-2); font-size: 13px; font-family: inherit; }
+.phr-trend-band { fill: var(--phr-trend-band); stroke: var(--phr-trend-band-edge); stroke-width: 1; }
+.phr-trend-rangebar { stroke: var(--phr-trend-band-edge); stroke-width: 6; stroke-opacity: .35; stroke-linecap: round; }
+.phr-trend-gap { stroke: var(--phr-ink-2); stroke-width: 2; stroke-dasharray: 6 4; }
+.phr-trend-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.phr-trend-line-1 { stroke: var(--phr-trend-1); }
+.phr-trend-line-2 { stroke: var(--phr-trend-2); }
+.phr-trend-pt { stroke: var(--phr-surface); stroke-width: 1.5; }
+.phr-trend-pt-1 { fill: var(--phr-trend-1); }
+.phr-trend-pt-2 { fill: var(--phr-trend-2); }
+.phr-trend-pt.phr-trend-open { fill: var(--phr-surface); stroke-width: 2.5; }
+.phr-trend-pt-1.phr-trend-open { stroke: var(--phr-trend-1); }
+.phr-trend-pt-2.phr-trend-open { stroke: var(--phr-trend-2); }
+.phr-trend-flag { fill: none; stroke: var(--phr-trend-flag); stroke-width: 2; }
+.phr-trend-notes { color: var(--phr-ink-2); margin-top: .5rem; }
+.phr-trend-notes span { display: block; }
+.phr-trend-data, .phr-trend-uncoded, .phr-trend-uncharted, .phr-trend-excluded { margin-top: .75rem; }
+.phr-trend-data > summary, .phr-trend-other summary { min-height: 44px; display: list-item; cursor: pointer; padding: .5rem 0; }
+
+/* ---- Print: black and white, every number on paper ---- */
+@media print {
+  .phr-trend-picker { display: none !important; }
+  .phr-trend-grid { stroke: #bbb !important; }
+  .phr-trend-axis, .phr-trend-line, .phr-trend-gap, .phr-trend-flag, .phr-trend-band, .phr-trend-rangebar { stroke: #000 !important; }
+  .phr-trend-band { fill: #eee !important; }
+  .phr-trend-tick { fill: #000 !important; }
+  .phr-trend-pt { fill: #000 !important; stroke: #fff !important; }
+  .phr-trend-pt.phr-trend-open { fill: #fff !important; stroke: #000 !important; }
+  .phr-trend { break-inside: avoid; }
+  details.phr-trend-data > summary, .phr-trend-other summary { display: none; }
+  details.phr-trend-data::details-content, .phr-trend-other details::details-content { content-visibility: visible; display: block; }
+}

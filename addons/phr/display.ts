@@ -80,17 +80,31 @@ export function recordName(resource: Json): string | undefined {
   return undefined;
 }
 
+/**
+ * A placeholder some systems write when no date was recorded: year 0001
+ * (.NET's DateTime.MinValue, e.g. "0001-01-01T06:00:00+00:00"), or year 0000
+ * when that is shifted by a time zone. It is not a date anything happened,
+ * so phr says "not stated" in plain words; the raw record keeps it exactly.
+ */
+export function isPlaceholderDate(v: unknown): boolean {
+  // The whole value must be a date (or dateTime), so a lot number or code that starts "0001-" is left as it is.
+  return typeof v === 'string' && /^000[01]-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(v.trim());
+}
+
+/** The words phr shows for a placeholder date in a record's details. */
+export const PLACEHOLDER_DATE_WORDS = 'Not stated (the record has a placeholder date, not a real one)';
+
 const DATE_FIELDS = ['effectiveDateTime', 'onsetDateTime', 'occurrenceDateTime', 'performedDateTime', 'authoredOn', 'recordedDate', 'issued', 'date', 'dateAsserted'];
 
 /** The date the record states it's about, as YYYY-MM-DD, or undefined. Never when phr stored it. */
 export function recordDate(resource: Json): string | undefined {
   for (const key of DATE_FIELDS) {
     const v = resource[key];
-    if (typeof v === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?/.test(v)) return v.slice(0, 10);
+    if (typeof v === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?/.test(v) && !isPlaceholderDate(v)) return v.slice(0, 10);
   }
   for (const key of ['effectivePeriod', 'period', 'performedPeriod']) {
     const start = asObj(resource[key])?.start;
-    if (typeof start === 'string') return start.slice(0, 10);
+    if (typeof start === 'string' && !isPlaceholderDate(start)) return start.slice(0, 10);
   }
   // A document's own stated dates, after its `date` (above): when its file was created, then the
   // period of the care it is about. Only what the record says; never when phr stored or kept it.
@@ -98,10 +112,10 @@ export function recordDate(resource: Json): string | undefined {
     const content = Array.isArray(resource.content) ? resource.content : [];
     for (const c of content) {
       const created = asObj(asObj(c)?.attachment)?.creation;
-      if (typeof created === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?/.test(created)) return created.slice(0, 10);
+      if (typeof created === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?/.test(created) && !isPlaceholderDate(created)) return created.slice(0, 10);
     }
     const started = asObj(asObj(resource.context)?.period)?.start;
-    if (typeof started === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?/.test(started)) return started.slice(0, 10);
+    if (typeof started === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?/.test(started) && !isPlaceholderDate(started)) return started.slice(0, 10);
   }
   return undefined;
 }

@@ -1,5 +1,27 @@
 # Changelog
 
+## [3.30.0](https://github.com/jwilleke/yourphr/compare/v3.29.0...v3.30.0) (2026-12-16)
+
+__On Connected Sources, a failed sync is shown only on the source it belongs to, and the health-records add-on (used on ngdpbase) gains a health dashboard, trends charts, and clearer record pages.__
+
+### Features
+
+- __A health dashboard in the health-records add-on__ ([#1169](https://github.com/jwilleke/yourphr/pull/1169), [#1174](https://github.com/jwilleke/yourphr/pull/1174), [#1175](https://github.com/jwilleke/yourphr/pull/1175), [#1093](https://github.com/jwilleke/yourphr/issues/1093)): on an ngdpbase site with the add-on, "My Health Records" shows what is active now and what changed, with icons, sortable and filterable tables, widgets any page can embed, and a patient-friendly body map. These changes are in the add-on only; the yourPHR app itself is unchanged by them.
+- __Lab and vital trends in the health-records add-on__ ([#1176](https://github.com/jwilleke/yourphr/pull/1176), [#940](https://github.com/jwilleke/yourphr/issues/940)): "My Health Trends" draws one chart per lab test or measurement, grouped only by the standard lab code (LOINC) and unit the record states. Nothing is converted or estimated, results that are not final are drawn apart, and every reading is also listed in a table.
+- __PDF, image and DICOM files are kept as documents in the health-records add-on__ ([#1166](https://github.com/jwilleke/yourphr/pull/1166), [#1132](https://github.com/jwilleke/yourphr/issues/1132)): the add-on uses ngdpbase's own file-type check and storage, and keeps each original file.
+
+### Bug Fixes
+
+- __A failed source no longer marks every other source failed__ ([#1158](https://github.com/jwilleke/yourphr/pull/1158), [#1157](https://github.com/jwilleke/yourphr/issues/1157)): on Connected Sources, each card's status badge now depends only on that source's own latest sync.
+- __Kept files open in the browser, documents say what they are, and "Add a note" belongs to one record__ ([#1179](https://github.com/jwilleke/yourphr/pull/1179), [#1178](https://github.com/jwilleke/yourphr/issues/1178)): in the health-records add-on.
+- __A C-CDA text pointer such as "#med9" is never shown as a record's name__ ([#1181](https://github.com/jwilleke/yourphr/pull/1181), [#1180](https://github.com/jwilleke/yourphr/issues/1180)): in the health-records add-on, the record's real name from its code is shown instead.
+- __Raw data can be copied, and a placeholder date is not shown as a date__ ([#1188](https://github.com/jwilleke/yourphr/pull/1188), [#1187](https://github.com/jwilleke/yourphr/issues/1187)): in the health-records add-on, every raw-data block has a "Copy raw data" button, and a "0001-01-01" placeholder (written when no date was recorded) reads as "Not stated". The stored record is unchanged.
+- __A C-CDA import names every part it could not convert__ ([#1189](https://github.com/jwilleke/yourphr/pull/1189), [#1108](https://github.com/jwilleke/yourphr/issues/1108)): in the health-records add-on, the import note lists each skipped template with a count, not only the first.
+
+### Internal
+
+- Docs: patient-facing UX principles ([#1161](https://github.com/jwilleke/yourphr/pull/1161)). The kit files were synced to v1.15.0.
+
 ## [3.29.0](https://github.com/jwilleke/yourphr/compare/v3.28.0...v3.29.0) (2026-12-10)
 
 __You can upload PDF, DICOM and image files as documents, the server log names routes instead of raw paths, and a restored backup keeps its search index version.__

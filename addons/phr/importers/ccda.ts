@@ -37,8 +37,17 @@ import { convertCcdaToFhir, convertXmlToCcda } from '@medplum/ccda';
 import type { Ccda } from '@medplum/ccda';
 import { isNarrativeRefStub, NARRATIVE_REF_EXTENSION } from '../display.js';
 
+/** One kind of part the converter left out: a section template it has no mapping for, and how many of its entries were skipped. Ids only, never content. */
+export interface SkippedTemplate {
+  /** The section's template id, as the converter named it (an OID), or 'unrecognised' when it isn't one. */
+  templateId: string;
+  /** Which entries of that section were skipped: its acts or its substance administrations. */
+  entryKind: 'act' | 'substance administration';
+  entries: number;
+}
+
 export type CcdaResult =
-  | { ok: true; resources: Record<string, unknown>[]; partial?: string }
+  | { ok: true; resources: Record<string, unknown>[]; partial?: string; skipped?: SkippedTemplate[] }
   | { ok: false; reason: string };
 
 /** What kind of XML this is, from its root element. Only a C-CDA is read; CCR is yourphr#941. */
@@ -66,14 +75,16 @@ export function readCcda(xml: string): CcdaResult {
   readDischargeMedicationsAsMedications(ccda);
   let bundle: { entry?: { resource?: unknown }[] };
   let partial: string | undefined;
+  let skipped: SkippedTemplate[] | undefined;
   try {
-    bundle = convertCcdaToFhir(ccda);
+    bundle = convertCcdaToFhir(structuredClone(ccda));
   } catch (strict) {
     // Medplum stops at the first part it has no mapping for. Read the rest, and
-    // say a part was left out: its message names a template id, never content.
+    // say every part that was left out (yourphr#1108): template ids and counts, never content.
     try {
+      skipped = skippedTemplates(ccda, strict);
       bundle = convertCcdaToFhir(ccda, { ignoreUnsupportedSections: true });
-      partial = `some parts were not converted (${strict instanceof Error ? strict.message : 'unsupported content'})`;
+      partial = `some parts were not converted (${skippedWords(skipped)})`;
     } catch {
       return { ok: false, reason: 'C-CDA, but it could not be converted' };
     }
@@ -86,7 +97,68 @@ export function readCcda(xml: string): CcdaResult {
   // Ids come first: they hash the record's content, and a record read before this fix must keep its id.
   const stable = withStableIds(resources, patientIdOf(ccda, xml));
   resolveNarrativeRefs(stable, narrativeTexts(xml));
-  return { ok: true, resources: stable, ...(partial ? { partial } : {}) };
+  return { ok: true, resources: stable, ...(partial ? { partial } : {}), ...(skipped?.length ? { skipped } : {}) };
+}
+
+/** The most unsupported templates one document is checked for; past it, the note says there may be more. */
+export const MAX_SKIPPED_TEMPLATES = 25;
+const UNHANDLED = /^Unhandled (act|substance administration) templateId: (.*)$/;
+const OID = /^[0-9]+(\.[0-9]+){1,40}$/;
+
+/**
+ * Every section template Medplum has no mapping for, with how many entries it
+ * skips (yourphr#1108). Medplum decides by the section's first template id and
+ * the entry's kind (act or substance administration), and a strict conversion
+ * names only the first it meets. So: convert a copy strictly, note the one it
+ * names, take that section kind's entries of that kind out of the copy
+ * (counting them), and convert again, until it goes through. What is converted
+ * for real is not changed: that is the lenient conversion of the original.
+ */
+export function skippedTemplates(ccda: Ccda, firstError: unknown): SkippedTemplate[] {
+  const copy = structuredClone(ccda);
+  const out: SkippedTemplate[] = [];
+  let error: unknown = firstError;
+  for (let i = 0; i < MAX_SKIPPED_TEMPLATES; i++) {
+    const m = (error instanceof Error ? error.message : '').match(UNHANDLED);
+    if (!m) {
+      out.push({ templateId: 'unrecognised', entryKind: 'act', entries: 0 });
+      return out;
+    }
+    const entryKind = m[1] as SkippedTemplate['entryKind'];
+    const root = m[2]!.trim();
+    const key = entryKind === 'act' ? 'act' : 'substanceAdministration';
+    let entries = 0;
+    for (const body of copy.component?.structuredBody?.component ?? []) {
+      for (const section of body.section ?? []) {
+        if (section.templateId?.[0]?.['@_root'] !== root) continue;
+        for (const entry of section.entry ?? []) {
+          const items = (entry as Record<string, unknown>)[key];
+          if (Array.isArray(items)) entries += items.length;
+          delete (entry as Record<string, unknown>)[key];
+        }
+      }
+    }
+    out.push({ templateId: OID.test(root) ? root : 'unrecognised', entryKind, entries });
+    // Nothing taken out means another try would fail the same way.
+    if (entries === 0) return out;
+    try {
+      convertCcdaToFhir(structuredClone(copy));
+      return out;
+    } catch (next) {
+      error = next;
+    }
+  }
+  out.push({ templateId: 'more not checked', entryKind: 'act', entries: 0 });
+  return out;
+}
+
+/** The skipped templates in words for the import note: ids and counts only. */
+export function skippedWords(skipped: readonly SkippedTemplate[]): string {
+  return skipped.map((t) => {
+    if (t.templateId === 'more not checked') return `more than ${MAX_SKIPPED_TEMPLATES} kinds; the rest were not checked`;
+    if (t.templateId === 'unrecognised' && t.entries === 0) return 'unsupported content';
+    return `template ${t.templateId}: ${t.entries} ${t.entryKind} ${t.entries === 1 ? 'entry' : 'entries'}`;
+  }).join('; ');
 }
 
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };

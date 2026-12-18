@@ -303,6 +303,7 @@ describe('the dashboard through the one door', () => {
     expect(html).toContain('<summary>Show raw data</summary>');
     const stored = (await phr.read(caller('alice'), 'MedicationRequest', 'med-req-1'))!.resource;
     expect(rawBlocks(html)[0]).toEqual(stored);
+    expect(html).toContain('<button type="button" class="btn btn-outline-secondary phr-copy-raw" data-phr-copy-raw hidden>Copy raw data</button>');
     // The code is in the raw data, and only there.
     const outsideRaw = html.replace(/<details class="phr-raw">[\s\S]*<\/details>/, '');
     expect(outsideRaw).not.toContain('314076');
@@ -317,6 +318,10 @@ describe('the dashboard through the one door', () => {
     const [record, provenance] = rawBlocks(html) as Record<string, unknown>[];
     expect(record).toEqual(row.resource);
     expect(provenance).toMatchObject({ resourceType: 'Provenance', target: [{ reference: `Immunization/${row.id}` }] });
+    // yourphr#1187: each raw block has its own copy button, shown by the page script (which the technical page loads).
+    expect((html.match(/data-phr-copy-raw hidden>/g) ?? []).length).toBe(2);
+    expect(html).toContain('Copy this Provenance record');
+    expect(html).toContain('/addons/phr/js/phr-dashboard.js');
     const detail = visibleText(await view(alice, { record: `Immunization/${row.id}` }));
     expect(detail).toContain('Sent by fhir.portal.example');
   });
