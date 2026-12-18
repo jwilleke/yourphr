@@ -1,4 +1,4 @@
-<!-- KIT:START v1.15.0-11-g73366c3 — managed by mjs-project-template; edit below the KIT:END marker -->
+<!-- KIT:START v1.15.0-24-gdd230a1 — managed by mjs-project-template; edit below the KIT:END marker -->
 ## Agent Kit Protocols
 
 This section is __managed by the kit__ (`install-kit.sh`) — it is identical across repos. Put repo-specific context __below the `KIT:END` marker__; do not edit here.
@@ -33,7 +33,15 @@ Priority labels are mutually exclusive and mean:
 - `P0` — __Broken. Stop all work and fix it.__ (production down / blocked / security breach)
 - `P1` — __Delivers value to the mission.__
 - `P2` — __Nice to have.__
-- `deferred` — consciously postponed; `needs-triage` — awaiting a priority decision.
+- No priority label — awaiting a priority decision. There is no label for it.
+
+State labels say why an issue is not being worked right now. At most one per issue, kept alongside its priority; none means ready to work:
+
+- `in-progress` — an agent is working on it. Set it on start, clear it on stop.
+- `needs-answer` — waiting on the operator to answer a question, posted as a comment.
+- `needs-verify` — done, but needs a check a PR review cannot cover, such as a live run.
+- `blocked` — waiting on an outside party; comment what is needed and from whom.
+- `deferred` — consciously postponed.
 
 Then:
 
@@ -51,10 +59,13 @@ Then:
 - Use Conventional Commits for messages.
 - Issue decomposition — NEVER put "Steps", "Phases", or numbered sequences inside a single GitHub issue. Break each step into its own issue and link them using GitHub relationships: `closes #N` / `fixes #N` (resolves another), `blocked by #N` (dependency), `relates to #N` (context link). Example: a 3-phase migration = 3 issues with "blocked by" chains, not one issue with Phase headings.
 - Issue/PR links — Never use a bare `#N` reference alone. Always pair it with the full GitHub URL: `[#333](https://github.com/owner/repo/issues/333)`. This applies in commit messages, PR descriptions, comments, and any agent output. Use `/issues/N` for issues and `/pull/N` for PRs.
-- Awaiting approval — When work is complete but requires human sign-off before closing, apply the `in-review` label and leave a comment on the issue/PR that states: what was done, what the human needs to verify, and what action closes it. Never self-close an issue or PR.
-- Closing issues — __Always remove the `in-review` label when closing__ an issue or PR (`gh issue edit N --remove-label in-review` before or with the close). Closed items must not keep `in-review`, or the label stops meaning "awaiting a decision" and the queue it drives can no longer be trusted.
+- When stuck — never stop to ask. Set the state label (`needs-answer` or `blocked`), comment what is needed, and move to the next issue.
+- Workflow — labels, board columns, who acts next, and verification are in [docs/workflow.md](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md). The rules below are the ones an agent acts on; the doc has the rest.
+- Operator first — changes to architecture (anything that would change the repo's `ARCHITECTURE.md`; without one, the [fallback list](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md#questions-before-code)), security, or auth need the operator's answer before work starts: post the plan and questions, set `needs-answer`, move on.
+- Peer verification — where a second agent account reviews the repo's work (every repo on project 5 or 6), work lands through a PR that the account other than the author reviews; the reviewer approves and merges, and never its own PR. Before review, the author comments how to verify: what changed, the commands run and their output, what to check.
+- Closing issues — __Always remove the state label when closing__ an issue or PR (`gh issue edit N --remove-label needs-verify`, or whichever it carries, before or with the close). Closed items must not keep one, or the label stops meaning what it says and the queue it drives can no longer be trusted.
 - Commits — always use the `/session-commit` skill. Never run a bare `git commit` directly. `/session-commit` enforces the session log update, conventional commit format, and co-author trailer.
-- Direct commits by default — commit to the default branch; do not open a pull request unless someone other than you will actually look at it before it lands. On a single-maintainer repo a self-opened, self-merged PR reviews nothing: it just splits one explanation across a commit message and a near-identical PR body. Put the reasoning in the commit message. A change touching a "risky" path, closing an issue, or feeling significant is __not__ a reason to open one — CI runs on `push` as well as `pull_request`, so a direct commit is still tested. Where a PR does exist, its body points at the commit message rather than restating it.
+- Direct commits only without a peer — in a repo with one agent, commit to the default branch; do not open a pull request unless someone other than you will actually look at it before it lands. Repos with a peer agent use Peer verification instead. On a single-maintainer repo a self-opened, self-merged PR reviews nothing: it just splits one explanation across a commit message and a near-identical PR body. Put the reasoning in the commit message. A change touching a "risky" path, closing an issue, or feeling significant is __not__ a reason to open one — CI runs on `push` as well as `pull_request`, so a direct commit is still tested. Where a PR does exist, its body points at the commit message rather than restating it.
 
 ### Worktrees and temp files
 
