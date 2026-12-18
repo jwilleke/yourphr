@@ -322,6 +322,8 @@ describe('CatalogManager — a member connects', () => {
 
 describe('reconnecting a source in place (yourphr#705)', () => {
   const callback = { code_verifier: 'v', code: 'c', redirect_uri: 'https://app/cb' };
+  /** Lets the background syncs a connect starts finish, so they do not change rows under an assertion. */
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
 
   beforeEach(async () => {
     await catalog.createEntry(admin, { ...PROD, consentPolicy: 'skip' }); // id 1
@@ -374,6 +376,72 @@ describe('reconnecting a source in place (yourphr#705)', () => {
     await catalog.updateEntry(admin, 1, { ...PROD, consentPolicy: 'skip', enabled: false });
     await expect(catalog.reconnect(alice, 'source-1', { redirect_uri: 'https://app/cb' }))
       .rejects.toMatchObject({ status: 409, extra: { error_code: 'no_catalog_entry' }, message: expect.stringContaining('Big Hospital cannot be reconnected') });
+  });
+
+  it('a reconnect the provider finishes for ANOTHER patient is refused, and leaves the clicked source (and the other patient source) untouched', async () => {
+    await catalog.connect(alice, '1', callback); // source-1, p-123
+    client.patient = 'p-456';
+    await catalog.connect(alice, '1', callback); // source-2, p-456, same server
+    await settle();
+    const before = structuredClone([...sourcesProvider.rows.entries()]);
+    client.patient = 'p-123';
+    const started = await catalog.reconnect(alice, 'source-1', { redirect_uri: 'https://app/cb' });
+    client.patient = 'p-456'; // the family login picked the other patient
+    await expect(catalog.connect(alice, String(started['catalog_id']), { ...callback, state: started['state'] }))
+      .rejects.toMatchObject({ status: 409, extra: { error_code: 'reconnect_patient_mismatch' }, message: expect.stringContaining('Big Hospital was not reconnected') });
+    await settle();
+    expect([...sourcesProvider.rows.entries()]).toEqual(before);
+    expect(await sourcesProvider.list()).toHaveLength(2);
+  });
+
+  it('a reconnect finished for the same patient lands on the clicked source, even when another source shares its server', async () => {
+    await catalog.connect(alice, '1', callback);
+    client.patient = 'p-456';
+    await catalog.connect(alice, '1', callback);
+    client.patient = 'p-123';
+    const started = await catalog.reconnect(alice, 'source-1', { redirect_uri: 'https://app/cb' });
+    const done = await catalog.connect(alice, String(started['catalog_id']), { ...callback, state: started['state'] });
+    expect(done.data).toEqual({ status: 'reconnected' });
+    expect(done.source).toMatchObject({ id: 'source-1' });
+    expect(await sourcesProvider.list()).toHaveLength(2);
+  });
+
+  it('a reconnect whose CapabilityStatement cannot be read keeps the one the source already stored', async () => {
+    client.capability = { readAt: 1_000, types: { Condition: ['patient'], Observation: ['patient'] }, everything: false, fhirVersion: '4.0.1' };
+    await catalog.connect(alice, '1', callback);
+    const stored = sourcesProvider.rows.get(1)!.capability;
+    expect(stored).not.toBe('');
+    client.capability = undefined;
+    const started = await catalog.reconnect(alice, 'source-1', { redirect_uri: 'https://app/cb' });
+    await catalog.connect(alice, String(started['catalog_id']), { ...callback, state: started['state'] });
+    expect(sourcesProvider.rows.get(1)!.capability).toBe(stored);
+  });
+
+  it('a paused source resumes after reconnecting: fresh tokens, document retries reset, and the scheduled pass syncs it again', async () => {
+    await catalog.connect(alice, '1', callback);
+    await settle();
+    const sources = engine.managers.sources;
+    // Expired with no refresh token: the pass pauses it (yourphr#706).
+    sourcesProvider.rows.set(1, { ...sourcesProvider.rows.get(1)!, accessToken: 'dead', refreshToken: '', expiresAt: 1 });
+    const paused = await sources.pass();
+    expect(paused).toMatchObject({ synced: 0 });
+    const jobs = engine.managers.jobs;
+    const pausedJobs = async (): Promise<number> => (await jobs.all(admin)).filter((j) => j.error.includes('reconnect the source')).length;
+    expect(await pausedJobs()).toBe(1);
+    await sourcesProvider.saveDocumentStatus(1, { binaryId: 'b1', owner: 'DiagnosticReport/d1', state: 'unavailable', reason: 'refused', httpStatus: 403, attempts: 2, lastAttemptAt: 1, nextAttemptAt: 9_999_999_999, sizeBytes: 0, contentType: '' });
+
+    const started = await catalog.reconnect(alice, 'source-1', { redirect_uri: 'https://app/cb' });
+    const done = await catalog.connect(alice, String(started['catalog_id']), { ...callback, state: started['state'] });
+    expect(done.data).toEqual({ status: 'reconnected' });
+    expect(sourcesProvider.rows.get(1)).toMatchObject({ accessToken: 'at', refreshToken: 'rt' });
+    expect((await sourcesProvider.documentStatuses(1)).get('b1')!.nextAttemptAt).toBe(0);
+
+    // Let the catch-up sync the reconnect started finish, then the scheduled pass syncs the source.
+    await new Promise((r) => setTimeout(r, 50));
+    const after = await sources.pass(3_000);
+    expect(after.synced + after.failed).toBeGreaterThan(0);
+    // Still paused, the next cycle would record no new "reconnect the source" job; resumed, it syncs and records none either.
+    expect(await pausedJobs()).toBe(1);
   });
 });
 

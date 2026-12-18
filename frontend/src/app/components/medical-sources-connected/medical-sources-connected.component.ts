@@ -40,6 +40,10 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
   private eventSubs: Subscription[] = []
   private jobPollId: ReturnType<typeof setInterval> | null = null
   private readonly jobPollMs = 5000
+  // Reconnect (yourphr#705): the latest job each reconnected source had BEFORE the reconnect. Until the
+  // catch-up sync records a newer job, that old one (often the failure that paused it) says nothing
+  // about the reconnect, so the progress check must not read it as this sync's outcome.
+  private preReconnectJob: Record<string, string | undefined> = {}
 
   constructor(
     private fastenApi: FastenApiService,
@@ -123,6 +127,7 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
   /** Clear in-progress / failed indicators for a source id (#1157: never keyed by brand). */
   private clearSourceStatus(sourceId: string): void {
     if (!sourceId) { return }
+    delete this.preReconnectJob[sourceId]
     delete this.status[sourceId]
   }
 
@@ -171,6 +176,12 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
             listItem.source.latest_background_job = source.latest_background_job
           }
 
+          if (source.id in this.preReconnectJob) {
+            if (this.jobKey(source.latest_background_job) === this.preReconnectJob[source.id]) {
+              continue // still the job from before the reconnect: keep showing progress
+            }
+            delete this.preReconnectJob[source.id]
+          }
           if (jobStatus === 'STATUS_FAILED') {
             this.status[source.id] = 'failed'
           } else if (jobStatus === 'STATUS_DONE' || jobStatus === 'STATUS_READY' || !jobStatus) {
@@ -311,7 +322,9 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
         notify(ToastType.Error, `Reconnecting ${source.display} failed: ${formatSmartConnectFailure(lastErr)}`, true)
         return
       }
+      this.preReconnectJob[source.id] = this.jobKey(source.latest_background_job)
       this.status[source.id] = "token"
+      this.refreshConnectedSources()
       notify(ToastType.Success, `Reconnected ${source.display}. Syncing in the background; your records stay where they are.`)
       this.ensureJobPoll()
     } catch (err) {
@@ -319,6 +332,23 @@ export class MedicalSourcesConnectedComponent implements OnInit, OnDestroy {
       delete this.status[source.id]
       notify(ToastType.Error, `Could not reconnect ${source.display}: ${formatSmartConnectFailure(err)}`, true)
     }
+  }
+
+  private jobKey(job: Source['latest_background_job']): string | undefined {
+    return job ? `${job.job_status ?? ''}|${String(job.done_time ?? '')}|${String(job.created_at ?? '')}` : undefined
+  }
+
+  /** Re-reads the connected sources into the tiles (after a reconnect), keeping each tile's brand and patient name. */
+  private refreshConnectedSources(): void {
+    this.fastenApi.getSources().subscribe({
+      next: (results) => {
+        for (const fresh of results as Source[]) {
+          const item = this.connectedSourceList.find((i) => i.source?.id === fresh.id)
+          if (item) { item.source = fresh }
+        }
+      },
+      error: () => { /* the progress poll re-reads them anyway */ },
+    })
   }
 
   public sourceSyncHandler(source: Source){
