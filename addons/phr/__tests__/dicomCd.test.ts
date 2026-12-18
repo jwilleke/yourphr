@@ -263,3 +263,123 @@ describe('end-to-end DICOM CD zip import & SHA-256 dedup through documentShim + 
     expect(vault.size).toBe(2);
   });
 });
+
+describe('real ICE path: files as the engine unpacks them from a zip (yourphr#1171, review of #1200)', () => {
+  let db: Db & { close(): void };
+  let phr: PhrManager;
+
+  beforeEach(() => {
+    db = openAddonTestDatabase<Db & { close(): void }>('phr', { migrations: PHR_MIGRATIONS, ledgerTable: PHR_LEDGER_TABLE }, { slug: 'phr', defaults });
+    const host = buildAddonHost('phr', defaults);
+    const sink = { logAuditEvent: async () => 'id', flushAuditQueue: async () => {} };
+    const decide = async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] });
+    phr = new PhrManager({
+      store: new PhrRecordStore(db),
+      decide,
+      recordAudit: (e) => host.recordAuditEvent(sink, e),
+      host,
+      optedIn: async () => null,
+      identityOf: async (c) => 'urn:test:' + c.username,
+      usernameOf: async (id) => id.replace('urn:test:', '')
+    });
+  });
+
+  afterEach(() => db.close());
+
+  /**
+   * One unzipped member as ngdpbase's engine hands it on (src/ice/fileHandling.ts
+   * expandUploads): named archive.zip/inner/path, with the archive view (#2118).
+   */
+  function member(archiveName: string, paths: string[], p: string, bytes: Buffer): IceItem {
+    return {
+      kind: 'file',
+      name: archiveName + '/' + p,
+      mediaType: 'application/octet-stream',
+      bytes,
+      archive: { name: archiveName, path: p, paths, read: () => undefined }
+    };
+  }
+
+  async function documentTitles(): Promise<string[]> {
+    const rows = db.prepare("SELECT content FROM phr_resources WHERE resource_type = 'DocumentReference' AND deleted = 0").all() as Array<{ content: string }>;
+    return rows.map((r) => (JSON.parse(r.content) as { content: Array<{ attachment: { title: string } }> }).content[0]!.attachment.title);
+  }
+
+  it('gives SERIES1/IM00001 and SERIES2/IM00001 distinct vault names and titles through keepOriginal, the document shim and receive', async () => {
+    const vault = new Map<string, { name: string; bytes: Buffer }>();
+    const receiver = healthRecordsReceiver({
+      records: () => phr,
+      healthRecordsOn: async () => true,
+      decide: async (): Promise<Decision> => ({ permit: true, applicable: true, reason: 'test-allow', policyIds: [] }),
+      pendingConsent: async () => [],
+      keepInVault: async (file) => {
+        const id = sha256(file.bytes);
+        if (!vault.has(id)) vault.set(id, { name: file.name, bytes: file.bytes });
+        return id;
+      }
+    });
+    const shim = documentShim();
+    const paths = ['AUTORUN.INF', 'DICOMDIR', 'DICOM/SERIES1/IM00001', 'DICOM/SERIES2/IM00001'];
+    const files = [
+      member('imaging-cd.zip', paths, 'DICOM/SERIES1/IM00001', syntheticDicom(10)),
+      member('imaging-cd.zip', paths, 'DICOM/SERIES2/IM00001', syntheticDicom(20))
+    ];
+
+    for (const file of files) {
+      expect(shim.accepts.canRead?.(file)).toBe(true);
+      const kept = await receiver.keepOriginal!(file, user('alice'), {} as OriginalKeep);
+      expect(kept.status).toBe('stored');
+      const readOut = await shim.read!(file, tools);
+      const info: ReceiveInfo = {
+        runId: 'run-real-path',
+        source: { name: file.name, sha256: sha256(file.bytes!) },
+        chain: ['phr.document'],
+        original: { name: file.name, ref: kept.ref!, sha256: sha256(file.bytes!) }
+      };
+      expect((await receiver.receive(readOut.items[0]!, user('alice'), info)).status).toBe('stored');
+    }
+
+    const vaultNames = [...vault.values()].map((v) => v.name);
+    expect(vault.size).toBe(2);
+    expect(new Set(vaultNames).size).toBe(2);
+    for (const n of vaultNames) expect(n).toMatch(/\.dcm$/);
+
+    const titles = await documentTitles();
+    expect(titles).toHaveLength(2);
+    expect(new Set(titles).size).toBe(2);
+    // The vault name and the DocumentReference title agree for each slice.
+    expect([...titles].sort()).toEqual([...vaultNames].sort());
+  });
+
+  it('does not take imaging-CD viewer junk or DICOMDIR as documents', () => {
+    const shim = documentShim();
+    const junk: Array<[string, Buffer]> = [
+      ['AUTORUN.INF', Buffer.from('[autorun]')],
+      ['VIEWER/StartViewer.exe', Buffer.from('MZ_SYNTHETIC')],
+      ['VIEWER/helper.dll', Buffer.from('DLL_SYNTHETIC')],
+      ['DICOMDIR', syntheticDicom(0)],
+      ['DICOM/DICOMDIR', syntheticDicom(0)]
+    ];
+    for (const [p, bytes] of junk) {
+      expect(shim.accepts.canRead?.(member('imaging-cd.zip', [p], p, bytes)), p).toBe(false);
+    }
+    expect(shim.accepts.canRead?.(member('imaging-cd.zip', ['DICOM/IM00001'], 'DICOM/IM00001', syntheticDicom(1)))).toBe(true);
+  });
+
+  it('does not drop a dot-named folder: OS noise (__MACOSX/, ._*, .DS_Store) is the engine noise list\'s', () => {
+    const pdf = Buffer.from('%PDF-1.4 synthetic');
+    expect(documentKind({ name: 'records/.notes/report.pdf', mediaType: 'application/pdf', bytes: pdf })?.contentType).toBe('application/pdf');
+    expect(isArchiveClutter('records/.notes/report.pdf')).toBe(false);
+    expect(isArchiveClutter('__MACOSX/DICOM/._IM00001')).toBe(false);
+    expect(isArchiveClutter('DICOM/.DS_Store')).toBe(false);
+  });
+
+  it('has no zip reader of its own: the engine unpacks zips', async () => {
+    const docs = await import('../importers/documents.js') as Record<string, unknown>;
+    const cd = await import('../importers/dicomCd.js') as Record<string, unknown>;
+    for (const name of ['readZipEntries', 'inspectDicomCdZip', 'inspectDicomCdEntries', 'isZip']) {
+      expect(docs[name], name).toBeUndefined();
+      expect(cd[name], name).toBeUndefined();
+    }
+  });
+});
