@@ -29,6 +29,9 @@
 import { createHash } from 'node:crypto';
 import type { IceItem, IceShim, KeptOriginal } from '@jwilleke/ngdpbase-types';
 import { PHR_RECEIVER } from './shims.js';
+import { isArchiveClutter, isDicomDir, normalizeDicomFilename, isZip, readZipEntries, inspectDicomCdEntries, inspectDicomCdZip } from './dicomCd.js';
+export { isArchiveClutter, isDicomDir, normalizeDicomFilename, isZip, readZipEntries, inspectDicomCdEntries, inspectDicomCdZip };
+export type { ZipEntry, ZipReadOptions, DicomCdSlice, DicomCdInspection } from './dicomCd.js';
 
 /** The kind of item the document shim produces: one kept file, described. */
 export const PHR_DOCUMENT_KIND = 'phr.document';
@@ -68,7 +71,8 @@ export function isDicom(bytes: Buffer | undefined): boolean {
  * one. PDF and images: core's type (`item.mediaType`) alone, never the name or
  * phr's own look at the bytes. DICOM: the local signature check.
  */
-export function documentKind(item: Pick<IceItem, 'mediaType' | 'bytes'>): DocumentKind | undefined {
+export function documentKind(item: Pick<IceItem, 'mediaType' | 'bytes'> & { name?: string }): DocumentKind | undefined {
+  if (item.name && (isArchiveClutter(item.name) || isDicomDir(item.name))) return undefined;
   const type = (item.mediaType ?? '').toLowerCase().split(';')[0].trim();
   const label = BY_CORE_TYPE[type];
   if (label) return { contentType: type, label };
@@ -124,7 +128,7 @@ export function documentShim(): IceShim {
  * the SHA-256 is kept as an identifier.
  */
 export function documentReference(data: PhrDocumentData, original: KeptOriginal, name: string): Record<string, unknown> {
-  const title = name.split('/').pop()?.trim() || 'Uploaded file';
+  const title = data.contentType === DICOM_TYPE ? normalizeDicomFilename(name) : (name.split('/').pop()?.trim() || 'Uploaded file');
   return {
     resourceType: 'DocumentReference',
     id: `upload-doc-${original.sha256.slice(0, 40)}`,

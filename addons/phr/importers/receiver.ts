@@ -21,7 +21,7 @@ import type { ActorContext, Decision, IceItem, IceReceiver, OriginalKeep, Receiv
 import type { PhrCaller, PhrManager } from '../managers/PhrManager.js';
 import type { HealthRecordsOn } from '../preferences.js';
 import { PHR_FILE_KIND, type PhrFileData } from './shims.js';
-import { DICOM_TYPE, DOCUMENT_TYPES, PHR_DOCUMENT_KIND, documentReference, isDicom, type PhrDocumentData } from './documents.js';
+import { DICOM_TYPE, DOCUMENT_TYPES, PHR_DOCUMENT_KIND, documentReference, isDicom, normalizeDicomFilename, type PhrDocumentData } from './documents.js';
 
 /** The import's records keep one source, so the same records from a later import land on the same phr ids. */
 export const IMPORT_SOURCE_ID = 'folder';
@@ -82,10 +82,11 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
       const why = await whyNot(ctx);
       if (why) return refused(why);
       const bytes = original.bytes ?? Buffer.from(original.text ?? '', 'utf8');
-      const name = original.name.split('/').pop() || original.name;
+      const dicom = isDicom(bytes);
+      const name = dicom ? normalizeDicomFilename(original.name) : (original.name.split('/').pop() || original.name);
       // The engine types every file, including each one from inside a zip (ngdpbase#2061).
       // sniffMime does not know DICOM yet (ngdpbase#2726): a DICOM file is kept as one.
-      const mediaType = isDicom(bytes) ? DICOM_TYPE : original.mediaType;
+      const mediaType = dicom ? DICOM_TYPE : original.mediaType;
       try {
         const ref = await deps.keepInVault({ name, bytes, ...(mediaType ? { mediaType } : {}) }, ctx, keep);
         return { status: 'stored', ref };
