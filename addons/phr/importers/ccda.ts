@@ -36,6 +36,8 @@ import { createHash } from 'node:crypto';
 import { convertCcdaToFhir, convertXmlToCcda } from '@medplum/ccda';
 import type { Ccda } from '@medplum/ccda';
 import { isNarrativeRefStub, NARRATIVE_REF_EXTENSION } from '../display.js';
+import { applyNegations, applyOthQuantities, collectNegatedEntries, collectOthQuantities, normalizeVitalLoincAliases, VITAL_LOINC_ALIASES, type CcdaDiagnostic } from './ccdaNormalize.js';
+export { VITAL_LOINC_ALIASES, type CcdaDiagnostic };
 
 /** One kind of part the converter left out: a section template it has no mapping for, and how many of its entries were skipped. Ids only, never content. */
 export interface SkippedTemplate {
@@ -47,7 +49,7 @@ export interface SkippedTemplate {
 }
 
 export type CcdaResult =
-  | { ok: true; resources: Record<string, unknown>[]; partial?: string; skipped?: SkippedTemplate[] }
+  | { ok: true; resources: Record<string, unknown>[]; partial?: string; skipped?: SkippedTemplate[]; diagnostics?: CcdaDiagnostic[] }
   | { ok: false; reason: string };
 
 /** What kind of XML this is, from its root element. Only a C-CDA is read; CCR is yourphr#941. */
@@ -71,8 +73,13 @@ export function readCcda(xml: string): CcdaResult {
   } catch {
     return { ok: false, reason: 'C-CDA, but not well-formed XML' };
   }
-  dropUnzonedTimes(ccda);
-  readDischargeMedicationsAsMedications(ccda);
+  const diagnostics: CcdaDiagnostic[] = [];
+  const unzonedCount = dropUnzonedTimes(ccda);
+  if (unzonedCount > 0) diagnostics.push({ kind: 'unzoned-times-truncated', count: unzonedCount });
+  const dischargeCount = readDischargeMedicationsAsMedications(ccda);
+  if (dischargeCount > 0) diagnostics.push({ kind: 'discharge-medications-unwrapped', count: dischargeCount });
+  const othRefs = collectOthQuantities(ccda);
+  const negRefs = collectNegatedEntries(ccda);
   let bundle: { entry?: { resource?: unknown }[] };
   let partial: string | undefined;
   let skipped: SkippedTemplate[] | undefined;
@@ -93,11 +100,19 @@ export function readCcda(xml: string): CcdaResult {
     .map((e) => e.resource)
     .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null && typeof (r as Record<string, unknown>).resourceType === 'string');
   if (resources.length === 0) return { ok: false, reason: 'C-CDA, but no records in it' };
-  if (!ccda.effectiveTime?.some((t) => typeof t['@_value'] === 'string' && t['@_value'] !== '')) markUndated(resources);
+  if (!ccda.effectiveTime?.some((t) => typeof t['@_value'] === 'string' && t['@_value'] !== '')) { markUndated(resources); diagnostics.push({ kind: 'undated-composition', count: 1 }); }
+  const othCount = applyOthQuantities(resources, othRefs);
+  if (othCount > 0) diagnostics.push({ kind: 'oth-quantity-recovered', count: othCount });
+  const negations = applyNegations(resources, negRefs);
+  for (const [resourceType, count] of negations.preserved) diagnostics.push({ kind: 'negation-preserved', resourceType, count });
+  for (const [resourceType, count] of negations.unmatched) diagnostics.push({ kind: 'negation-unmatched', resourceType, count });
+  if (skipped?.length) { for (const s of skipped) diagnostics.push({ kind: 'skipped-template', templateId: s.templateId, entryKind: s.entryKind, count: s.entries }); }
   // Ids come first: they hash the record's content, and a record read before this fix must keep its id.
   const stable = withStableIds(resources, patientIdOf(ccda, xml));
   resolveNarrativeRefs(stable, narrativeTexts(xml));
-  return { ok: true, resources: stable, ...(partial ? { partial } : {}), ...(skipped?.length ? { skipped } : {}) };
+  const aliased = normalizeVitalLoincAliases(stable);
+  for (const [fromCode, info] of aliased) diagnostics.push({ kind: 'vital-loinc-aliased', fromCode, toCode: info.toCode, count: info.count });
+  return { ok: true, resources: stable, ...(partial ? { partial } : {}), ...(skipped?.length ? { skipped } : {}), ...(diagnostics.length > 0 ? { diagnostics } : {}) };
 }
 
 /** The most unsupported templates one document is checked for; past it, the note says there may be more. */
@@ -248,32 +263,37 @@ const DISCHARGE_MEDICATION_ACT = '2.16.840.1.113883.10.20.22.4.35';
  * and the Medications mapping reads only the administration, so the act is
  * unwrapped to it (yourphr#1103).
  */
-function readDischargeMedicationsAsMedications(ccda: Ccda): void {
+function readDischargeMedicationsAsMedications(ccda: Ccda): number {
+  let count = 0;
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) { node.forEach(walk); return; }
     if (!node || typeof node !== 'object') return;
     const obj = node as Record<string, unknown>;
     if (Array.isArray(obj.templateId)) {
       for (const t of obj.templateId as Record<string, unknown>[]) {
-        if (t['@_root'] === DISCHARGE_MEDICATIONS_SECTION) { t['@_root'] = MEDICATIONS_SECTION; unwrapDischargeActs(obj); }
+        if (t['@_root'] === DISCHARGE_MEDICATIONS_SECTION) { t['@_root'] = MEDICATIONS_SECTION; count += unwrapDischargeActs(obj); }
       }
     }
     for (const [k, v] of Object.entries(obj)) if (!k.startsWith('@_')) walk(v);
   };
   walk(ccda.component);
+  return count;
 }
 
 /** Replace each Discharge Medication act entry in a section by the administrations nested in it. */
-function unwrapDischargeActs(section: Record<string, unknown>): void {
-  if (!Array.isArray(section.entry)) return;
+function unwrapDischargeActs(section: Record<string, unknown>): number {
+  if (!Array.isArray(section.entry)) return 0;
+  let unwrapped = 0;
   section.entry = (section.entry as Record<string, unknown>[]).map((entry) => {
     const [act] = Array.isArray(entry.act) ? (entry.act as Record<string, unknown>[]) : [];
     const isDischargeAct = Array.isArray(act?.templateId) && (act.templateId as Record<string, unknown>[]).some((t) => t['@_root'] === DISCHARGE_MEDICATION_ACT);
     if (!isDischargeAct) return entry;
     const nested = (Array.isArray(act.entryRelationship) ? (act.entryRelationship as Record<string, unknown>[]) : [])
       .flatMap((r) => (Array.isArray(r.substanceAdministration) ? (r.substanceAdministration as unknown[]) : []));
-    return nested.length > 0 ? { ...entry, act: undefined, substanceAdministration: nested } : entry;
+    if (nested.length > 0) { unwrapped += nested.length; return { ...entry, act: undefined, substanceAdministration: nested }; }
+    return entry;
   });
+  return unwrapped;
 }
 
 /** The elements that carry a point in time (HL7 TS) as `value`. */
@@ -282,15 +302,17 @@ const TIME_ELEMENTS = new Set(['effectiveTime', 'low', 'high', 'center', 'time',
 const UNZONED_TIME = /^(\d{8})\d{2}(?:\d{2}(?:\d{2}(?:\.\d+)?)?)?$/;
 
 /** A time stated without a time zone is kept as its date, so it is never read as UTC. */
-function dropUnzonedTimes(node: unknown, key = ''): void {
-  if (Array.isArray(node)) { node.forEach((n) => dropUnzonedTimes(n, key)); return; }
-  if (!node || typeof node !== 'object') return;
+function dropUnzonedTimes(node: unknown, key = ''): number {
+  if (Array.isArray(node)) return node.reduce((sum, n) => sum + dropUnzonedTimes(n, key), 0);
+  if (!node || typeof node !== 'object') return 0;
   const obj = node as Record<string, unknown>;
+  let count = 0;
   if (TIME_ELEMENTS.has(key) && typeof obj['@_value'] === 'string') {
     const day = obj['@_value'].match(UNZONED_TIME)?.[1];
-    if (day) obj['@_value'] = day;
+    if (day) { obj['@_value'] = day; count++; }
   }
-  for (const [k, v] of Object.entries(obj)) if (!k.startsWith('@_')) dropUnzonedTimes(v, k);
+  for (const [k, v] of Object.entries(obj)) if (!k.startsWith('@_')) count += dropUnzonedTimes(v, k);
+  return count;
 }
 
 /** A document with no date: Composition.date is required, so it is recorded as unknown, never as today. */
