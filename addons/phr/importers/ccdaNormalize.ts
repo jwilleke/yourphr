@@ -28,6 +28,7 @@ export type CcdaDiagnostic =
   | { kind: 'undated-composition'; count: number }
   | { kind: 'oth-quantity-recovered'; count: number }
   | { kind: 'negation-preserved'; resourceType: 'Immunization' | 'AllergyIntolerance' | 'MedicationRequest' | 'Procedure'; count: number }
+  | { kind: 'negation-unmatched'; resourceType: 'Immunization' | 'AllergyIntolerance' | 'MedicationRequest' | 'Procedure'; count: number }
   | { kind: 'vital-loinc-aliased'; fromCode: string; toCode: string; count: number };
 
 export interface OthQuantityRef {
@@ -38,10 +39,19 @@ export interface OthQuantityRef {
   code?: string;
 }
 
+export type NegatedResourceType = 'Immunization' | 'AllergyIntolerance' | 'MedicationRequest' | 'Procedure';
+
 export interface NegatedEntryRef {
-  resourceType: 'Immunization' | 'AllergyIntolerance' | 'MedicationRequest' | 'Procedure';
+  resourceType: NegatedResourceType;
   ids: string[];
   code?: string;
+  /**
+   * Position of the negated entry among the entries of its kind in document order, and how many
+   * entries of that kind the document has. Used only when the converter drops the entry ids and
+   * the converted records line up one-to-one with those entries (yourphr#1170 review).
+   */
+  ordinal?: number;
+  total?: number;
 }
 
 function extractCcdaIds(node: Record<string, unknown>): string[] {
@@ -182,84 +192,189 @@ function firstAllergenCode(obs: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
+/** The C-CDA elements each negated kind is read from, in the sections of that kind. */
+const NEGATION_ELEMENTS: Record<NegatedResourceType, readonly string[]> = {
+  Immunization: ['substanceAdministration'],
+  MedicationRequest: ['substanceAdministration'],
+  Procedure: ['procedure'],
+  AllergyIntolerance: ['observation']
+};
+
+function templateRoots(obj: Record<string, unknown>): Set<string> {
+  const out = new Set<string>();
+  const tids = Array.isArray(obj.templateId) ? (obj.templateId as Record<string, unknown>[]) : obj.templateId ? [obj.templateId] : [];
+  for (const t of tids) if (t && typeof t === 'object' && typeof (t as Record<string, unknown>)['@_root'] === 'string') out.add((t as Record<string, unknown>)['@_root'] as string);
+  return out;
+}
+
+const ALLERGY_OBSERVATION = '2.16.840.1.113883.10.20.22.4.7';
+
+/**
+ * Whether an element is an entry of this kind that @medplum/ccda turns into one record of that type.
+ * Allergy sections also hold reaction and severity observations, which are not allergies of their own.
+ */
+function isEntryOfKind(kind: NegatedResourceType, element: string, obj: Record<string, unknown>): boolean {
+  if (!NEGATION_ELEMENTS[kind].includes(element)) return false;
+  if (kind === 'AllergyIntolerance') return templateRoots(obj).has(ALLERGY_OBSERVATION);
+  return true;
+}
+
+function negatedRef(kind: NegatedResourceType, obj: Record<string, unknown>): NegatedEntryRef {
+  if (kind === 'Procedure') {
+    const code = (obj.code as Record<string, unknown> | undefined)?.['@_code'];
+    return { resourceType: kind, ids: extractCcdaIds(obj), ...(typeof code === 'string' ? { code } : {}) };
+  }
+  if (kind === 'AllergyIntolerance') return { resourceType: kind, ids: extractCcdaIds(obj), code: firstAllergenCode(obj) };
+  return { resourceType: kind, ids: extractCcdaIds(obj), code: firstMaterialCode(obj) };
+}
+
 /** Collect entries marked negationInd="true" across Immunizations, Allergies, Medications, and Procedures. */
 export function collectNegatedEntries(ccda: Ccda): NegatedEntryRef[] {
   const refs: NegatedEntryRef[] = [];
+  const entriesOfKind = new Map<NegatedResourceType, Record<string, unknown>[]>();
+  const sections: { section: Record<string, unknown>; kinds: NegatedResourceType[] }[] = [];
   for (const body of ccda.component?.structuredBody?.component ?? []) {
     for (const sec of body.section ?? []) {
       const section = sec as unknown as Record<string, unknown>;
       const roots = sectionTemplateRoots(section);
-      const isImm = roots.has(IMMUNIZATION_SECTION) || roots.has(IMMUNIZATION_SECTION_ALT);
-      const isAlg = roots.has(ALLERGY_SECTION) || roots.has(ALLERGY_SECTION_ALT);
-      const isMed = roots.has(MEDICATION_SECTION) || roots.has(MEDICATION_SECTION_ALT);
-      const isProc = roots.has(PROCEDURE_SECTION) || roots.has(PROCEDURE_SECTION_ALT);
-      if (!isImm && !isAlg && !isMed && !isProc) continue;
-
-      const walk = (node: unknown): void => {
-        if (Array.isArray(node)) { node.forEach(walk); return; }
-        if (!node || typeof node !== 'object') return;
-        const obj = node as Record<string, unknown>;
-        if (isImm && Array.isArray(obj.substanceAdministration)) {
-          for (const sa of obj.substanceAdministration as Record<string, unknown>[]) {
-            if (isNegated(sa)) refs.push({ resourceType: 'Immunization', ids: extractCcdaIds(sa), code: firstMaterialCode(sa) });
-          }
-        }
-        if (isMed && Array.isArray(obj.substanceAdministration)) {
-          for (const sa of obj.substanceAdministration as Record<string, unknown>[]) {
-            if (isNegated(sa)) refs.push({ resourceType: 'MedicationRequest', ids: extractCcdaIds(sa), code: firstMaterialCode(sa) });
-          }
-        }
-        if (isProc && Array.isArray(obj.procedure)) {
-          for (const proc of obj.procedure as Record<string, unknown>[]) {
-            if (isNegated(proc)) {
-              const code = (proc.code as Record<string, unknown> | undefined)?.['@_code'];
-              refs.push({ resourceType: 'Procedure', ids: extractCcdaIds(proc), ...(typeof code === 'string' ? { code } : {}) });
-            }
-          }
-        }
-        if (isAlg && Array.isArray(obj.observation)) {
-          for (const obs of obj.observation as Record<string, unknown>[]) {
-            if (isNegated(obs)) refs.push({ resourceType: 'AllergyIntolerance', ids: extractCcdaIds(obs), code: firstAllergenCode(obs) });
-          }
-        }
-        for (const [k, v] of Object.entries(obj)) if (!k.startsWith('@_')) walk(v);
-      };
-      walk(section.entry);
+      const kinds: NegatedResourceType[] = [];
+      if (roots.has(IMMUNIZATION_SECTION) || roots.has(IMMUNIZATION_SECTION_ALT)) kinds.push('Immunization');
+      if (roots.has(ALLERGY_SECTION) || roots.has(ALLERGY_SECTION_ALT)) kinds.push('AllergyIntolerance');
+      if (roots.has(MEDICATION_SECTION) || roots.has(MEDICATION_SECTION_ALT)) kinds.push('MedicationRequest');
+      if (roots.has(PROCEDURE_SECTION) || roots.has(PROCEDURE_SECTION_ALT)) kinds.push('Procedure');
+      if (kinds.length > 0) sections.push({ section, kinds });
     }
+  }
+
+  // Pass 1: every entry of each kind, in document order, so each negated entry knows its position.
+  const ordinals = new Map<Record<string, unknown>, { ordinal: number; kind: NegatedResourceType }>();
+  for (const { section, kinds } of sections) {
+    const walk = (node: unknown, element: string): void => {
+      if (Array.isArray(node)) { node.forEach((n) => walk(n, element)); return; }
+      if (!node || typeof node !== 'object') return;
+      const obj = node as Record<string, unknown>;
+      for (const kind of kinds) {
+        if (!isEntryOfKind(kind, element, obj)) continue;
+        const list = entriesOfKind.get(kind) ?? [];
+        if (!ordinals.has(obj)) {
+          ordinals.set(obj, { ordinal: list.length, kind });
+          list.push(obj);
+          entriesOfKind.set(kind, list);
+        }
+      }
+      for (const [k, v] of Object.entries(obj)) if (!k.startsWith('@_')) walk(v, k);
+    };
+    walk(section.entry, 'entry');
+  }
+
+  // Pass 2: the negated entries.
+  for (const { section, kinds } of sections) {
+    const walk = (node: unknown, element: string): void => {
+      if (Array.isArray(node)) { node.forEach((n) => walk(n, element)); return; }
+      if (!node || typeof node !== 'object') return;
+      const obj = node as Record<string, unknown>;
+      for (const kind of kinds) {
+        if (!isEntryOfKind(kind, element, obj) || !isNegated(obj)) continue;
+        const pos = ordinals.get(obj);
+        refs.push({
+          ...negatedRef(kind, obj),
+          ...(pos && pos.kind === kind ? { ordinal: pos.ordinal, total: entriesOfKind.get(kind)?.length ?? 0 } : {})
+        });
+      }
+      for (const [k, v] of Object.entries(obj)) if (!k.startsWith('@_')) walk(v, k);
+    };
+    walk(section.entry, 'entry');
   }
   return refs;
 }
 
-/** Ensure negated C-CDA entries stay clearly negative in FHIR and never import as given/completed/confirmed. */
-export function applyNegations(resources: Record<string, unknown>[], refs: readonly NegatedEntryRef[]): Map<NegatedEntryRef['resourceType'], number> {
-  const counts = new Map<NegatedEntryRef['resourceType'], number>();
-  if (refs.length === 0) return counts;
-  const remaining = [...refs];
+export interface NegationResult {
+  /** Negated entries applied, per resource type. */
+  preserved: Map<NegatedResourceType, number>;
+  /** Negated entries that matched no record, per resource type. */
+  unmatched: Map<NegatedResourceType, number>;
+}
+
+/**
+ * Ensure negated C-CDA entries stay clearly negative in FHIR and never import as given/completed/confirmed.
+ *
+ * Matching, most certain first:
+ *  1. Ids: every ref that carries ids is matched to the record whose identifiers carry one of them.
+ *  2. Position: @medplum/ccda keeps no ids on MedicationRequest and AllergyIntolerance, so a ref whose ids
+ *     match no record falls back to its position in document order, but only when no record of that type
+ *     carries ids (ids exist and disagree, so the record is a different entry) and the converted records
+ *     of that type line up one-to-one with the document's entries of that kind.
+ *  3. Code: only for a ref that has no ids at all, and only when exactly one unused record has that code.
+ * A ref that matches nothing is counted as unmatched, never guessed.
+ */
+export function applyNegations(resources: Record<string, unknown>[], refs: readonly NegatedEntryRef[]): NegationResult {
+  const preserved = new Map<NegatedResourceType, number>();
+  const unmatched = new Map<NegatedResourceType, number>();
+  if (refs.length === 0) return { preserved, unmatched };
+
+  const byType = new Map<NegatedResourceType, Record<string, unknown>[]>();
   for (const r of resources) {
-    const rt = r.resourceType as NegatedEntryRef['resourceType'];
+    const rt = r.resourceType as NegatedResourceType;
     if (rt !== 'Immunization' && rt !== 'AllergyIntolerance' && rt !== 'MedicationRequest' && rt !== 'Procedure') continue;
-    const idTokens = resourceIdTokens(r);
-    const codes = resourcePrimaryCodes(r);
-    const idx = remaining.findIndex((ref) => {
-      if (ref.resourceType !== rt) return false;
-      if (ref.ids.length > 0 && ref.ids.some((id) => idTokens.has(id))) return true;
-      if (ref.code && codes.has(ref.code)) return true;
-      return false;
+    const list = byType.get(rt) ?? [];
+    list.push(r);
+    byType.set(rt, list);
+  }
+  const used = new Set<Record<string, unknown>>();
+  const matched = new Map<NegatedEntryRef, Record<string, unknown>>();
+
+  // 1. Ids, across all refs first.
+  for (const ref of refs) {
+    if (ref.ids.length === 0) continue;
+    const hit = (byType.get(ref.resourceType) ?? []).find((r) => {
+      if (used.has(r)) return false;
+      const tokens = resourceIdTokens(r);
+      return ref.ids.some((id) => tokens.has(id));
     });
-    if (idx < 0) continue;
-    remaining.splice(idx, 1);
+    if (hit) { used.add(hit); matched.set(ref, hit); }
+  }
+
+  // 2. Position, for refs whose ids matched nothing and whose records carry no ids.
+  for (const ref of refs) {
+    if (matched.has(ref) || ref.ordinal === undefined || ref.total === undefined) continue;
+    const list = byType.get(ref.resourceType) ?? [];
+    if (list.length !== ref.total) continue;
+    if (list.some((r) => resourceIdTokens(r).size > 0)) continue;
+    const hit = list[ref.ordinal];
+    if (!hit || used.has(hit)) continue;
+    used.add(hit);
+    matched.set(ref, hit);
+  }
+
+  // 3. Code, only for refs without ids, and only when the code names exactly one unused record.
+  for (const ref of refs) {
+    if (matched.has(ref) || ref.ids.length !== 0 || !ref.code) continue;
+    const candidates = (byType.get(ref.resourceType) ?? []).filter((r) => !used.has(r) && resourcePrimaryCodes(r).has(ref.code!));
+    if (candidates.length !== 1) continue;
+    used.add(candidates[0]!);
+    matched.set(ref, candidates[0]!);
+  }
+
+  for (const ref of refs) {
+    const r = matched.get(ref);
+    const rt = ref.resourceType;
+    if (!r) { unmatched.set(rt, (unmatched.get(rt) ?? 0) + 1); continue; }
     if (rt === 'Immunization' || rt === 'Procedure') {
       r.status = 'not-done';
     } else if (rt === 'MedicationRequest') {
       r.doNotPerform = true;
       if (r.status === 'completed' || r.status === 'active') r.status = 'cancelled';
     } else if (rt === 'AllergyIntolerance') {
-      delete r.clinicalStatus;
+      // FHIR R4 ait-1: clinicalStatus is required unless verificationStatus is entered-in-error.
+      // Keep the stated clinicalStatus; a refuted allergy with none is recorded as inactive.
+      if (!r.clinicalStatus) {
+        r.clinicalStatus = { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical', code: 'inactive' }] };
+      }
       r.verificationStatus = { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/allergyintolerance-verification', code: 'refuted', display: 'Refuted' }] };
     }
-    counts.set(rt, (counts.get(rt) ?? 0) + 1);
+    preserved.set(rt, (preserved.get(rt) ?? 0) + 1);
   }
-  return counts;
+  return { preserved, unmatched };
 }
 
 /** Add canonical LOINC alias codings to vital-signs Observations while keeping raw provider codings intact. */

@@ -107,7 +107,8 @@ describe('C-CDA negationInd="true", nullFlavor, and multi-templateId (yourphr#11
     const proc = res.resources.find((r) => r.resourceType === 'Procedure')!;
     expect(imm.status).toBe('not-done');
     expect(imm.statusReason).toBeUndefined();
-    expect(alg.clinicalStatus).toBeUndefined();
+    // FHIR R4 ait-1: clinicalStatus stays (the converter's "active") on a refuted allergy; it is not deleted.
+    expect(((alg.clinicalStatus as { coding: Array<{ code: string }> }).coding)[0]!.code).toBe('active');
     expect(((alg.verificationStatus as { coding: Array<{ code: string }> }).coding)[0]!.code).toBe('refuted');
     expect(med.doNotPerform).toBe(true);
     expect(med.status).toBe('cancelled');
@@ -251,6 +252,27 @@ describe('C-CDA negation matching: id priority and unmatched refs (yourphr#1170,
     expect(algs).toHaveLength(2);
     expect(verifOf(algs[0]!)).toBe('confirmed');
     expect(verifOf(algs[1]!)).toBe('refuted');
+    // ait-1: the given allergy keeps active + confirmed; the refuted one keeps its clinicalStatus too.
+    expect(algs[0]!.clinicalStatus).toBeDefined();
+    expect(algs[1]!.clinicalStatus).toBeDefined();
+  });
+
+  it('records a refuted allergy that has no clinicalStatus as inactive, satisfying FHIR R4 ait-1', async () => {
+    const { applyNegations } = await import('../importers/ccdaNormalize.js');
+    const allergy: Record<string, unknown> = { resourceType: 'AllergyIntolerance', code: { coding: [{ code: '7980' }] } };
+    const result = applyNegations([allergy], [{ resourceType: 'AllergyIntolerance', ids: [], code: '7980' }]);
+    expect(result.preserved.get('AllergyIntolerance')).toBe(1);
+    expect(((allergy.clinicalStatus as { coding: Array<{ code: string }> }).coding)[0]!.code).toBe('inactive');
+    expect(verifOf(allergy)).toBe('refuted');
+  });
+
+  it('never falls back to code when a negated entry has ids that match no record', async () => {
+    const { applyNegations } = await import('../importers/ccdaNormalize.js');
+    const given: Record<string, unknown> = { resourceType: 'Immunization', status: 'completed', identifier: [{ system: 'urn:oid:1.2.3', value: 'given' }], vaccineCode: { coding: [{ code: '141' }] } };
+    const result = applyNegations([given], [{ resourceType: 'Immunization', ids: ['urn:oid:1.2.3|refused', 'refused'], code: '141' }]);
+    expect(given.status).toBe('completed');
+    expect(result.preserved.size).toBe(0);
+    expect(result.unmatched.get('Immunization')).toBe(1);
   });
 
   it('reports a negated entry that matches no record as a PHI-free negation-unmatched diagnostic', () => {

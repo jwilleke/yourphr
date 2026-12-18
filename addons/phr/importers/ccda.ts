@@ -103,8 +103,9 @@ export function readCcda(xml: string): CcdaResult {
   if (!ccda.effectiveTime?.some((t) => typeof t['@_value'] === 'string' && t['@_value'] !== '')) { markUndated(resources); diagnostics.push({ kind: 'undated-composition', count: 1 }); }
   const othCount = applyOthQuantities(resources, othRefs);
   if (othCount > 0) diagnostics.push({ kind: 'oth-quantity-recovered', count: othCount });
-  const negCounts = applyNegations(resources, negRefs);
-  for (const [resourceType, count] of negCounts) diagnostics.push({ kind: 'negation-preserved', resourceType, count });
+  const negations = applyNegations(resources, negRefs);
+  for (const [resourceType, count] of negations.preserved) diagnostics.push({ kind: 'negation-preserved', resourceType, count });
+  for (const [resourceType, count] of negations.unmatched) diagnostics.push({ kind: 'negation-unmatched', resourceType, count });
   if (skipped?.length) { for (const s of skipped) diagnostics.push({ kind: 'skipped-template', templateId: s.templateId, entryKind: s.entryKind, count: s.entries }); }
   // Ids come first: they hash the record's content, and a record read before this fix must keep its id.
   const stable = withStableIds(resources, patientIdOf(ccda, xml));
