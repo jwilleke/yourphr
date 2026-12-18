@@ -3,6 +3,8 @@
 #
 # Idempotent: ADDS or UPDATES the standard labels (name, color, description).
 # NEVER deletes labels — your repo-specific labels are left untouched.
+# RENAMES a retired label to its replacement first (see RENAMES), so issues keep it: a rename
+# carries the label on every issue, where creating the new name beside the old would split them.
 #
 # Usage:
 #   utility/sync-labels.sh                 # current repo (gh infers from cwd)
@@ -23,21 +25,42 @@ LABELS=(
   "P0|b60205|Broken — stop all work and fix it"
   "P1|d93f0b|Delivers value to the mission"
   "P2|fbca04|Nice to have"
-  "deferred|cccccc|Consciously postponed"
-  "needs-triage|ededed|Open issue awaiting a priority decision"
-  # --- State / type (additive) ---
-  "security|DC2626|Security: vulnerability alert or security feature work"
-  "in-review|0075ca|Shipped; awaiting operator verification"
-  "epic|3e4b9e|Container for work tracked in its own issues"
+  # --- State: why an issue is not being worked right now (at most one; none = ready) ---
+  "in-progress|1d76db|An agent is working on it"
+  "needs-answer|d876e3|Waiting on the operator to answer a question"
+  "needs-verify|0075ca|Done; needs a check a PR review cannot cover, such as a live run"
   "blocked|000000|Blocked on an external dependency or decision"
+  "deferred|cccccc|Consciously postponed"
+  # --- Type (additive) ---
+  "security|DC2626|Security: vulnerability alert or security feature work"
+  "epic|3e4b9e|Container for work tracked in its own issues"
   "dependencies|0366d6|Dependency updates (Dependabot)"
+)
+
+# old|new — a retired label and the label that replaces it.
+RENAMES=(
+  "in-review|needs-verify"
+  "question|needs-answer"
 )
 
 apply_to() {
   local repo_args=()
   [ -n "${1:-}" ] && repo_args=(-R "$1")
   echo "→ labels: ${1:-current repo}"
-  local spec name color desc
+  local existing spec old new
+  existing=$(gh label list --limit 500 --json name --jq '.[].name' ${repo_args[@]+"${repo_args[@]}"})
+  for spec in "${RENAMES[@]}"; do
+    IFS='|' read -r old new <<<"$spec"
+    if printf '%s\n' "$existing" | grep -qxF "$old"; then
+      if printf '%s\n' "$existing" | grep -qxF "$new"; then
+        echo "   ! both '$old' and '$new' exist — move issues from '$old' to '$new' by hand, then delete '$old'"
+      else
+        gh label edit "$old" --name "$new" ${repo_args[@]+"${repo_args[@]}"} >/dev/null
+        echo "   ↻ $old → $new"
+      fi
+    fi
+  done
+  local name color desc
   for spec in "${LABELS[@]}"; do
     IFS='|' read -r name color desc <<<"$spec"
     # ${repo_args[@]+...} — empty-safe on bash 3.2; a plain "${repo_args[@]}" aborts under set -u

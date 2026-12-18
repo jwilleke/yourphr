@@ -77,6 +77,25 @@ paste — no diffs, no logs, no stack traces.
   Every issue a prior session progressed has state you must pick up from, not redo.
 - Read `.claude/commands/work-alone.local.md` if it exists (see the end of this file).
 
+### Step 1b: Review others' pull requests
+
+Peers verify each other ([docs/workflow.md](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md#verification)),
+so pull requests waiting on a review come before new issue work. List open PRs with
+`gh pr list --state open --json number,author,reviewDecision,statusCheckRollup` and take those whose
+`reviewDecision` is `REVIEW_REQUIRED` and whose author is __not you__:
+
+- __The other agent account's PR:__ read the diff, the linked issue, and the author's *How to verify*
+  comment; run what it says. Approve and merge when every required check passes and it does what
+  the issue asks without duplicating code or docs that already exist. Otherwise request changes
+  with what is wrong.
+- __Dependabot, patch or minor:__ approve when every required check passes. Auto-merge, already
+  enabled by `dependabot-automerge.yml`, then merges it.
+- __Dependabot, major:__ review it like the other account's PR: read the release notes for breaking
+  changes and check this repo's use of what changed.
+- __Your own PR:__ never approve or merge it, whatever the checks say.
+
+Each review counts toward `max`. Record each under __Progressed__.
+
 ### Step 2: Pick the queue
 
 From `gh issue list --state open --limit 100 --json number,title,labels,assignees,updatedAt`, filtered
@@ -89,7 +108,8 @@ by the arguments, order by:
 
 Skip:
 
-- `deferred` and `in-review` — the operator has already placed them.
+- Any state label: `needs-answer`, `needs-verify`, `blocked`, `deferred` — each waits on someone
+  else — and `in-progress`, which another agent already holds.
 - Epics — work their child issues, not the container.
 - Issues already Stuck in the log, __unless__ you can make reversible progress without the parked
   answer. If you can, say so under the existing Stuck item rather than filing a new one.
@@ -101,7 +121,8 @@ speculative issues.
 
 ### Step 3: Work each issue — reversible only
 
-Read the whole issue, comments included; a late comment often overrides the body. Then:
+Read the whole issue, comments included; a late comment often overrides the body. Set `in-progress`
+on it when you start and clear it when you stop. Then:
 
 __Proceed__ without asking — the work can be undone by deleting a branch or a comment:
 
@@ -115,7 +136,7 @@ __Proceed__ without asking — the work can be undone by deleting a branch or a 
 
 __Stop and record under Stuck__ — any of these, whatever the arguments say:
 
-- merging, approving, closing, or marking a PR ready for review
+- merging, approving, closing, or marking a PR ready for review, except a review under Step 1b
 - pushing to the default branch, force-pushing, rewriting history, deleting a branch you did not
   create
 - releasing, tagging, publishing, deploying
@@ -124,7 +145,13 @@ __Stop and record under Stuck__ — any of these, whatever the arguments say:
 - changing security posture, credentials, permissions, or repo settings
 - a product or design choice the issue leaves open, where two reasonable readings lead to different
   work
+- an architecture, security, or auth change, as `AGENTS.md` defines them under *Approval and
+  closing*: the operator answers before any code. Post the plan and questions, not a branch
 - anything irreversible, or that you are not sure is reversible
+
+A Stuck item is also put on the issue, so the board shows it: clear `in-progress`, comment the question with your
+recommendation, stamped `work-alone <yyyy-MM-dd HH:mm>`, and set `needs-answer` (or `blocked` when
+an outside party must act). Then move to the next issue.
 
 A standing permission counts only when it is written down — in the issue, `AGENTS.md`, or
 `work-alone.local.md`. Absent that, there is none. When you are unsure, it goes under Stuck with a
