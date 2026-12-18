@@ -4870,10 +4870,10 @@ chokidar@^5.0.0:
   dependencies:
     readdirp "^5.0.0"
 
-chromatic@^18.17.0:
-  version "18.17.0"
-  resolved "https://registry.yarnpkg.com/chromatic/-/chromatic-18.17.0.tgz#af3e00271867736c65201eeeceb2674f3763359b"
-  integrity sha512-rmEHLyyloOhHXqBRb7Jg2rum8RUtLyR+9lcTek6o2q4y/pwU3ORlwaPUVXHVAwmCCUfvgc+IhrRm5NNMkn1swQ==
+chromatic@^18.19.1:
+  version "18.19.1"
+  resolved "https://registry.yarnpkg.com/chromatic/-/chromatic-18.19.1.tgz#ad803be6da9c87a412002923f36a2736c316f853"
+  integrity sha512-ejQXqLqce09Wb1SagdT9/lKKD1nntX2g6Y8ZonBl9y8RftjOTgP22lYmQLHJU0dYssGLWt+PjymlQIM4khAIqw==
   dependencies:
     semver "^7.3.5"
 
