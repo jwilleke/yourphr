@@ -20,8 +20,9 @@ Before proposing or starting anything, establish what already exists. This is th
 kit's __Don't Repeat Yourself__ protocol, and it is the first action of a session, not a courtesy
 check afterwards:
 
-- the `▶ Resume here` block at the top of `TODO.md` — where the last session stopped, and what it
-  left running or half-done
+- the board's In Progress column — the open issues labelled `in-progress`
+  (`gh issue list -l in-progress`) — and the latest comment starting `▶ Resume here` on each: where
+  the last session stopped, what it left running or half-done, and the next step
 - recent `git log`, and whether the working tree is clean
 - the related GitHub issue, including its comments — a decision may already be recorded there
 
