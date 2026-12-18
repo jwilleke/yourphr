@@ -21,7 +21,7 @@ import type { ActorContext, Decision, IceItem, IceReceiver, OriginalKeep, Receiv
 import type { PhrCaller, PhrManager } from '../managers/PhrManager.js';
 import type { HealthRecordsOn } from '../preferences.js';
 import { PHR_FILE_KIND, type PhrFileData } from './shims.js';
-import { DICOM_TYPE, DOCUMENT_TYPES, PHR_DOCUMENT_KIND, documentReference, isDicom, normalizeDicomFilename, type PhrDocumentData } from './documents.js';
+import { DICOM_TYPE, DOCUMENT_TYPES, PHR_DOCUMENT_KIND, documentReference, isDicom, dicomFilename, type PhrDocumentData } from './documents.js';
 
 /** The import's records keep one source, so the same records from a later import land on the same phr ids. */
 export const IMPORT_SOURCE_ID = 'folder';
@@ -83,7 +83,9 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
       if (why) return refused(why);
       const bytes = original.bytes ?? Buffer.from(original.text ?? '', 'utf8');
       const dicom = isDicom(bytes);
-      const name = dicom ? normalizeDicomFilename(original.name) : (original.name.split('/').pop() || original.name);
+      // The engine's item keeps the archive path and view, so slices from different
+      // folders with the same basename get distinct vault names (./dicomCd.ts).
+      const name = dicom ? dicomFilename(original) : (original.name.split('/').pop() || original.name);
       // The engine types every file, including each one from inside a zip (ngdpbase#2061).
       // sniffMime does not know DICOM yet (ngdpbase#2726): a DICOM file is kept as one.
       const mediaType = dicom ? DICOM_TYPE : original.mediaType;
@@ -109,7 +111,7 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
       if (item.kind === PHR_DOCUMENT_KIND) {
         // A document's bytes live only in the vault: with no original kept, there is nothing to point at.
         if (!info?.original) return refused('a document is kept as its original in your PHR vault: choose to keep originals');
-        file = { resources: [documentReference(item.data as PhrDocumentData, info.original, item.name)], skippedEntries: 0 };
+        file = { resources: [documentReference(item.data as PhrDocumentData, info.original, item)], skippedEntries: 0 };
       }
       try {
         const r = await phr.importFile(caller, file, IMPORT_SOURCE_ID);

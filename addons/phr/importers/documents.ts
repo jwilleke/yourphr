@@ -29,9 +29,9 @@
 import { createHash } from 'node:crypto';
 import type { IceItem, IceShim, KeptOriginal } from '@jwilleke/ngdpbase-types';
 import { PHR_RECEIVER } from './shims.js';
-import { isArchiveClutter, isDicomDir, normalizeDicomFilename, isZip, readZipEntries, inspectDicomCdEntries, inspectDicomCdZip } from './dicomCd.js';
-export { isArchiveClutter, isDicomDir, normalizeDicomFilename, isZip, readZipEntries, inspectDicomCdEntries, inspectDicomCdZip };
-export type { ZipEntry, ZipReadOptions, DicomCdSlice, DicomCdInspection } from './dicomCd.js';
+import { isCdViewerJunk, isDicomDir, dicomFilename, normalizeDicomFilename, type NamedFile } from './dicomCd.js';
+export { isCdViewerJunk, isDicomDir, dicomFilename, normalizeDicomFilename };
+export type { NamedFile, ArchiveView } from './dicomCd.js';
 
 /** The kind of item the document shim produces: one kept file, described. */
 export const PHR_DOCUMENT_KIND = 'phr.document';
@@ -72,7 +72,9 @@ export function isDicom(bytes: Buffer | undefined): boolean {
  * phr's own look at the bytes. DICOM: the local signature check.
  */
 export function documentKind(item: Pick<IceItem, 'mediaType' | 'bytes'> & { name?: string }): DocumentKind | undefined {
-  if (item.name && (isArchiveClutter(item.name) || isDicomDir(item.name))) return undefined;
+  // Imaging-CD viewer junk and the DICOMDIR index are not documents (./dicomCd.ts).
+  // OS noise never gets here: the engine drops it first (ngdpbase.import.engine.noise).
+  if (item.name && (isCdViewerJunk(item.name) || isDicomDir(item.name))) return undefined;
   const type = (item.mediaType ?? '').toLowerCase().split(';')[0].trim();
   const label = BY_CORE_TYPE[type];
   if (label) return { contentType: type, label };
@@ -115,7 +117,9 @@ export function documentShim(): IceShim {
         size: bytes.length,
         sha1: createHash('sha1').update(bytes).digest('base64')
       };
-      return { items: [{ kind: PHR_DOCUMENT_KIND, name: input.name, mediaType: kind.contentType, data }] };
+      // The archive view travels with the item, so the receiver can tell slices
+      // with the same basename in different folders apart (./dicomCd.ts).
+      return { items: [{ kind: PHR_DOCUMENT_KIND, name: input.name, mediaType: kind.contentType, data, ...(input.archive ? { archive: input.archive } : {}) }] };
     }
   };
 }
@@ -127,8 +131,9 @@ export function documentShim(): IceShim {
  * file's SHA-256, so importing the same file again is the same record, and
  * the SHA-256 is kept as an identifier.
  */
-export function documentReference(data: PhrDocumentData, original: KeptOriginal, name: string): Record<string, unknown> {
-  const title = data.contentType === DICOM_TYPE ? normalizeDicomFilename(name) : (name.split('/').pop()?.trim() || 'Uploaded file');
+export function documentReference(data: PhrDocumentData, original: KeptOriginal, file: string | NamedFile): Record<string, unknown> {
+  const named: NamedFile = typeof file === 'string' ? { name: file } : file;
+  const title = data.contentType === DICOM_TYPE ? dicomFilename(named) : (named.name.split('/').pop()?.trim() || 'Uploaded file');
   return {
     resourceType: 'DocumentReference',
     id: `upload-doc-${original.sha256.slice(0, 40)}`,
