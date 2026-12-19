@@ -1489,7 +1489,7 @@ export function createYourPhrServer(options: ServerOptions) {
           send(res, 202, {success: true, data: {importing: true}, source: result.source});
           return;
         }
-        const sourceMatch = url.pathname.match(/^\/api\/secure\/source\/([^/]+)(?:\/(summary|sync|disconnect|remove-data|export|reconnect))?$/);
+        const sourceMatch = url.pathname.match(/^\/api\/secure\/source\/([^/]+)(?:\/(summary|sync|disconnect|remove-data|export|reconnect|debug-probe|debug-documents))?$/);
         if (sourceMatch) {
           const id = decodeURIComponent(sourceMatch[1]!);
           const action = sourceMatch[2];
@@ -1517,6 +1517,19 @@ export function createYourPhrServer(options: ServerOptions) {
           if (!action && req.method === 'DELETE') {
             // Set and walk away (yourphr#905): 202 at once; the notice says when it is done.
             (await src.startRemoval(ctx, id, false)) ? send(res, 202, {success: true, data: {removing: true}}) : notFound();
+            return;
+          }
+          // Debug only: off unless yourphr.debug.source-probe.enabled, and only for the source's
+          // owner signed in (not through an agent token); the manager refuses everyone else. One
+          // read-only GET on the source's own FHIR server, and why each document was not fetched.
+          if (action === 'debug-probe' && req.method === 'GET') {
+            const answer = await src.debugProbe(ctx, id, url.searchParams.get('path') ?? '', url.searchParams.get('accept') ?? '');
+            answer === undefined ? notFound() : send(res, 200, {success: true, data: answer});
+            return;
+          }
+          if (action === 'debug-documents' && req.method === 'GET') {
+            const statuses = await src.debugDocuments(ctx, id);
+            statuses === undefined ? notFound() : send(res, 200, {success: true, data: statuses});
             return;
           }
           if (action === 'summary' && req.method === 'GET') {

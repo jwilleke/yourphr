@@ -17,7 +17,7 @@ import { BaseManager, type BackupData } from '../../framework/BaseManager.js';
 import type { Engine } from '../../framework/Engine.js';
 import { ApiContext, ApiError } from '../../framework/ApiContext.js';
 import { backgroundJobShape, type JobRecord } from '../../framework/managers/JobsManager.js';
-import type { BaseSourcesProvider, ConnectedSource, DynamicClient, NewSource, Reauthorization } from '../providers/BaseSourcesProvider.js';
+import type { BaseSourcesProvider, ConnectedSource, DocumentStatus, DynamicClient, NewSource, Reauthorization } from '../providers/BaseSourcesProvider.js';
 
 /**
  * Go's platform_type for a source nobody syncs: the records the patient writes, and every file
@@ -141,6 +141,12 @@ export interface SourcesOptions {
   log?: (line: string) => void;
   /** Lines only an operator chasing a problem wants (the log level at debug): one per referenced read. */
   debug?: (line: string) => void;
+  /**
+   * Whether a source's owner may ask its FHIR server one read-only question with its token
+   * (`debug-probe`) and read why each document was not fetched (`debug-documents`) — for finding
+   * out what a provider will serve. Off unless yourphr.debug.source-probe.enabled.
+   */
+  debugProbes?: () => boolean;
   events?: EventBus;
   /**
    * Formats an upload is converted FROM before import (yourphr#735) — ngdpbase's ImportManager
@@ -1102,6 +1108,42 @@ export class SourcesManager extends BaseManager {
     return `referenced records (doctors, places, organizations): ${read} read${refused ? `, ${refused} refused or missing (${byStatus}; first: ${firstRefusal})` : ''}${left ? `, ${left} left for the next sync` : ''}`;
   }
 
+  /**
+   * Debug only: one GET on the source's own FHIR server with its current token, the answer handed
+   * back as is — to find out what a provider serves, not to import. `target` is a
+   * path under the source's FHIR base (`DocumentReference?patient=...`) or an absolute URL under it;
+   * anything else is refused, so the token never leaves for another host. Nothing is stored. The
+   * token is used as stored: an expired one is refused rather than refreshed here, so a probe never
+   * races a sync's refresh — sync the source first.
+   */
+  async debugProbe(ctx: ApiContext, publicId: string, target: string, accept: string, now = Math.floor(Date.now() / 1000)): Promise<Record<string, unknown> | undefined> {
+    if (this.options.debugProbes?.() !== true) throw new ApiError(404, 'source probes are off (yourphr.debug.source-probe.enabled)');
+    if (ctx.viaToken) throw new ApiError(403, 'not through an agent token: sign in as the source\'s owner');
+    const s = await this.get(ctx, publicId);
+    if (!s) return undefined;
+    if (s.fhirBaseUrl === '' || s.accessToken === '') throw new ApiError(409, 'this source has no FHIR server or token to ask');
+    if (s.expiresAt < now + 60) throw new ApiError(409, 'the access token has expired or is about to; sync the source first');
+    const url = probeUrl(s.fhirBaseUrl, target);
+    if (!url) throw new ApiError(400, `not a path or URL under ${s.fhirBaseUrl}`);
+    const answer = await this.client.probe(s, s.accessToken, url, accept || 'application/fhir+json');
+    // The shape of the request only (yourphr#909): no record or source ids, no query string, which
+    // can carry patient ids and demographic search terms.
+    this.log(`debug-probe: ${ctx.actor} GET ${probeShape(s.fhirBaseUrl, url)} -> ${answer.status} (${answer.body.length} bytes)`);
+    const textual = /json|xml|text|html/i.test(answer.contentType);
+    return {
+      url, status: answer.status, content_type: answer.contentType, bytes: answer.body.length,
+      ...(textual ? { body: answer.body.toString('utf8') } : { body_base64: answer.body.toString('base64') }),
+    };
+  }
+
+  /** Debug only: every document of a source and where it stands, with the provider's reason (yourphr#776). */
+  async debugDocuments(ctx: ApiContext, publicId: string): Promise<DocumentStatus[] | undefined> {
+    if (this.options.debugProbes?.() !== true) throw new ApiError(404, 'source probes are off (yourphr.debug.source-probe.enabled)');
+    if (ctx.viaToken) throw new ApiError(403, 'not through an agent token: sign in as the source\'s owner');
+    const s = await this.get(ctx, publicId);
+    return s ? [...(await this.provider.documentStatuses(s.id)).values()] : undefined;
+  }
+
   /** Where a source's documents stand (yourphr#776) — counts by state, for the source page. */
   async documentCounts(ctx: ApiContext, publicId: string): Promise<Record<string, number> | undefined> {
     const s = await this.get(ctx, publicId);
@@ -1333,4 +1375,62 @@ export class SourcesManager extends BaseManager {
   }
 
   async restore(): Promise<void> { /* restored with the app database */ }
+}
+
+/**
+ * Where a debug probe may go: a path under the source's FHIR base, or an absolute URL under it,
+ * returned normalized (undefined when refused), so the source's token is only ever sent where the
+ * source's own reads already go.
+ *
+ * The check is made on the URL as it will be sent, not on the string: WHATWG URL parsing (what
+ * guardedFetch does) turns `\` into `/` and resolves `..`, so `Binary/..\..\token` would otherwise
+ * pass a string check and land outside the base. So the target is parsed against the base and its
+ * origin and path compared; and in the path (before `?`) a backslash, a dot segment, or a
+ * percent-encoded dot, slash or backslash is refused outright, since a proxy or server may decode
+ * those after the check. The query is left alone: values legitimately carry `%2F`
+ * (`ah-practice=Organization%2Fa-1.Practice-1`) and cannot move the request to another path.
+ */
+export function probeUrl(fhirBaseUrl: string, target: string): string | undefined {
+  const t = target.trim();
+  if (t === '') return undefined;
+  let base: URL;
+  try {
+    base = new URL(`${fhirBaseUrl.trim().replace(/\/+$/, '')}/`);
+  } catch {
+    return undefined;
+  }
+  const absolute = /^https?:\/\//i.test(t);
+  if (!absolute && (t.startsWith('/') || t.startsWith('\\'))) return undefined;
+  const rawPath = (absolute ? t.replace(/^https?:\/\/[^/?#\\]*/i, '') : t).split(/[?#]/, 1)[0] ?? '';
+  if (/\\|%2e|%2f|%5c/i.test(rawPath)) return undefined;
+  if (rawPath.split('/').some((seg) => seg === '..' || seg === '.')) return undefined;
+  let url: URL;
+  try {
+    url = new URL(t, base);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== base.protocol || url.origin !== base.origin || url.username !== '' || url.password !== '') return undefined;
+  const basePath = base.pathname.replace(/\/+$/, '');
+  if (!(url.pathname === basePath || url.pathname.startsWith(`${basePath}/`))) return undefined;
+  url.hash = '';
+  return url.href;
+}
+
+/**
+ * What a debug probe asked for, as the log may name it (yourphr#909: the route, never the ids): the
+ * resource type or operation, `/:id` for each further path segment, and `?…` for a query.
+ * `DocumentReference?patient=p-1` -> `DocumentReference?…`; `Binary/b-1` -> `Binary/:id`.
+ */
+export function probeShape(fhirBaseUrl: string, url: string): string {
+  let basePath = '';
+  let parsed: URL;
+  try {
+    basePath = new URL(fhirBaseUrl).pathname.replace(/\/+$/, '');
+    parsed = new URL(url);
+  } catch {
+    return '(unparseable)';
+  }
+  const [first = '', ...rest] = parsed.pathname.slice(basePath.length).split('/').filter((seg) => seg !== '');
+  return `${first}${rest.map(() => '/:id').join('')}${parsed.search !== '' ? '?…' : ''}`;
 }

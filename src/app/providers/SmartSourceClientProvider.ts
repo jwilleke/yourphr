@@ -5,7 +5,7 @@ import {
   type AttachmentRef, type ClientKey, type Endpoints, type SmartConfig, type SourceCapability,
 } from '../../sources/index.js';
 import { BaseSourceClientProvider, SourceClientError, type AuthorizationResult, type AuthorizationStart, type FetchReport, type RefreshedTokens, type SmartApp } from './BaseSourceClientProvider.js';
-import type { EgressPolicy, Transport } from '../../http/index.js';
+import { OutboundHttp, type EgressPolicy, type Transport } from '../../http/index.js';
 import type { ConnectedSource } from './BaseSourcesProvider.js';
 import type { RecordsWriter } from './BaseRecordsProvider.js';
 import type { Binary } from '@medplum/fhirtypes';
@@ -166,5 +166,12 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
 
   async fetchDocument(_source: ConnectedSource, accessToken: string, ref: AttachmentRef, maxBytes: number): Promise<Binary> {
     return fetchAttachment(ref, { accessToken, maxBytes, policy: this.options.policy, transport: this.options.transport });
+  }
+
+  override async probe(_source: ConnectedSource, accessToken: string, url: string, accept = 'application/fhir+json'): Promise<{ status: number; contentType: string; body: Buffer }> {
+    const http = new OutboundHttp({ policy: this.options.policy, transport: this.options.transport });
+    const r = await http.get(url, { headers: { authorization: `Bearer ${accessToken}`, accept } });
+    const type = r.headers['content-type'];
+    return { status: r.status, contentType: (Array.isArray(type) ? type[0] : type) ?? '', body: r.body };
   }
 }
