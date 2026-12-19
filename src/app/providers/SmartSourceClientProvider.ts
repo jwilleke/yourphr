@@ -149,13 +149,21 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
       }
       if (refused.length === fanOut.length) throw err; // nothing worked: the first refusal is the honest answer
       const said = refusalReason(err);
-      total.detail = `asked by ${fanOut[0]?.category === 'intent' ? 'intent' : 'category'} after ${said === '' ? 'a refusal' : `"${said}"`}: ${fanOut.length - refused.length} of ${fanOut.length} answered`
+      total.detail = `asked by ${fanOut[0]?.category === 'intent' || fanOut[0]?.category === 'date' ? fanOut[0].category : 'category'} after ${said === '' ? 'a refusal' : `"${said}"`}: ${fanOut.length - refused.length} of ${fanOut.length} answered`
         + (refused.length ? `, refused ${refused.join(', ')}` : '');
       return total;
     }
   }
 
   /** A document's `Binary`, read as the provider's own FHIR server serves it, with the source's token (yourphr#776). */
+  override readonly readsReferences = true;
+
+  /** A referenced Practitioner, PractitionerRole, Organization or Location, read by id (yourphr#280). */
+  override async readReferenced(source: ConnectedSource, accessToken: string, writer: RecordsWriter, type: string, id: string): Promise<FetchReport> {
+    const one = await syncResource(`${source.fhirBaseUrl}/${type}/${encodeURIComponent(id)}`, { writer, accessToken, policy: this.options.policy, transport: this.options.transport });
+    return { received: one.received, created: one.created, updated: one.updated, unchanged: one.unchanged, pages: one.pages };
+  }
+
   async fetchDocument(_source: ConnectedSource, accessToken: string, ref: AttachmentRef, maxBytes: number): Promise<Binary> {
     return fetchAttachment(ref, { accessToken, maxBytes, policy: this.options.policy, transport: this.options.transport });
   }

@@ -558,6 +558,13 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   if (unknown.length > 0) {
     appLog.warn(`config: keys with no effect: ${unknown.join(', ')}`);
   }
+  // The start-up level (yourphr.log.level); Admin -> Logs changes it until the next restart.
+  try {
+    const level = appLog.setLevel(config.getString('yourphr.log.level') || 'info');
+    if (level !== 'info') appLog.info(`log level: ${level}`);
+  } catch (err) {
+    appLog.warn(`log level: ${(err as Error).message}; staying at info`);
+  }
 
   // Now that configuration resolves, teach the logger which values must never appear in a line
   // (yourphr#638). This has to happen HERE and not in src/log: that module imports nothing, which
@@ -716,6 +723,7 @@ export async function openStores(dataDir: string, env: Record<string, string | u
     maxDocumentSeconds: config.getInt('yourphr.sync.max-document-seconds'),
     events,
     log: (line) => appLog.info(line),
+    debug: (line) => appLog.debug(line),
     debugProbes: () => config.getBool('yourphr.debug.source-probe.enabled'),
     converters: [cdaConverter, documentConverter],
   }));
