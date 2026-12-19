@@ -139,6 +139,8 @@ export interface SourcesOptions {
   /** Documents requested at once (yourphr#776). */
   documentConcurrency?: number;
   log?: (line: string) => void;
+  /** Lines only an operator chasing a problem wants (the log level at debug): one per referenced read. */
+  debug?: (line: string) => void;
   events?: EventBus;
   /**
    * Formats an upload is converted FROM before import (yourphr#735) — ngdpbase's ImportManager
@@ -248,6 +250,7 @@ export class SourcesManager extends BaseManager {
   readonly name = 'sources';
   override readonly dependsOn = ['records', 'jobs'] as const;
   private readonly log: (line: string) => void;
+  private readonly debug: (line: string) => void;
   /**
    * Sources the worker has already reported as expired-with-no-refresh-token (yourphr#706). One
    * log line and one failure job per outage, not one per 15-minute cycle — and no doomed fetches
@@ -277,6 +280,7 @@ export class SourcesManager extends BaseManager {
   ) {
     super(engine);
     this.log = options.log ?? (() => undefined);
+    this.debug = options.debug ?? (() => undefined);
   }
 
   override async initialize(config: Record<string, unknown> = {}): Promise<void> {
@@ -1020,18 +1024,31 @@ export class SourcesManager extends BaseManager {
    */
   private async referencePass(ctx: ApiContext, source: ConnectedSource, accessToken: string, writer: RecordsWriter): Promise<string> {
     const budget = this.options.maxReferencesPerSync ?? 100;
-    if (!this.client.readsReferences || budget <= 0 || source.platformType === MANUAL_PLATFORM_TYPE || source.platformType === DEVICE_PLATFORM_TYPE || source.fhirBaseUrl === '') return '';
+    const tag = `sync: source ${source.id} (${source.display}): referenced records`;
+    if (!this.client.readsReferences || budget <= 0 || source.platformType === MANUAL_PLATFORM_TYPE || source.platformType === DEVICE_PLATFORM_TYPE || source.fhirBaseUrl === '') {
+      this.debug(`${tag}: pass not run (client reads references: ${this.client.readsReferences}, budget ${budget}, platform ${source.platformType}, FHIR base ${source.fhirBaseUrl ? 'set' : 'empty'})`);
+      return '';
+    }
     const publicId = `source-${source.id}`;
     const records = this.engine.managers.records;
     const unreadable = this.unreadableRefs.get(source.id) ?? new Set<string>();
     this.unreadableRefs.set(source.id, unreadable);
     const readable = REFERENCED_TYPES.filter((t) => grantsRead(source.grantedScopes, t));
+    const notGranted = REFERENCED_TYPES.filter((t) => !readable.includes(t));
+    // Scopes are not secrets; they are the first thing to check when a type is never read.
+    this.debug(`${tag}: granted scopes ${JSON.stringify(source.grantedScopes)}; reading ${readable.join(', ') || 'none'}${notGranted.length ? `; not granted, skipped: ${notGranted.join(', ')}` : ''}; ${unreadable.size} remembered as unreadable from earlier syncs; budget ${budget}`);
     let read = 0;
     let refused = 0;
     let left = 0;
+    let held = 0;
+    let remembered = 0;
+    let ungranted = 0;
+    let empty = 0;
     // The first refusal's own words: "403 for every read" and "404 for one stale id" need different
     // fixes, and a count alone cannot tell them apart.
     let firstRefusal = '';
+    // "Location 404" -> how many: whether a provider refuses a whole type or only some ids.
+    const refusals = new Map<string, number>();
     try {
       // The records that name others, plus the referenced records already held: a Location read on
       // an earlier sync (the budget ran out) still has its organization to follow.
@@ -1043,21 +1060,31 @@ export class SourcesManager extends BaseManager {
         for (const owner of owners) {
           for (const ref of referencedRecords(owner, source.fhirBaseUrl)) {
             const key = `${ref.type}/${ref.id}`;
-            if (asked.has(key) || unreadable.has(key) || !readable.includes(ref.type)) continue;
+            if (asked.has(key)) continue;
             asked.add(key);
-            if (await records.exists(ctx, ref.type, ref.id)) continue;
+            if (unreadable.has(key)) { remembered++; continue; }
+            if (!readable.includes(ref.type)) { ungranted++; continue; }
+            if (await records.exists(ctx, ref.type, ref.id)) { held++; continue; }
             if (read + refused >= budget) { left++; continue; }
             try {
               const r = await this.client.readReferenced(source, accessToken, writer, ref.type, ref.id);
               if (r.received > 0) {
                 read++;
+                this.debug(`${tag}: round ${round + 1}: ${key} read (named by ${owner.resourceType}/${owner.id})`);
                 const stored = (await records.heldBySource(ctx, publicId, ref.type)).find((x) => x.id === ref.id);
                 if (stored) next.push(stored);
+              } else {
+                empty++;
+                this.debug(`${tag}: round ${round + 1}: ${key} answered with no record (named by ${owner.resourceType}/${owner.id})`);
               }
             } catch (err) {
+              const status = err instanceof FhirHttpError ? String(err.status) : (err as Error).name;
+              this.debug(`${tag}: round ${round + 1}: ${key} refused (named by ${owner.resourceType}/${owner.id}): ${(err as Error).message.slice(0, 600)}`);
               if (err instanceof FhirHttpError && err.status === 401) throw err; // the token is refused: every read would be
               unreadable.add(key);
               refused++;
+              const bucket = `${ref.type} ${status}`;
+              refusals.set(bucket, (refusals.get(bucket) ?? 0) + 1);
               if (!firstRefusal) firstRefusal = `${key}: ${(err as Error).message.slice(0, 200)}`;
             }
           }
@@ -1065,12 +1092,14 @@ export class SourcesManager extends BaseManager {
         owners = next;
       }
     } catch (err) {
-      this.log(`sync: source ${source.id} (${source.display}): referenced records: ${(err as Error).message}`);
+      this.log(`${tag}: ${(err as Error).message}`);
       return `referenced records: the pass stopped (${(err as Error).message.slice(0, 120)}); ${read} read`;
     }
+    this.debug(`${tag}: ${read} read, ${refused} refused, ${empty} answered empty, ${held} already held, ${remembered} remembered as unreadable, ${ungranted} of types not granted, ${left} over budget`);
     if (read + refused + left === 0) return '';
-    if (firstRefusal) this.log(`sync: source ${source.id} (${source.display}): referenced records: ${refused} refused or missing, first: ${firstRefusal}`);
-    return `referenced records (doctors, places, organizations): ${read} read${refused ? `, ${refused} refused or missing (first: ${firstRefusal})` : ''}${left ? `, ${left} left for the next sync` : ''}`;
+    const byStatus = [...refusals.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} x${n}`).join(', ');
+    if (firstRefusal) this.log(`${tag}: ${refused} refused or missing (${byStatus}), first: ${firstRefusal}`);
+    return `referenced records (doctors, places, organizations): ${read} read${refused ? `, ${refused} refused or missing (${byStatus}; first: ${firstRefusal})` : ''}${left ? `, ${left} left for the next sync` : ''}`;
   }
 
   /** Where a source's documents stand (yourphr#776) — counts by state, for the source page. */

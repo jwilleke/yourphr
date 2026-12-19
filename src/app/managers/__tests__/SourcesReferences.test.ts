@@ -104,7 +104,24 @@ describe('the reference pass (yourphr#280)', () => {
     expect((await recordsProvider.read('alice', 'Practitioner', 'pr-1'))?.sourceId).toBe('source-1');
     const job = (await jobs.latest(1))!;
     expect(job.outcome).toBe('success');
-    expect(job.error).toContain('referenced records (doctors, places, organizations): 4 read, 1 refused or missing (first: Practitioner/gone: HTTP 404 fetching Practitioner/gone)');
+    expect(job.error).toContain('referenced records (doctors, places, organizations): 4 read, 1 refused or missing (Practitioner 404 x1; first: Practitioner/gone: HTTP 404 fetching Practitioner/gone)');
+  });
+
+  it('at debug, says what the grant covers and how each read went; at info, refusals by type and status', async () => {
+    const info: string[] = [];
+    const debug: string[] = [];
+    await boot({ log: (l) => info.push(l), debug: (l) => debug.push(l) });
+    await sources.add(alice, newSource());
+    await (sources as unknown as { provider: FakeSourcesProvider }).provider.updateGrantedScopes(1, 'patient/Encounter.read patient/Practitioner.read patient/Location.read');
+    await sources.syncNow(alice, 'source-1', NOW);
+    expect(debug).toContainEqual(expect.stringMatching(/granted scopes "patient\/Encounter.read patient\/Practitioner.read patient\/Location.read"; reading Practitioner, Location; not granted, skipped: PractitionerRole, Organization/));
+    expect(debug).toContainEqual(expect.stringMatching(/round 1: Practitioner\/pr-1 read \(named by Encounter\/enc-1\)/));
+    expect(debug).toContainEqual(expect.stringMatching(/round 1: Practitioner\/gone refused \(named by Encounter\/enc-1\): HTTP 404 fetching Practitioner\/gone/));
+    expect(debug).toContainEqual(expect.stringMatching(/2 read, 1 refused, 0 answered empty, 0 already held, 0 remembered as unreadable, 2 of types not granted, 0 over budget/));
+    expect(info).toContainEqual(expect.stringMatching(/referenced records: 1 refused or missing \(Practitioner 404 x1\), first: Practitioner\/gone/));
+    debug.length = 0;
+    await sources.syncNow(alice, 'source-1', NOW + 900);
+    expect(debug).toContainEqual(expect.stringMatching(/1 remembered as unreadable from earlier syncs/));
   });
 
   it('a re-sync reads nothing it holds, and does not ask again for what was refused', async () => {
@@ -121,7 +138,7 @@ describe('the reference pass (yourphr#280)', () => {
     await sources.syncNow(alice, 'source-1', NOW);
     expect(client.reads).toHaveLength(2);
     // A refusal spends the budget too: one read, one 404, two left.
-    expect((await jobs.latest(1))!.error).toMatch(/1 read, 1 refused or missing \(first: [^)]*\), 2 left for the next sync/);
+    expect((await jobs.latest(1))!.error).toMatch(/1 read, 1 refused or missing \(Practitioner 404 x1; first: [^)]*\), 2 left for the next sync/);
     await sources.syncNow(alice, 'source-1', NOW + 900); // the place and the organization
     await sources.syncNow(alice, 'source-1', NOW + 1800); // what the place names in turn
     expect(await held('Organization')).toEqual(['org-1', 'org-2']);
