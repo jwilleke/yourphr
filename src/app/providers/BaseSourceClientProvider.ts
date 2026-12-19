@@ -111,6 +111,21 @@ export abstract class BaseSourceClientProvider {
    * records and moves past; it never throws for a reason that belongs to the whole sync.
    */
   abstract fetchDocument(source: ConnectedSource, accessToken: string, ref: AttachmentRef, maxBytes: number): Promise<Binary>;
+
+  /**
+   * Whether this client can read a record by id (yourphr#280). A client that cannot is simply
+   * never asked: the reference pass is skipped rather than reported as failing.
+   */
+  readonly readsReferences: boolean = false;
+
+  /**
+   * One record a patient's records point at — `GET {base}/{type}/{id}` with the source's token —
+   * stored through the caller's writer (yourphr#280). Throws `FhirHttpError` for a refusal, which
+   * the caller records and moves past.
+   */
+  async readReferenced(_source: ConnectedSource, _accessToken: string, _writer: RecordsWriter, _type: string, _id: string): Promise<FetchReport> {
+    throw new SourceClientError('unavailable', 'this source client cannot read a record by id');
+  }
 }
 
 /** The inert default: nothing is reached, and every attempt says so rather than pretending. */
