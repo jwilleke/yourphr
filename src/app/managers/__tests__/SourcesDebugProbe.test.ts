@@ -83,6 +83,29 @@ describe('debug probes of a source', () => {
     expect(probeUrl(BASE, '')).toBeUndefined();
   });
 
+  it('refuse traversal the URL parser would resolve: backslashes, encoded dots and separators', () => {
+    // WHATWG URL turns `\` into `/` and resolves `..`: each of these would otherwise reach /token.
+    for (const target of [
+      'Binary/..\\..\\token', 'Binary\\..\\..\\token', '\\\\other.example.org/x', `${BASE}/Binary/..\\..\\token`,
+      'Binary/%2e%2e/%2e%2e/token', 'Binary/%2E%2E%2F%2E%2E%2Ftoken', 'Binary/.%2e/token', 'Binary%2f..%2f..%2ftoken', 'Binary%5c..%5ctoken',
+      `${BASE}/../token`, './Binary/b-1', 'https://user:pass@fhir.example.org/r4/Binary/b-1', 'https://fhir.example.org:8443/r4/Binary/b-1',
+      'http://fhir.example.org/r4/Binary/b-1', 'https://FHIR.example.org/token',
+    ]) {
+      expect([target, probeUrl(BASE, target)]).toEqual([target, undefined]);
+    }
+    for (const target of ['Binary/..\\..\\token', 'Binary/%2e%2e/%2e%2e/token']) {
+      const url = probeUrl(BASE, target);
+      if (url) expect(new URL(url).pathname.startsWith('/r4/')).toBe(true); // belt and braces
+    }
+  });
+
+  it('accept what a probe legitimately needs, normalized', () => {
+    expect(probeUrl(BASE, 'Organization?ah-practice=Organization%2Fa-1.Practice-1')).toBe(`${BASE}/Organization?ah-practice=Organization%2Fa-1.Practice-1`);
+    expect(probeUrl(BASE, 'Binary/b-1#frag')).toBe(`${BASE}/Binary/b-1`);
+    expect(probeUrl('https://FHIR.Example.org/r4/', 'metadata')).toBe('https://fhir.example.org/r4/metadata');
+    expect(probeUrl(BASE, 'Patient/p-1/$everything?_count=5')).toBe(`${BASE}/Patient/p-1/$everything?_count=5`);
+  });
+
   it('show in the patient\'s access log as a FHIR read; the document states are not record content', () => {
     expect(accessCategoryFor('/api/secure/source/source-1/debug-probe')).toBe('Records (FHIR)');
     expect(accessCategoryFor('/api/secure/source/source-1/debug-documents')).toBeUndefined();

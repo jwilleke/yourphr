@@ -1258,20 +1258,43 @@ export class SourcesManager extends BaseManager {
 }
 
 /**
- * Where a debug probe may go: a path under the source's FHIR base, or an absolute URL
- * under it. A leading slash, a scheme on another host, or a `..` segment is refused (undefined), so
- * the source's token is only ever sent where the source's own reads already go.
+ * Where a debug probe may go: a path under the source's FHIR base, or an absolute URL under it,
+ * returned normalized (undefined when refused), so the source's token is only ever sent where the
+ * source's own reads already go.
+ *
+ * The check is made on the URL as it will be sent, not on the string: WHATWG URL parsing (what
+ * guardedFetch does) turns `\` into `/` and resolves `..`, so `Binary/..\..\token` would otherwise
+ * pass a string check and land outside the base. So the target is parsed against the base and its
+ * origin and path compared; and in the path (before `?`) a backslash, a dot segment, or a
+ * percent-encoded dot, slash or backslash is refused outright, since a proxy or server may decode
+ * those after the check. The query is left alone: values legitimately carry `%2F`
+ * (`ah-practice=Organization%2Fa-1.Practice-1`) and cannot move the request to another path.
  */
 export function probeUrl(fhirBaseUrl: string, target: string): string | undefined {
-  const base = fhirBaseUrl.replace(/\/+$/, '');
   const t = target.trim();
   if (t === '') return undefined;
-  const url = /^https?:\/\//i.test(t) ? t : t.startsWith('/') ? undefined : `${base}/${t}`;
-  if (!url) return undefined;
-  const path = url.split(/[?#]/, 1)[0] ?? '';
-  if (!(path === base || path.startsWith(`${base}/`))) return undefined;
-  if (path.split('/').some((seg) => seg === '..' || seg === '.')) return undefined;
-  return url;
+  let base: URL;
+  try {
+    base = new URL(`${fhirBaseUrl.trim().replace(/\/+$/, '')}/`);
+  } catch {
+    return undefined;
+  }
+  const absolute = /^https?:\/\//i.test(t);
+  if (!absolute && (t.startsWith('/') || t.startsWith('\\'))) return undefined;
+  const rawPath = (absolute ? t.replace(/^https?:\/\/[^/?#\\]*/i, '') : t).split(/[?#]/, 1)[0] ?? '';
+  if (/\\|%2e|%2f|%5c/i.test(rawPath)) return undefined;
+  if (rawPath.split('/').some((seg) => seg === '..' || seg === '.')) return undefined;
+  let url: URL;
+  try {
+    url = new URL(t, base);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== base.protocol || url.origin !== base.origin || url.username !== '' || url.password !== '') return undefined;
+  const basePath = base.pathname.replace(/\/+$/, '');
+  if (!(url.pathname === basePath || url.pathname.startsWith(`${basePath}/`))) return undefined;
+  url.hash = '';
+  return url.href;
 }
 
 /**
@@ -1280,8 +1303,14 @@ export function probeUrl(fhirBaseUrl: string, target: string): string | undefine
  * `DocumentReference?patient=p-1` -> `DocumentReference?…`; `Binary/b-1` -> `Binary/:id`.
  */
 export function probeShape(fhirBaseUrl: string, url: string): string {
-  const base = fhirBaseUrl.replace(/\/+$/, '');
-  const [path = '', query] = url.slice(base.length).replace(/^\/+/, '').split('?', 2);
-  const [first = '', ...rest] = path.split('/').filter((seg) => seg !== '');
-  return `${first}${rest.map(() => '/:id').join('')}${query !== undefined ? '?…' : ''}`;
+  let basePath = '';
+  let parsed: URL;
+  try {
+    basePath = new URL(fhirBaseUrl).pathname.replace(/\/+$/, '');
+    parsed = new URL(url);
+  } catch {
+    return '(unparseable)';
+  }
+  const [first = '', ...rest] = parsed.pathname.slice(basePath.length).split('/').filter((seg) => seg !== '');
+  return `${first}${rest.map(() => '/:id').join('')}${parsed.search !== '' ? '?…' : ''}`;
 }
