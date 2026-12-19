@@ -10,7 +10,7 @@ import { Engine } from '../../../framework/Engine.js';
 import { ApiContext } from '../../../framework/ApiContext.js';
 import { RecordsManager } from '../RecordsManager.js';
 import { JobsManager } from '../../../framework/managers/JobsManager.js';
-import { SourcesManager, probeUrl, type NewSource } from '../SourcesManager.js';
+import { SourcesManager, probeShape, probeUrl, type NewSource } from '../SourcesManager.js';
 import { FakeRecordsProvider } from '../../providers/__tests__/FakeRecordsProvider.js';
 import { FakeJobsProvider } from '../../../framework/providers/__tests__/FakeJobsProvider.js';
 import { FakeSourcesProvider } from '../../providers/__tests__/FakeSourcesProvider.js';
@@ -48,6 +48,7 @@ let client: ProbeClient;
 let sources: SourcesManager;
 let engine: Engine;
 let alice: ApiContext;
+let logged: string[];
 
 const newSource = (over: Partial<NewSource> = {}): NewSource => ({
   userId: 'alice', display: 'Synthetic clinic', fhirBaseUrl: BASE, tokenUrl: 'https://fhir.example.org/token', clientId: 'cid',
@@ -60,7 +61,8 @@ async function boot(debugProbes: boolean): Promise<void> {
   const sourcesProvider = new FakeSourcesProvider();
   const records = new RecordsManager(engine, new FakeRecordsProvider());
   const jobs = new JobsManager(engine, new FakeJobsProvider((id) => sourcesProvider.rows.get(id)?.userId));
-  sources = new SourcesManager(engine, sourcesProvider, client, { maxPages: 5, debugProbes: () => debugProbes });
+  logged = [];
+  sources = new SourcesManager(engine, sourcesProvider, client, { maxPages: 5, debugProbes: () => debugProbes, log: (l) => logged.push(l) });
   engine.register('configuration', new ConfigurationManager(engine, new FakeConfigProvider(), { env: {} })).register('policy', new PolicyManager(engine));
   engine.register('records', records).register('jobs', jobs).register('sources', sources);
   await engine.initialize();
@@ -84,6 +86,18 @@ describe('debug probes of a source', () => {
   it('show in the patient\'s access log as a FHIR read; the document states are not record content', () => {
     expect(accessCategoryFor('/api/secure/source/source-1/debug-probe')).toBe('Records (FHIR)');
     expect(accessCategoryFor('/api/secure/source/source-1/debug-documents')).toBeUndefined();
+  });
+
+  it('log the shape of what was asked, never its ids or query', async () => {
+    expect(probeShape(BASE, `${BASE}/DocumentReference?patient=p-1&family=Synthetic`)).toBe('DocumentReference?…');
+    expect(probeShape(`${BASE}/`, `${BASE}/Binary/b-1`)).toBe('Binary/:id');
+    expect(probeShape(BASE, `${BASE}/Patient/p-1/$everything?_count=5`)).toBe('Patient/:id/:id?…');
+    expect(probeShape(BASE, `${BASE}/metadata`)).toBe('metadata');
+    await sources.debugProbe(alice, 'source-1', 'DocumentReference?patient=p-1&family=Synthetic', '', NOW);
+    await sources.debugProbe(alice, 'source-1', 'Binary/b-1', 'image/png', NOW);
+    const lines = logged.filter((l) => l.startsWith('debug-probe:'));
+    expect(lines).toEqual(['debug-probe: alice GET DocumentReference?… -> 200 (46 bytes)', 'debug-probe: alice GET Binary/:id -> 200 (4 bytes)']);
+    expect(lines.join('\n')).not.toMatch(/p-1|Synthetic|b-1|source-1|fhir\.example/);
   });
 
   it('are off unless configured', async () => {

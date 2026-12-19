@@ -1519,9 +1519,9 @@ export function createYourPhrServer(options: ServerOptions) {
             (await src.startRemoval(ctx, id, false)) ? send(res, 202, {success: true, data: {removing: true}}) : notFound();
             return;
           }
-          // Debug only: off unless yourphr.debug.source-probe.enabled, admin only — the
-          // manager refuses both. One read-only GET on the source's own FHIR server, and why each
-          // document was not fetched.
+          // Debug only: off unless yourphr.debug.source-probe.enabled, and only for the source's
+          // owner signed in (not through an agent token); the manager refuses everyone else. One
+          // read-only GET on the source's own FHIR server, and why each document was not fetched.
           if (action === 'debug-probe' && req.method === 'GET') {
             const answer = await src.debugProbe(ctx, id, url.searchParams.get('path') ?? '', url.searchParams.get('accept') ?? '');
             answer === undefined ? notFound() : send(res, 200, {success: true, data: answer});

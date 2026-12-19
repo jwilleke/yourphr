@@ -1010,7 +1010,9 @@ export class SourcesManager extends BaseManager {
     const url = probeUrl(s.fhirBaseUrl, target);
     if (!url) throw new ApiError(400, `not a path or URL under ${s.fhirBaseUrl}`);
     const answer = await this.client.probe(s, s.accessToken, url, accept || 'application/fhir+json');
-    this.log(`debug-probe: ${ctx.actor} GET ${url} -> ${answer.status} (${answer.body.length} bytes)`);
+    // The shape of the request only (yourphr#909): no record or source ids, no query string, which
+    // can carry patient ids and demographic search terms.
+    this.log(`debug-probe: ${ctx.actor} GET ${probeShape(s.fhirBaseUrl, url)} -> ${answer.status} (${answer.body.length} bytes)`);
     const textual = /json|xml|text|html/i.test(answer.contentType);
     return {
       url, status: answer.status, content_type: answer.contentType, bytes: answer.body.length,
@@ -1270,4 +1272,16 @@ export function probeUrl(fhirBaseUrl: string, target: string): string | undefine
   if (!(path === base || path.startsWith(`${base}/`))) return undefined;
   if (path.split('/').some((seg) => seg === '..' || seg === '.')) return undefined;
   return url;
+}
+
+/**
+ * What a debug probe asked for, as the log may name it (yourphr#909: the route, never the ids): the
+ * resource type or operation, `/:id` for each further path segment, and `?…` for a query.
+ * `DocumentReference?patient=p-1` -> `DocumentReference?…`; `Binary/b-1` -> `Binary/:id`.
+ */
+export function probeShape(fhirBaseUrl: string, url: string): string {
+  const base = fhirBaseUrl.replace(/\/+$/, '');
+  const [path = '', query] = url.slice(base.length).replace(/^\/+/, '').split('?', 2);
+  const [first = '', ...rest] = path.split('/').filter((seg) => seg !== '');
+  return `${first}${rest.map(() => '/:id').join('')}${query !== undefined ? '?…' : ''}`;
 }
