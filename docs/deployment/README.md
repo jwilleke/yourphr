@@ -268,7 +268,7 @@ Any config key can be set as an env var: prefix __`YOURPHR_`__, uppercase the ke
 | `jwt.session_ttl_minutes` | `60` | Browser session sliding window (#445). Cookie Max-Age and JWT `exp` extension length. Env: `YOURPHR_JWT_SESSION_TTL_MINUTES`. |
 | `jwt.session_absolute_hours` | `12` | Hard cap from first login (`session_start`); no further renew after this. Env: `YOURPHR_JWT_SESSION_ABSOLUTE_HOURS`. |
 | `jwt.session_renew_if_remaining_minutes` | `30` | Renew session JWT/cookie on authenticated API calls when less than this much lifetime remains. Env: `YOURPHR_JWT_SESSION_RENEW_IF_REMAINING_MINUTES`. |
-| `log.level` | `INFO` | `DEBUG` / `INFO` / `WARN` / `ERROR`. |
+| `yourphr.log.level` | `info` | `debug` / `info` / `warn` / `error` (`YOURPHR_LOG_LEVEL`). Admin -> Logs changes it until the next restart. |
 | `log.file` | `""` | Optional log file (also writes to stderr). |
 | `cda_converter.enabled` | `false` | C-CDA/CCD import — needs the Metriport sidecar (opt-in). See [`FHIR/fhir-converter-local.md`](../FHIR/fhir-converter-local.md). |
 | `cda_converter.url` | `""` | Sidecar URL when enabled (internal-only — raw CCD is PHI). |
