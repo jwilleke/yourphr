@@ -3,7 +3,7 @@
   "source": "https://github.com/jwilleke/mjs-project-template",
   "installed": "v2.0.0",
   "installed_ref": "v2.0.0-0-g07001bd",
-  "installed_at": "2026-12-18",
+  "installed_at": "2026-12-19",
   "files": {
     ".claude/commands/pstatus.md": { "behavior": "overwrite", "sha256": "a29f294f1b35564250b8bd543611b4a59cbff1d90c57104287b48f0eec698802" },
     ".claude/commands/session-commit.md": { "behavior": "overwrite", "sha256": "2bef58921985afc28282d1ef7376e8f48e7b89c0c2bc6226560b28ea624b1427" },
