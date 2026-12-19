@@ -71,8 +71,10 @@ paste — no diffs, no logs, no stack traces.
 ### Step 1: Read before acting
 
 - `git fetch` and `git status -sb` — never assume the local checkout is current.
-- Read `AGENTS.md`, the `▶ Resume here` block in `TODO.md` if present, and the last entries of
-  `private/project_log.md`.
+- Read `AGENTS.md` and the last entries of `private/project_log.md`.
+- Read the board's In Progress column — `gh issue list -l in-progress` — and the latest comment
+  starting `▶ Resume here` on each issue there. That comment, left by `/wrap`, is where the last
+  session stopped and what it said to do next.
 - Read `private/agent-work-alone.md`. Every __Stuck__ item not yet marked answered is still parked.
   Every issue a prior session progressed has state you must pick up from, not redo.
 - Read `.claude/commands/work-alone.local.md` if it exists (see the end of this file).
@@ -109,7 +111,8 @@ by the arguments, order by:
 Skip:
 
 - Any state label: `needs-answer`, `needs-verify`, `blocked`, `deferred` — each waits on someone
-  else — and `in-progress`, which another agent already holds.
+  else — and `in-progress`, which another agent already holds, __unless__ its newest comment is a
+  `▶ Resume here` pointer: that work was handed off, so continue it from the pointer.
 - Epics — work their child issues, not the container.
 - Issues already Stuck in the log, __unless__ you can make reversible progress without the parked
   answer. If you can, say so under the existing Stuck item rather than filing a new one.
@@ -185,7 +188,7 @@ draft PRs, list them. Stop — the operator decides what happens next.
 
 - One owner per issue: if a prior session's branch or draft PR for an issue exists, continue on it
   rather than opening a second.
-- `/pstatus` does not read this log, and `TODO.md` does not carry it. The log is for the operator's
+- `/pstatus` does not read this log, and the board does not carry it. The log is for the operator's
   return; the issues and PRs are the durable record.
 
 ## Repo-specific additions

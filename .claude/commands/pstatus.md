@@ -1,8 +1,12 @@
 # /pstatus — ranked briefing & next step
 
 A read-and-reconcile command. Run it __often__ — ideally right before `/session-commit`.
-It surfaces security first, ranks open work by priority, regenerates `TODO.md`, and
-recommends what to do next. It does not start work.
+It surfaces security first, ranks open work by priority, reports the ranking in chat, and
+recommends what to do next. It writes no file and does not start work.
+
+The board is the backlog view; this command is the ranked briefing on top of it. Both read the same
+labels — see [docs/workflow.md](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md)
+for how labels reach the board.
 
 ## Scope
 
@@ -62,24 +66,11 @@ For each open Dependabot / code-scanning / GitGuardian alert or ecosystem-audit 
 - Open __PRs__ are not auto-labeled; their band is derived in Step 4 (see __PR priority__). Unplaced
   PRs land in __Needs triage__ the same way unplaced issues do — never a separate unranked dump.
 
-### Step 4: Rank and regenerate `TODO.md`
+### Step 4: Rank
 
-Overwrite `TODO.md` with open issues __and__ open PRs grouped into the __same__ priority bands.
-
-__Remove the `▶ Resume here` block, including its `RESUME:START` / `RESUME:END` markers.__ The
-pointer is written by `/wrap` at session end and read by `/context` at session open; by the time
-`/pstatus` runs you have already resumed, so it has served its purpose. The output of this step is a
-bands-only `TODO.md` — that is intended, not a loss. `/pstatus` never reads the block and never
-preserves it.
-
-__`TODO.md` carries no history.__ It is a snapshot of what is open *right now* — nothing else. No
-"merged since last run", no "4 of 7 have landed", no counts of what was closed, no narrative of what
-happened this session, no dated changelog, and no section for work in other repos. If an item is
-closed or merged, it simply stops appearing; that disappearance is the only record `TODO.md` keeps.
-
-Session history belongs in `private/project_log.md` (gitignored), written by `/session-commit` and `/wrap`. Never in `TODO.md`. Two files recording the
-same events drift apart, and the drift is silent: the ranked backlog starts reading as a status
-report and the operator has to work out which half is current.
+Group open issues __and__ open PRs into the __same__ priority bands. The ranking is a snapshot of
+what is open *right now* — no history, no "merged since last run". Session history belongs in
+`private/project_log.md`, written by `/session-commit` and `/wrap`.
 
 The bands, in this order (issues __and__ PRs share these bands):
 
@@ -119,12 +110,6 @@ moving an epic out can leave `P0` reading `*None.*` while a `P0`-labeled epic is
 it — that is the intended trade, not a bug. The epic is visible in its own band, which is the
 point.
 
-__Regenerate only what is above `<!-- KIT:END -->`.__ Where `TODO.md` carries the marker,
-everything below it is the repo's own — a local band, a note, a link table — and `/pstatus` must
-leave it byte-for-byte alone. The bands go above it. The TODO linter stops reading there too, so
-content below the marker is never judged against the band rules. A repo without the marker is
-linted and regenerated end to end, as before.
-
 __There is no separate `🔀 Open PRs` band.__ Every open PR appears exactly once under the same
 priority band as issues. A flat PR-only section hid deps work from the ranked backlog (Dependabot
 PRs sat at the bottom while P1 coding looked "empty").
@@ -140,15 +125,6 @@ Issue line:
 PR line (always mark state; always name related issues when any):
 
 `- [#<num>](https://github.com/{owner}/{repo}/pull/<num>) — <title> *(PR · ready | draft | conflicted)[ · stale Nd]* — closes|refs|likely [#n](…) | no linked issue`
-
-__Read `.markdownlint-cli2.jsonc` — it is the control file for markdown style, and this command
-deliberately does not restate its rules.__ `TODO.md` is generated, so getting the style wrong fails
-`npm run lint:md` in the very repo that produced it.
-
-__Wrap any bare URL that appears in a title.__ Issue and PR titles regularly contain a raw
-`https://…`, which lands in `TODO.md` as a bare URL and fails MD034 — a red lint run on a file
-nobody hand-edited. Put angle brackets around it: `<https://…>`. This applies to URLs in the
-__title text__ only; never touch the link target of the `[#N](…)` reference itself.
 
 #### PR priority (same bands as issues)
 
@@ -167,21 +143,15 @@ Resolve related issues first (next subsection), then place the PR:
 Within a band, list __security-related__ items first, then by descending number. Interleave issues
 and PRs in that order (do not dump all PRs at the bottom of the band).
 
-__No entry may appear twice in `TODO.md`.__ Every issue and every PR gets exactly one line in the
-whole file. When an issue's fix is already in an open PR, it belongs to the PR's line — as a
+__No entry may appear twice in the ranking.__ Every issue and every PR gets exactly one line in the
+whole report. When an issue's fix is already in an open PR, it belongs to the PR's line — as a
 `closes` / `refs` / `likely` link — and is __not__ also listed as a standalone issue line. Two lines
-for one piece of work inflates the apparent backlog and makes the file read as though the fix has
+for one piece of work inflates the apparent backlog and makes the report read as though the fix has
 not been written yet.
 
 State the absence rather than deleting it silently: a band with no remaining open items says so,
 e.g. `*None.*` An empty band and a band whose work is only awaiting merge of a PR listed in another
 band are different — the PR's placement is the truth; do not leave a ghost issue line.
-
-Verify before finishing — every count must be 1:
-
-```bash
-grep -oE '/(issues|pull)/[0-9]+' TODO.md | sort | uniq -c | sort -rn
-```
 
 #### Resolving a PR's related issues
 
@@ -211,7 +181,9 @@ Stale dependency PRs routinely outlive the fix that superseded them. Flag open m
 
 ### Step 5: Brief the user
 
-Print the ranked bands, then a single __"Do this next"__ recommendation — the highest-value
+Print the ranked bands in chat, then link the board this repo is on (the table in
+[docs/workflow.md](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md)
+names it). Then give a single __"Do this next"__ recommendation — the highest-value
 P0 (else the top P1, and so on) with one line of why. Stop. Do not begin the work.
 
 A __merge-ready PR outranks starting new work__ when it sits in P0/P1 (or carries a security /
