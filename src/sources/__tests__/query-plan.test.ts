@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FhirHttpError } from '../fetch.js';
-import { categorySearches, intentSearches, plainSearch, refusalReason, refusalWantsMoreParameters, searchesAfterRefusal } from '../query-plan.js';
+import { DATE_WINDOW_START, categorySearches, dateSearches, intentSearches, plainSearch, refusalReason, refusalWantsMoreParameters, searchesAfterRefusal } from '../query-plan.js';
 import { CATEGORY_CODES, INTENT_CODES, REQUIRED_COMBINATIONS, US_CORE_SOURCE, categoryIsCombinable, intentIsCombinable } from '../us-core-search.js';
 
 /** Epic's actual refusal, kept verbatim from the 2026-09-22 live sandbox run (yourphr#754). */
@@ -124,5 +124,26 @@ describe('MedicationRequest and intent (athenahealth)', () => {
   it('still leaves a 403 for a scope never granted alone', () => {
     const scope = JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'forbidden', diagnostics: 'Bearer realm="x", error="insufficient_scope"' }] });
     expect(refusalWantsMoreParameters(new FhirHttpError(403, 'HTTP 403 …', scope))).toBe(false);
+  });
+});
+
+describe('a date window for a type a server searches only by date (Cerner Appointment)', () => {
+  const cerner = new FhirHttpError(
+    400,
+    'HTTP 400 fetching Appointment?patient=12724066',
+    JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'invalid', details: { text: 'at least one of date and -date-or-req-period must be provided' } }] }),
+  );
+
+  it('reads Cerner\'s "must be provided" as asking for more parameters, and a plain invalid as not', () => {
+    expect(refusalWantsMoreParameters(cerner)).toBe(true);
+    const malformed = new FhirHttpError(400, 'HTTP 400', JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ code: 'invalid', details: { text: 'date: must have a time' } }] }));
+    expect(refusalWantsMoreParameters(malformed)).toBe(false);
+  });
+
+  it('asks Appointment once more from 1900 on, with a time, and nothing else gets a date window', () => {
+    expect(searchesAfterRefusal('Appointment', 'p-1')).toEqual([{ params: { patient: 'p-1', date: DATE_WINDOW_START }, category: 'date' }]);
+    expect(DATE_WINDOW_START).toMatch(/T00:00:00Z$/);
+    expect(dateSearches('Condition', 'p-1')).toEqual([]);
+    expect(searchesAfterRefusal('RelatedPerson', 'p-1')).toEqual([]);
   });
 });
