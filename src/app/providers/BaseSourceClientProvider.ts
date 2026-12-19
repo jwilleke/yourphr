@@ -111,6 +111,15 @@ export abstract class BaseSourceClientProvider {
    * records and moves past; it never throws for a reason that belongs to the whole sync.
    */
   abstract fetchDocument(source: ConnectedSource, accessToken: string, ref: AttachmentRef, maxBytes: number): Promise<Binary>;
+
+  /**
+   * Debug only: one GET of `url` (on the source's own FHIR server; the caller checks)
+   * with the source's token, answered as status, content type and raw body. Nothing is stored.
+   * Never throws for an HTTP status.
+   */
+  async probe(_source: ConnectedSource, _accessToken: string, _url: string, _accept = 'application/fhir+json'): Promise<{ status: number; contentType: string; body: Buffer }> {
+    throw new SourceClientError('unavailable', 'this source client cannot probe');
+  }
 }
 
 /** The inert default: nothing is reached, and every attempt says so rather than pretending. */

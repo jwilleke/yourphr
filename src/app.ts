@@ -716,6 +716,7 @@ export async function openStores(dataDir: string, env: Record<string, string | u
     maxDocumentSeconds: config.getInt('yourphr.sync.max-document-seconds'),
     events,
     log: (line) => appLog.info(line),
+    debugProbes: () => config.getBool('yourphr.debug.source-probe.enabled'),
     converters: [cdaConverter, documentConverter],
   }));
   // 8. Catalog (yourphr#613): what the instance can connect to; connects through Sources and the same client.
