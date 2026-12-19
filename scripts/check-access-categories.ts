@@ -41,6 +41,7 @@ const EXEMPT: Record<string, string> = {
   '/api/secure/notifications': 'the caller\'s own notices (#793)',
   '/api/secure/instance': 'the instance\'s name and operator contact',
   '/api/secure/users': 'admin: account names and roles, no record content',
+  '/api/secure/source/x/debug-documents': 'opt-in debug: each document\'s fetch state, HTTP status and the provider\'s refusal text, as the document pass stores them (DocumentStatus.reason holds no record content)',
   '/api/secure/users/x/profile': 'admin: one account\'s name and email to edit it (yourphr#1109), no record content; agents never reach it',
   '/api/secure/provider-catalog': 'the list of providers a person may connect to',
   '/api/secure/provider-catalog/x': 'one catalog entry',

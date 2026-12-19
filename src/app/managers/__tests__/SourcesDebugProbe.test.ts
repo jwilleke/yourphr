@@ -19,6 +19,7 @@ import type { ConnectedSource } from '../../providers/BaseSourcesProvider.js';
 import { ConfigurationManager } from '../../../framework/ConfigurationManager.js';
 import { PolicyManager } from '../../../framework/managers/PolicyManager.js';
 import { FakeConfigProvider } from '../../../framework/providers/__tests__/FakeConfigProvider.js';
+import { accessCategoryFor } from '../../../account/index.js';
 
 const NOW = 1_000_000;
 const BASE = 'https://fhir.example.org/r4';
@@ -78,6 +79,11 @@ describe('debug probes of a source', () => {
     expect(probeUrl(BASE, '/r4/Binary/b-1')).toBeUndefined();
     expect(probeUrl(BASE, 'Binary/../../token')).toBeUndefined();
     expect(probeUrl(BASE, '')).toBeUndefined();
+  });
+
+  it('show in the patient\'s access log as a FHIR read; the document states are not record content', () => {
+    expect(accessCategoryFor('/api/secure/source/source-1/debug-probe')).toBe('Records (FHIR)');
+    expect(accessCategoryFor('/api/secure/source/source-1/debug-documents')).toBeUndefined();
   });
 
   it('are off unless configured', async () => {

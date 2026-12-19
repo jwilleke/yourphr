@@ -144,6 +144,9 @@ export function accessCategoryFor(pathname: string): string | undefined {
   if (/^\/api\/secure\/practitioners\/[^/]+\/history$/.test(pathname)) return 'Records (FHIR)';
   if (/^\/api\/secure\/resource\/provenance\/[^/]+\/[^/]+$/.test(pathname)) return 'Records (FHIR)';
   if (/^\/api\/secure\/source\/[^/]+\/export$/.test(pathname)) return 'Full export';
+  // The opt-in debug probe answers with what the source's FHIR server sent: record content, so it is
+  // logged like any other FHIR read (the existing category, as yourphr#798 did; no new token scope).
+  if (/^\/api\/secure\/source\/[^/]+\/debug-probe$/.test(pathname)) return 'Records (FHIR)';
   // A device's own read (yourphr#807): where its last upload got to. A device scope, not an access
   // category a person or an ordinary agent token can be given.
   if (pathname === '/api/secure/health/sync-state') return 'Health samples (sync state)';
