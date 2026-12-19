@@ -57,10 +57,27 @@ export function intentSearches(resourceType: string, patient: string): PlannedSe
   return [{ params: { patient, intent: intents.join(',') }, category: 'intent' }];
 }
 
-/** Everything worth asking after a refusal: the category fan-out, else the intent search, else nothing. */
+/**
+ * Types a server may refuse to search without a date, and that a date window from the distant past
+ * covers whole. Appointment is not in US Core; Oracle Health (Cerner) refuses
+ * `Appointment?patient=` with 400 "at least one of date and -date-or-req-period must be provided",
+ * and answers `date=ge1900-01-01T00:00:00Z` with every appointment, past and upcoming (it wants a
+ * time on the date: "date: must have a time").
+ */
+export const DATE_WINDOW_TYPES: readonly string[] = ['Appointment'];
+export const DATE_WINDOW_START = 'ge1900-01-01T00:00:00Z';
+
+/** The second attempt for a type a server will only search by date: one search from DATE_WINDOW_START on. */
+export function dateSearches(resourceType: string, patient: string): PlannedSearch[] {
+  return DATE_WINDOW_TYPES.includes(resourceType) ? [{ params: { patient, date: DATE_WINDOW_START }, category: 'date' }] : [];
+}
+
+/** Everything worth asking after a refusal: the category fan-out, else the intent search, else a date window, else nothing. */
 export function searchesAfterRefusal(resourceType: string, patient: string): PlannedSearch[] {
   const byCategory = categorySearches(resourceType, patient);
-  return byCategory.length > 0 ? byCategory : intentSearches(resourceType, patient);
+  if (byCategory.length > 0) return byCategory;
+  const byIntent = intentSearches(resourceType, patient);
+  return byIntent.length > 0 ? byIntent : dateSearches(resourceType, patient);
 }
 
 /**
@@ -78,7 +95,9 @@ export function searchesAfterRefusal(resourceType: string, patient: string): Pla
 export function refusalWantsMoreParameters(err: unknown): boolean {
   if (!(err instanceof FhirHttpError)) return false;
   const issues = operationOutcomeIssues(err.body);
-  if (err.status === 400) return issues.some((issue) => issue.code === 'required');
+  // Cerner names the missing parameter under code `invalid`: "at least one of date and
+  // -date-or-req-period must be provided". The words, not the code, are what mark it.
+  if (err.status === 400) return issues.some((issue) => issue.code === 'required' || /\bmust be provided\b/i.test(issueText(issue)));
   if (err.status === 403) return issues.some((issue) => /required parameter combination/i.test(issueText(issue)));
   return false;
 }

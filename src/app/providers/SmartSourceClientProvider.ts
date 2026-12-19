@@ -149,7 +149,7 @@ export class SmartSourceClientProvider extends BaseSourceClientProvider {
       }
       if (refused.length === fanOut.length) throw err; // nothing worked: the first refusal is the honest answer
       const said = refusalReason(err);
-      total.detail = `asked by ${fanOut[0]?.category === 'intent' ? 'intent' : 'category'} after ${said === '' ? 'a refusal' : `"${said}"`}: ${fanOut.length - refused.length} of ${fanOut.length} answered`
+      total.detail = `asked by ${fanOut[0]?.category === 'intent' || fanOut[0]?.category === 'date' ? fanOut[0].category : 'category'} after ${said === '' ? 'a refusal' : `"${said}"`}: ${fanOut.length - refused.length} of ${fanOut.length} answered`
         + (refused.length ? `, refused ${refused.join(', ')}` : '');
       return total;
     }
