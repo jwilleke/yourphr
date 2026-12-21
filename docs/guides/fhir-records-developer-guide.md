@@ -1,7 +1,7 @@
 ---
 name: FHIR records developer guide
 description: How records arrive, how they are stored, and how they become what a patient reads — the no-guessing rules, FHIR coding as the source gave it, and medications in particular
-dateModified: 2026-11-30
+dateModified: 2026-12-21
 category: guides
 relatedModules: [RecordsManager, SourcesManager, SqliteFhirRepository, medication, conditions, classify, provenance, ips, patient-entry, upload]
 ---
@@ -37,7 +37,7 @@ All writes go through `RecordsManager` (directly, or through the writer `Records
 
 A SMART connection's token requests (the code exchange and every refresh) authenticate the way its catalog entry says: a public client, a client secret, or `private_key_jwt` with the instance key ([#1050](https://github.com/jwilleke/yourphr/issues/1050)). See [smart-connections-developer-guide.md](smart-connections-developer-guide.md).
 
-When a server refuses a plain patient search because it wants more parameters (a `400` with an issue code `required`, or a `403` whose text names a required parameter combination), `src/sources/query-plan.ts` asks once more (`searchesAfterRefusal`): once per US Core category for `Observation` and `Condition` ([#754](https://github.com/jwilleke/yourphr/issues/754)), or, for `MedicationRequest`, one search naming every R4 `intent` code as a comma-separated list (`INTENT_CODES` in `src/sources/us-core-search.ts`, [#1045](https://github.com/jwilleke/yourphr/pull/1045)), which matches the same records as a plain patient search. Any other `403`, such as an ungranted scope, is not retried.
+When a server refuses a plain patient search because it wants more parameters (a `400` with an issue code `required`, a `400` whose issue text says "must be provided", as Oracle Health (Cerner) refuses `Appointment?patient=` under code `invalid` ([#1210](https://github.com/jwilleke/yourphr/pull/1210)), or a `403` whose text names a required parameter combination), `src/sources/query-plan.ts` asks once more (`searchesAfterRefusal`): once per US Core category for `Observation` and `Condition` ([#754](https://github.com/jwilleke/yourphr/issues/754)); or, for `MedicationRequest`, one search naming every R4 `intent` code as a comma-separated list (`INTENT_CODES` in `src/sources/us-core-search.ts`, [#1045](https://github.com/jwilleke/yourphr/pull/1045)), which matches the same records as a plain patient search; or, for `Appointment` (`DATE_WINDOW_TYPES`), one search with `date=ge1900-01-01T00:00:00Z` (`DATE_WINDOW_START`, with the time Cerner requires), which answers every appointment, past and upcoming. The words, not the issue code, mark a `400` "must be provided" (`refusalWantsMoreParameters`). Any other `403`, such as an ungranted scope, is not retried.
 
 Sync budgets: `yourphr.sync.max-pages` per resource type, `yourphr.sync.max-pages-per-sync` per source, `yourphr.sync.interval-seconds` for the worker.
 
@@ -59,6 +59,29 @@ The stored shape is a FHIR `Binary` (`contentType` and base64 `data`) in `record
 - __Backlogs are paced.__ `yourphr.sync.max-documents-per-sync` documents and `yourphr.sync.max-document-seconds` seconds per sync; the rest wait for the next one. `0` turns document fetching off.
 - __The grant decides.__ With a stated grant that has no `Binary` read (`patient/Binary.read`, `.rs`, or a wildcard), the pass says so and asks for nothing. `Binary` is never searched by patient.
 - __Storage.__ The document is stored as base64 in `resources` only, which measures about 1.34 times its size on disk and in a backup (20 files of 500 KB: 10.0 MB of content, 13.4 MB of database growth). `resource_history` keeps a summary row for it — id, version, when stored, source, content type, size and SHA-1 — and never the bytes (`binaryHistoryContent`); a first build of this feature copied them there and measured 2.67 times. `yourphr compact` rewrites any full copy an earlier build left behind. Provenance (first received, versions) reads those summary rows as it reads any other.
+
+### Doctors, places and organizations the records point at
+
+Providers serve `Practitioner`, `PractitionerRole`, `Organization` and `Location` by id, not by patient, so a sync's per-type searches never bring them in and the records that point at them show a bare id, or a name only when the provider wrote one onto the reference ([#280](https://github.com/jwilleke/yourphr/issues/280), [#1213](https://github.com/jwilleke/yourphr/pull/1213)). After a provider sync stores the records, on both the `Patient/$everything` and the per-type path, `SourcesManager.referencePass` reads each referenced record of those types (`REFERENCED_TYPES` in `src/sources/references.ts`) by id with the source's token (`SmartSourceClientProvider.readReferenced`, `GET {base}/{type}/{id}`) and stores it through the source's writer.
+
+- __Same server only.__ Only references to the source's own FHIR server are followed (`referencedRecord`); a contained (`#id`), `urn:` or other server's reference is not something the source's token can read.
+- __Two rounds.__ What a `PractitionerRole` or `Location` points at in turn (the practitioner, the organization) is read too, including for ones read on an earlier sync.
+- __The grant decides.__ Only a type the stated grant covers (`grantsRead`: `patient/<type>.read`, a wildcard, or SMART v2 `.rs`) is asked for. A server that stated no grant is not a no: the read is tried and a refusal says so.
+- __Already held is not read again__, whether this source or another of the account's sources holds it.
+- __Budget.__ At most `maxReferencesPerSync` records per sync (a `SourcesManager` option, default 100; `0` reads none). It is not a configuration key. The rest wait for the next sync.
+- __Never fails the sync.__ A record the provider refuses or does not have is remembered per source for the life of the process and not asked for again. Only a refused token (`401`) stops the pass, with a note.
+- The sync's Background Jobs entry and the log say what happened, for example `referenced records (doctors, places, organizations): 12 read, 1 refused or missing`, with refusals counted by type and status and the first refusal's own words. At debug, one line per read. Details: [import/referenced-records.md](../import/referenced-records.md).
+
+### Debug probes
+
+With `yourphr.debug.source-probe.enabled` on (off by default, [#1212](https://github.com/jwilleke/yourphr/pull/1212)), a source's owner can find out what its provider will serve without taking a token out of the store:
+
+| Route | Answers |
+| --- | --- |
+| `GET /api/secure/source/:id/debug-probe?path=…&accept=…` | One read-only `GET` on the source's own FHIR server with its current token; the status, content type and body as the provider sent them (base64 when not text). Nothing is stored. |
+| `GET /api/secure/source/:id/debug-documents` | Every document of the source and where it stands, with the HTTP status and the provider's reason, as the document pass stored them. |
+
+Both are `SourcesManager.debugProbe` and `debugDocuments`. The guardrails (owner only, no agent tokens, the URL check, the log line) are in [security-developer-guide.md](security-developer-guide.md#other-guards).
 
 ## How records are kept
 
