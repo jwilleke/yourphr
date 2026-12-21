@@ -100,6 +100,12 @@ Each review counts toward `max`. Record each under __Progressed__.
 
 ### Step 2: Pick the queue
 
+Before picking an issue, check its native `blocked_by` dependencies with
+`gh api repos/<owner>/<repo>/issues/<n>/dependencies/blocked_by`, and skip it while any blocker is
+still open. A `Blocked by #N` line in the body is not the dependency; the native link is. When you
+file a follow-up or blocking issue, wire the native parent / sub-issue and `blocked_by` links
+rather than only naming `#N` in the body (commands in `AGENTS.md`).
+
 From `gh issue list --state open --limit 100 --json number,title,labels,assignees,updatedAt`, filtered
 by the arguments, order by:
 
