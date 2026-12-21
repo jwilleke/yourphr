@@ -1,7 +1,7 @@
 ---
 name: Security developer guide
 description: How to write a route or manager method that authorizes, logs and fails the way this codebase requires — permissions and roles as configuration, the request context, agent tokens, the access log, outbound HTTP and PHI
-dateModified: 2026-12-02
+dateModified: 2026-12-21
 category: guides
 relatedModules: [ApiContext, PolicyManager, SessionsManager, AgentTokensManager, AuditManager, DemoManager, src/http, src/log/redact, src/sources/client-key]
 ---
@@ -81,6 +81,7 @@ Decided 2026-11-25 for [#991](https://github.com/jwilleke/yourphr/issues/991) ([
 - __Maintenance.__ `SettingsManager.maintenanceHolds` answers 503 to signed-in requests while `yourphr.features.maintenance.enabled` is on.
 - __Markdown.__ Text a person writes goes through `FilterManager`; `SecurityFilter` refuses raw HTML on save (`yourphr.filters.security.block-on-save`).
 - __Headers.__ `src/security-headers.ts` sets the CSP and, when enabled, HSTS.
+- __Debug probes of a source__ ([#1212](https://github.com/jwilleke/yourphr/pull/1212)): `GET /api/secure/source/:id/debug-probe` and `GET /api/secure/source/:id/debug-documents` exist only while `yourphr.debug.source-probe.enabled` is on (off by default); off, both answer `404`. Both are the caller's own sources only (`SourcesManager.get` → `owned`, which matches `ctx.username`; another account's source is `404`), and both refuse an agent token (`ctx.viaToken`, `403`). `debug-probe` sends the source's token only to a path or URL under that source's FHIR base (`probeUrl` in `src/app/managers/SourcesManager.ts`): in the path, a backslash, a `.` or `..` segment, or `%2e`, `%2f` or `%5c` is refused, and the parsed URL must keep the base's protocol and origin, carry no credentials, and stay on the base path or under it. An expired or nearly expired token is refused (`409`) rather than refreshed, so a probe never races a sync's refresh. The probe answers with what the FHIR server sent, so `accessCategoryFor` gives it `Records (FHIR)` and it is recorded in the access log like any FHIR read. Its log line names only the request's shape (`probeShape`: the resource type or operation, `/:id` for each further segment, and `?…` for a query), never the ids, the query string or the source. `debug-documents` is listed in `EXEMPT` in `scripts/check-access-categories.ts`: each document's fetch state, HTTP status and the provider's refusal text, which holds no record content.
 - __Databases on a network filesystem__ are refused at boot (`refuseNetworkFilesystem`, `src/framework/providers/sqlite-location.ts`).
 
 ## Checklist for a new route or manager method

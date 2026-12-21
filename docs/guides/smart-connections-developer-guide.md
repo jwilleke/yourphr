@@ -1,7 +1,7 @@
 ---
 name: SMART connections developer guide
 description: How yourPHR authenticates to an EHR when it connects and refreshes a catalog provider — public client, client secret or private_key_jwt with the instance key, and the JWK Set URL
-dateModified: 2026-11-30
+dateModified: 2026-12-21
 category: guides
 relatedModules: [CatalogManager, SmartSourceClientProvider, SmartClient, client-key, SourcesManager]
 ---
@@ -18,12 +18,15 @@ How yourPHR proves who it is to an EHR's authorization server when a patient con
   | Admin / API value | Stored | What the token request sends |
   | --- | --- | --- |
   | `none` | `''` | `client_id` only: a public client |
-  | `client_secret_basic` | `''` | the entry's client secret in an HTTP Basic header, kept out of the form body |
+  | `client_secret_basic` | `''` | the entry's client id and secret in an HTTP Basic header; the secret stays out of the form body, and so does `client_id`, because athenahealth refuses a request that carries credentials both ways ("Cannot supply multiple client credentials", [#1183](https://github.com/jwilleke/yourphr/pull/1183)). A public client and a `private_key_jwt` entry still send `client_id` in the body |
   | `private_key_jwt` | `private_key_jwt` | `client_assertion_type` and a one-time `client_assertion` signed with the instance key, no secret |
 
   `''` is the original rule: the secret if one is stored, otherwise a public client, so entries made before [#1050](https://github.com/jwilleke/yourphr/issues/1050) authenticate exactly as they did. Any other value is refused with `400` (`normalizeTokenAuthMethod` in `src/catalog/index.ts`). An update that leaves the field out keeps the stored method.
 - The code exchange and every refresh authenticate the same way. A refresh finds its catalog entry by client id and FHIR base URL (`CatalogManager.refreshAuthFor`) and uses that entry's secret or method.
 - __One key per instance__, not per entry: every `private_key_jwt` entry signs with it, and the instance publishes one JWK Set URL, `https://<public-host>/.well-known/jwks.json`. This follows Epic's advice for a cloud app ([#924](https://github.com/jwilleke/yourphr/issues/924)). How the key is loaded and kept is in [security-developer-guide.md](security-developer-guide.md#the-smart-client-key); its settings are in [configuration-developer-guide.md](configuration-developer-guide.md#standing-rules); the route is in [api-developer-guide.md](api-developer-guide.md#standing-rules).
+- __Reconnect in place__ ([#705](https://github.com/jwilleke/yourphr/issues/705), [#1184](https://github.com/jwilleke/yourphr/pull/1184)): `POST /api/secure/source/:id/reconnect` (`CatalogManager.reconnect`) answers the authorize step for the enabled catalog entry that serves the source's FHIR server, plus `catalog_id` and `source_id`. The entry is matched by server, not client id, so a provider app re-registered under a new client still matches; several entries for one server prefer the one named like the source. A source that is not the caller's is `404`; no enabled entry for its server is `409` `no_catalog_entry`; an instance with no catalog is `501`.
+- The page then finishes with the usual `…/connect` on that entry. `CatalogManager.connect` puts the new grant on the caller's existing source for that server and patient (`SourcesManager.sameSource`, then `SourcesManager.reauthorize`): new tokens, token URL, client id, granted scopes, types and capability, on the same source id, with its records and history kept. It clears the paused-sync notice and the document retries, and a catch-up sync starts. The answer is `status: 'reconnected'` instead of `'import_started'`. A second connect of the same provider lands on the same source the same way, so it never makes a duplicate.
+- A reconnect finishes only on the state its `/reconnect` handed out, and only if the provider signed the person in for that source's patient. A different patient is `409` `reconnect_patient_mismatch` and nothing changes.
 - A `private_key_jwt` entry on an instance with no usable key refuses at authorize, before the patient is sent to the provider, with a message naming `YOURPHR_SMART_PRIVATE_KEY` and `YOURPHR_SMART_PRIVATE_KEY_FILE`. Every other entry keeps working.
 - Token requests go through `OutboundHttp` (`src/http/`), like every outbound call.
 - Production activation at an EHR, and a production catalog row, wait until a non-production connect with the key works end to end ([#1051](https://github.com/jwilleke/yourphr/issues/1051)); see [deployment/smart-client-key.md](../deployment/smart-client-key.md#epic-activation-choices).
@@ -40,6 +43,7 @@ How yourPHR proves who it is to an EHR's authorization server when a patient con
 | Loading the key at start | `smartClientKeyFrom` and `openStores` in `src/app.ts`; the key is passed to `SmartSourceClientProvider` and `CatalogManager` |
 | The JWK Set URL | `GET /.well-known/jwks.json` in `src/server.ts`, served from `CatalogManager.publicJwks()` through `assembleApp` |
 | Refresh | `SourcesManager` → `CatalogManager.refreshAuthFor` → `SmartSourceClientProvider.refresh` |
+| Reconnect | `POST /api/secure/source/:id/reconnect` in `src/server.ts` → `CatalogManager.reconnect` → `…/connect` → `CatalogManager.connect` → `SourcesManager.reauthorize`; the __Reconnect__ button in `medical-sources-connected.component` |
 
 ## How to change client authentication
 
