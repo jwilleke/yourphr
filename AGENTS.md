@@ -1,4 +1,4 @@
-<!-- KIT:START v2.0.0-0-g07001bd — managed by mjs-project-template; edit below the KIT:END marker -->
+<!-- KIT:START v2.0.0-7-g4a52085 — managed by mjs-project-template; edit below the KIT:END marker -->
 ## Agent Kit Protocols
 
 This section is __managed by the kit__ (`install-kit.sh`) — it is identical across repos. Put repo-specific context __below the `KIT:END` marker__; do not edit here.
@@ -55,7 +55,7 @@ Then:
 - Think before coding: state assumptions, surface trade-offs, ask when scope is ambiguous.
 - Simplicity first: the minimum that solves the problem; nothing speculative.
 - Use Conventional Commits for messages.
-- Issue decomposition — NEVER put "Steps", "Phases", or numbered sequences inside a single GitHub issue. Break each step into its own issue and link them using GitHub relationships: `closes #N` / `fixes #N` (resolves another), `blocked by #N` (dependency), `relates to #N` (context link). Example: a 3-phase migration = 3 issues with "blocked by" chains, not one issue with Phase headings.
+- Issue decomposition — NEVER put "Steps", "Phases", or numbered sequences inside a single GitHub issue. Break each step into its own issue and link them with native GitHub issue relationships (see below): parent / sub-issue for hierarchy, `blocked_by` for dependencies. Example: a 3-phase migration = 3 issues chained with native `blocked_by` links, not one issue with Phase headings.
 - Issue/PR links — Never use a bare `#N` reference alone. Always pair it with the full GitHub URL: `[#333](https://github.com/owner/repo/issues/333)`. This applies in commit messages, PR descriptions, comments, and any agent output. Use `/issues/N` for issues and `/pull/N` for PRs.
 - When stuck — never stop to ask. Set the state label (`needs-answer` or `blocked`), comment what is needed, and move to the next issue.
 - Workflow — labels, board columns, who acts next, and verification are in [docs/workflow.md](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md). The rules below are the ones an agent acts on; the doc has the rest.
@@ -64,6 +64,37 @@ Then:
 - Closing issues — __Always remove the state label when closing__ an issue or PR (`gh issue edit N --remove-label needs-verify`, or whichever it carries, before or with the close). Closed items must not keep one, or the label stops meaning what it says and the queue it drives can no longer be trusted.
 - Commits — always use the `/session-commit` skill. Never run a bare `git commit` directly. `/session-commit` enforces the session log update, conventional commit format, and co-author trailer.
 - Direct commits only without a peer — in a repo with one agent, commit to the default branch; do not open a pull request unless someone other than you will actually look at it before it lands. Repos with a peer agent use Peer verification instead. On a single-maintainer repo a self-opened, self-merged PR reviews nothing: it just splits one explanation across a commit message and a near-identical PR body. Put the reasoning in the commit message. A change touching a "risky" path, closing an issue, or feeling significant is __not__ a reason to open one — CI runs on `push` as well as `pull_request`, so a direct commit is still tested. Where a PR does exist, its body points at the commit message rather than restating it.
+
+### GitHub issue relationships — native links, not body text
+
+Every parent/child hierarchy and every dependency is recorded as a __native GitHub issue
+relationship__: Parent / Sub-issue, and `blocked_by` / `blocking`. Never rely on issue-body text
+alone (`Blocked by #N`, `Depends on #N`, a checklist of `#N`): boards and agents query the native
+graph and miss prose mentions. A body mention may add context, but it never replaces the native link.
+
+- Attach every child of an epic or parent as a real sub-issue.
+- Record every dependency as a native `blocked_by` link on the blocked issue.
+- An epic is blocked by each of its required sub-issues, so it cannot be treated as ready while a
+  child is open.
+- If a native link cannot be created, report the issue setup as __incomplete__; do not fall back to
+  body text.
+
+GitHub MCP servers do not expose these endpoints, so use `gh api`. The numeric `id` is not the
+issue number.
+
+```bash
+# numeric id of issue <n> (not its number)
+gh api repos/<owner>/<repo>/issues/<n> --jq .id
+
+# issue <n> is blocked by the issue whose numeric id is <blocker_numeric_id>
+gh api -X POST repos/<owner>/<repo>/issues/<n>/dependencies/blocked_by -F issue_id=<blocker_numeric_id>
+
+# attach a child to its parent / epic
+gh api -X POST repos/<owner>/<repo>/issues/<parent_n>/sub_issues -F sub_issue_id=<child_numeric_id>
+
+# list the issues that block <n>; skip <n> while any of them is still open
+gh api repos/<owner>/<repo>/issues/<n>/dependencies/blocked_by
+```
 
 ### Worktrees and temp files
 
