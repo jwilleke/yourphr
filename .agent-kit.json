@@ -2,7 +2,7 @@
   "schema": 1,
   "source": "https://github.com/jwilleke/mjs-project-template",
   "installed": "v2.0.0",
-  "installed_ref": "v2.0.0-10-g780c1cb",
+  "installed_ref": "v2.0.0-11-gcbb69f1",
   "installed_at": "2026-12-23",
   "files": {
     ".claude/commands/pstatus.md": { "behavior": "overwrite", "sha256": "a29f294f1b35564250b8bd543611b4a59cbff1d90c57104287b48f0eec698802" },
