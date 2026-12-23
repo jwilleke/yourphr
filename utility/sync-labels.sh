@@ -27,10 +27,10 @@ LABELS=(
   "P2|fbca04|Nice to have"
   # --- State: why an issue is not being worked right now (at most one; none = ready) ---
   "in-progress|1d76db|An agent is working on it"
-  "needs-answer|d876e3|Waiting on the operator to answer a question"
   "needs-verify|0075ca|Done; needs a check a PR review cannot cover, such as a live run"
   "blocked|000000|Blocked on an external dependency or decision"
   "deferred|cccccc|Consciously postponed"
+  "need-manager|d876e3|Only the operator (Jim) can do the next step, including answering a question"
   # --- Type (additive) ---
   "security|DC2626|Security: vulnerability alert or security feature work"
   "epic|3e4b9e|Container for work tracked in its own issues"
@@ -40,7 +40,8 @@ LABELS=(
 # old|new — a retired label and the label that replaces it.
 RENAMES=(
   "in-review|needs-verify"
-  "question|needs-answer"
+  "question|need-manager"
+  "needs-answer|need-manager"
 )
 
 apply_to() {
@@ -57,6 +58,11 @@ apply_to() {
       else
         gh label edit "$old" --name "$new" ${repo_args[@]+"${repo_args[@]}"} >/dev/null
         echo "   ↻ $old → $new"
+        # Keep the in-memory list current, so a later rename sees this one: a repo with both
+        # 'question' and 'needs-answer' renames the first to 'need-manager', and the second must
+        # then find 'need-manager' and warn instead of failing on a name that now exists.
+        existing=$(printf '%s\n' "$existing" | grep -vxF "$old" || true)
+        existing="$(printf '%s\n%s' "$existing" "$new")"
       fi
     fi
   done
