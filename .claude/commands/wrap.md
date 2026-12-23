@@ -56,7 +56,7 @@ how labels reach the board.
 - With no issue in progress, post nothing and say so in the report. Session-wide state that belongs
   to no issue (a stash, a running process) goes in the Step 5 verdict.
 
-The comment reflects only the latest handoff: `/context` and `/work-alone` read the newest
+The comment reflects only the latest handoff: `/context` reads the newest
 `▶ Resume here` comment on each in-progress issue. The dated session history stays in
 `private/project_log.md`.
 
