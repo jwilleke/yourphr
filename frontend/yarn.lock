@@ -318,10 +318,10 @@
     tslib "^2.3.0"
     zod "^4.0.10"
 
-"@angular/language-service@^22.3.3":
-  version "22.3.3"
-  resolved "https://registry.yarnpkg.com/@angular/language-service/-/language-service-22.3.3.tgz#49a594ca815e444e31563b1fc5350334feeafe9b"
-  integrity sha512-O+aNP3WB3PoVx1mNOw1lOlgIvJO/yq1XF9iM7/xNM6Od69TII8LuJEFDm2FFtVI28vg6Y00BOF0/Apiaw+DYaQ==
+"@angular/language-service@^22.3.4":
+  version "22.3.4"
+  resolved "https://registry.yarnpkg.com/@angular/language-service/-/language-service-22.3.4.tgz#5fb6cd67e33360e77f9aac02a2e6dc3ee2f9fbe8"
+  integrity sha512-kES8gORh5fa1UL+sKzH4T7+BNHMj2+3cv/TqwR6zcbDfku+M+/qwvoPHGptUxRdcmBq6fB7HFZw7CtFnVeFt6A==
 
 "@angular/localize@^22.2.1":
   version "22.2.1"
