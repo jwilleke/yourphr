@@ -147,6 +147,10 @@ export abstract class BaseHealthProvider {
   abstract rowsForCorrelation(userId: string, correlationUuid: string): Promise<HealthSampleRow[]>;
   /** Non-deleted rows for one metric on the given local days. */
   abstract rowsForLocalDays(userId: string, metricType: string, localDays: string[]): Promise<HealthSampleRow[]>;
+  abstract ownersOfMetric(metricType: string): Promise<string[]>;
+  abstract localDaysOfMetric(userId: string, metricType: string): Promise<string[]>;
+  abstract backfillDone(id: string): Promise<boolean>;
+  abstract markBackfillDone(id: string): Promise<void>;
   /** The stored sample for this identifier, including one already marked deleted. */
   abstract sampleByExternalId(userId: string, identifierSystem: string, externalUuid: string): Promise<HealthSampleRow | undefined>;
   abstract listSyncStates(userId: string, deviceId: string): Promise<HealthSyncStateRow[]>;

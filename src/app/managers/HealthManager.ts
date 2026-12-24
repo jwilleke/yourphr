@@ -9,7 +9,8 @@
 import { randomBytes } from 'node:crypto';
 import { BaseManager, type BackupData } from '../../framework/BaseManager.js';
 import type { Engine } from '../../framework/Engine.js';
-import { ApiError, type ApiContext } from '../../framework/ApiContext.js';
+import { ApiContext, ApiError } from '../../framework/ApiContext.js';
+import { appLog } from '../../log/index.js';
 import type { Bundle, Observation } from '@medplum/fhirtypes';
 import {
   HK_TYPE_SYSTEM,
@@ -26,7 +27,7 @@ import {
   type SampleAdapter,
 } from '../health/catalog.js';
 import { parseOffsetTimestamp, type Stamped } from '../health/time.js';
-import { isHighFrequency, publishSamples, type RollupWriter } from '../health/rollup.js';
+import { fhirId, isHighFrequency, publishSamples, type RollupWriter } from '../health/rollup.js';
 import { DEVICE_PLATFORM_TYPE } from './SourcesManager.js';
 import type { AccessCategory } from '../../account/index.js';
 import { serializeComponents, toBundle, toObservation, type ObservationComponentValue } from '../health/observation.js';
@@ -599,6 +600,9 @@ export interface HealthManagerOptions {
   deviceIntake: boolean;
 }
 
+/** Marker in phd_backfills once the HRV (SDNN) daily rollup backfill has finished (yourphr#1018). */
+const HRV_BACKFILL_ID = 'hrv-sdnn-daily-rollup-1018';
+
 export class HealthManager extends BaseManager {
   readonly name = 'health' as const;
   override readonly dependsOn = [] as const;
@@ -625,6 +629,84 @@ export class HealthManager extends BaseManager {
   override async initialize(config: Record<string, unknown> = {}): Promise<void> {
     if (this.enabled) await this.provider.initialize();
     await super.initialize(config);
+  }
+
+  /**
+   * The door publishSamples writes daily and spot Observations through (yourphr#314): the device
+   * source that owns the day, moving a rollup another device source holds, and the upsert itself.
+   * Ingest and the HRV backfill share it so both write the same record the same way.
+   */
+  private rollupWriter(ctx: ApiContext, userId: string): RollupWriter {
+    const heldSource = new Map<string, string>();
+    return {
+      save: async (preferred, resource) => {
+        const id = typeof resource.id === 'string' ? resource.id : '';
+        let target = preferred;
+        if (id && heldSource.has(id)) target = heldSource.get(id)!;
+        else if (id) {
+          let existing = '';
+          try {
+            existing = asString((await this.engine.managers.records.detail(ctx, id))['source_id']);
+          } catch { /* this day's observation does not exist yet */ }
+          if (existing && resource.status === 'entered-in-error') target = existing;
+          else if (existing && existing !== preferred) {
+            await this.engine.managers.records.releaseDeviceRollup(ctx, existing, id);
+          }
+        }
+        await this.engine.managers.records.saveDeviceRecord(ctx, target, resource as never);
+        if (id) heldSource.set(id, target);
+      },
+      rowsForLocalDays: (metricType, localDays) => this.provider.rowsForLocalDays(userId, metricType, localDays),
+    };
+  }
+
+  /**
+   * One-time backfill of daily HRV (SDNN) Observations (yourphr#1018). Runs once the engine has
+   * started every manager, because it writes through Records and checks device sources.
+   *
+   * heart_rate_variability_sdnn was missing from HIGH_FREQUENCY until #1016, so HRV synced before
+   * that never got its daily Observation. For every account, each local day with live HRV samples
+   * and no stored Observation for that day is rolled up through publishSamples, exactly as ingest
+   * does. A day that already has its Observation, retracted or not, is left as it is. The finish is
+   * recorded in phd_backfills, so later starts skip it; a failed day leaves it unrecorded for the
+   * next start. A failed backfill is logged and never stops the server.
+   */
+  async backfillHrvDailyRollups(): Promise<void> {
+    if (!this.enabled || !this.engine.has('records') || !this.engine.has('sources')) return;
+    try {
+      const metricType = 'heart_rate_variability_sdnn';
+      if (await this.provider.backfillDone(HRV_BACKFILL_ID)) return;
+      let written = 0;
+      let failed = 0;
+      const owners = await this.provider.ownersOfMetric(metricType);
+      for (const userId of owners) {
+        const ctx = ApiContext.system('health-backfill', userId, this.engine);
+        const subject = await this.subjectFor(ctx);
+        const writer = this.rollupWriter(ctx, userId);
+        for (const localDay of await this.provider.localDaysOfMetric(userId, metricType)) {
+          const id = fhirId(['pghd', metricType, localDay]);
+          try {
+            const existing = await this.engine.managers.records.list(ctx, 'Observation', { resourceId: id });
+            if (existing.length > 0) continue;
+            const rows = await this.provider.rowsForLocalDays(userId, metricType, [localDay]);
+            const latest = rows[rows.length - 1];
+            if (!latest?.sourceId) continue;
+            await publishSamples(rows, latest.sourceId, subject, writer);
+            written++;
+          } catch (err) {
+            failed++;
+            appLog.warn(`health: HRV daily rollup backfill skipped ${localDay} for one account: ${(err as Error).message}`);
+          }
+        }
+      }
+      // Nothing to do yet is not a finish: samples restored later from an older backup still get it.
+      if (failed === 0 && owners.length > 0) await this.provider.markBackfillDone(HRV_BACKFILL_ID);
+      if (written > 0 || failed > 0) {
+        appLog.info(`health: HRV daily rollup backfill wrote ${written} day(s), ${failed} failed (yourphr#1018)`);
+      }
+    } catch (err) {
+      appLog.warn(`health: HRV daily rollup backfill did not finish: ${(err as Error).message}`);
+    }
   }
 
   private who(ctx: ApiContext): string {
@@ -752,27 +834,7 @@ export class HealthManager extends BaseManager {
     const stored = await this.provider.insertSamples(userId, merged);
     await this.tombstoneBloodPressureHalves(userId, merged);
     if (this.engine.has('records') && this.engine.has('sources')) {
-      const heldSource = new Map<string, string>();
-      await publishSamples(merged, sourceId, subject, {
-        save: async (preferred, resource) => {
-          const id = typeof resource.id === 'string' ? resource.id : '';
-          let target = preferred;
-          if (id && heldSource.has(id)) target = heldSource.get(id)!;
-          else if (id) {
-            let existing = '';
-            try {
-              existing = asString((await this.engine.managers.records.detail(ctx, id))['source_id']);
-            } catch { /* this day's observation does not exist yet */ }
-            if (existing && resource.status === 'entered-in-error') target = existing;
-            else if (existing && existing !== preferred) {
-              await this.engine.managers.records.releaseDeviceRollup(ctx, existing, id);
-            }
-          }
-          await this.engine.managers.records.saveDeviceRecord(ctx, target, resource as never);
-          if (id) heldSource.set(id, target);
-        },
-        rowsForLocalDays: (metricType, localDays) => this.provider.rowsForLocalDays(userId, metricType, localDays),
-      });
+      await publishSamples(merged, sourceId, subject, this.rollupWriter(ctx, userId));
     }
     const now = new Date().toISOString();
     const syncRows = anchorEntries.map(({ metricType, anchor }) => ({

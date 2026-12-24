@@ -76,6 +76,16 @@ export const PHD_MIGRATIONS: Migration[] = [
       )`);
     },
   },
+  {
+    id: '20261224190000',
+    description: 'phd_backfills — which one-time data backfills finished (yourphr#1018)',
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS phd_backfills (
+        id TEXT PRIMARY KEY,
+        completed_at TEXT NOT NULL
+      )`);
+    },
+  },
 ];
 
 interface SampleSqlRow {
@@ -268,6 +278,29 @@ export class SqlitePhdSamplesProvider extends BaseHealthProvider {
       'SELECT * FROM phd_samples WHERE user_id = ? AND identifier_system = ? AND external_uuid = ? LIMIT 1'
     ).get(userId, identifierSystem, externalUuid) as SampleSqlRow | undefined;
     return row ? toSample(row) : undefined;
+  }
+
+  /** Accounts holding at least one live sample of this metric (yourphr#1018). */
+  async ownersOfMetric(metricType: string): Promise<string[]> {
+    return (this.db.prepare(
+      `SELECT DISTINCT user_id FROM phd_samples WHERE metric_type = ? AND deleted = 0 ORDER BY user_id`
+    ).all(metricType) as { user_id: string }[]).map((r) => r.user_id);
+  }
+
+  /** The local days an account has live samples of this metric on, oldest first (yourphr#1018). */
+  async localDaysOfMetric(userId: string, metricType: string): Promise<string[]> {
+    return (this.db.prepare(
+      `SELECT DISTINCT local_day FROM phd_samples WHERE user_id = ? AND metric_type = ? AND deleted = 0 AND local_day != '' ORDER BY local_day`
+    ).all(userId, metricType) as { local_day: string }[]).map((r) => r.local_day);
+  }
+
+  /** Whether a named one-time backfill has finished on this file (yourphr#1018). */
+  async backfillDone(id: string): Promise<boolean> {
+    return this.db.prepare(`SELECT 1 FROM phd_backfills WHERE id = ?`).get(id) !== undefined;
+  }
+
+  async markBackfillDone(id: string): Promise<void> {
+    this.db.prepare(`INSERT OR IGNORE INTO phd_backfills (id, completed_at) VALUES (?, ?)`).run(id, new Date().toISOString());
   }
 
   async rowsForLocalDays(userId: string, metricType: string, localDays: string[]): Promise<HealthSampleRow[]> {
