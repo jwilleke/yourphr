@@ -20,12 +20,20 @@
     "@jridgewell/gen-mapping" "^0.3.5"
     "@jridgewell/trace-mapping" "^0.3.24"
 
-"@angular-devkit/architect@0.2203.0", "@angular-devkit/architect@>= 0.2200.0 < 0.2300.0":
+"@angular-devkit/architect@0.2203.0":
   version "0.2203.0"
   resolved "https://registry.yarnpkg.com/@angular-devkit/architect/-/architect-0.2203.0.tgz#34df6a9827abf431264800687fb4a6c7fe2faa31"
   integrity sha512-pnLupy97/gcfxjSanEDSmK6W+SUlGxdpehbR/kl6PWsHyIOQI9gDwMDNv79jHw1JRyF0QGd+oYrg55l16BKDuw==
   dependencies:
     "@angular-devkit/core" "22.3.0"
+    rxjs "7.8.2"
+
+"@angular-devkit/architect@0.2203.2", "@angular-devkit/architect@>= 0.2200.0 < 0.2300.0":
+  version "0.2203.2"
+  resolved "https://registry.yarnpkg.com/@angular-devkit/architect/-/architect-0.2203.2.tgz#4c93c5a169ffb26744f0f7326f27e344181070c4"
+  integrity sha512-son/ucN5XsptpxPBe1KwPgGliA42RVsauiJB/SJdKOZOSGWufCnVuBfvpjy/iSJdeKO5QyLxuEGgsSCMhIvhfA==
+  dependencies:
+    "@angular-devkit/core" "22.3.2"
     rxjs "7.8.2"
 
 "@angular-devkit/build-angular@^22.3.0":
@@ -108,10 +116,22 @@
     rxjs "7.8.2"
     source-map "0.7.6"
 
-"@angular-devkit/core@22.3.0", "@angular-devkit/core@>= 22.0.0 < 23.0.0":
+"@angular-devkit/core@22.3.0":
   version "22.3.0"
   resolved "https://registry.yarnpkg.com/@angular-devkit/core/-/core-22.3.0.tgz#15fb6c95cccf37e945829414b31418c4d980b34d"
   integrity sha512-6/qXIYkzxO7KXxSD6FSuD8rfCKsMvXPhB9hpWFTtLvacuFtyWMazqnEqUZuFz2oK1qanvcvNkmbZO+6WVzqLJA==
+  dependencies:
+    ajv "8.20.0"
+    ajv-formats "3.0.1"
+    jsonc-parser "3.3.1"
+    picomatch "4.0.7"
+    rxjs "7.8.2"
+    source-map "0.8.0"
+
+"@angular-devkit/core@22.3.2", "@angular-devkit/core@>= 22.0.0 < 23.0.0":
+  version "22.3.2"
+  resolved "https://registry.yarnpkg.com/@angular-devkit/core/-/core-22.3.2.tgz#9997110081445aff66ab493db0c383bcd15c003e"
+  integrity sha512-rW1EeSbNgwbGYImQ0VKjDzYrgUyYRoWwT40brQa0k7WMFZgtpSsHkI9YX9NuNTp3/BfNkIA3unXjc3UCz5Q10A==
   dependencies:
     ajv "8.20.0"
     ajv-formats "3.0.1"
@@ -131,12 +151,12 @@
     ora "9.4.0"
     rxjs "7.8.2"
 
-"@angular-devkit/schematics@22.3.0", "@angular-devkit/schematics@>= 22.0.0 < 23.0.0":
-  version "22.3.0"
-  resolved "https://registry.yarnpkg.com/@angular-devkit/schematics/-/schematics-22.3.0.tgz#aafda06ec4aa7b5fd82f3723d7f7458589e68bfb"
-  integrity sha512-+g8v7Kh6GMirUslVz1cumWkVMJ22Zr0Id1SkE6DOK3fsvqi8WeyTXe+Lh/m365lrBsPjBES+FAjjroZFvpmz+A==
+"@angular-devkit/schematics@22.3.2", "@angular-devkit/schematics@>= 22.0.0 < 23.0.0":
+  version "22.3.2"
+  resolved "https://registry.yarnpkg.com/@angular-devkit/schematics/-/schematics-22.3.2.tgz#36b15b1955dc7110bb318a8c926a364cb0b0c7d6"
+  integrity sha512-709/N4q0WmPl26y1XQK+D3UrlL8BW/dXH7Ys7PZpdibefRVL6WMEisa5XyequPtUENVSDrX4AlHVwnG9LPEHjg==
   dependencies:
-    "@angular-devkit/core" "22.3.0"
+    "@angular-devkit/core" "22.3.2"
     jsonc-parser "3.3.1"
     magic-string "1.4.5"
     ora "10.0.0"
@@ -254,18 +274,18 @@
     parse5 "^8.0.0"
     tslib "^2.3.0"
 
-"@angular/cli@^22.3.0":
-  version "22.3.0"
-  resolved "https://registry.yarnpkg.com/@angular/cli/-/cli-22.3.0.tgz#8971fb1bbe2a92dec04f0392db6009eb7d89f9a0"
-  integrity sha512-3nKo+5JvcMTJTI472WGV66x+rAgU5pTdbjJYgGT8CWi+7QCwhu5DCqNP8aWpfW4PcJeaRVul+P9yyLZfynT/ag==
+"@angular/cli@^22.3.2":
+  version "22.3.2"
+  resolved "https://registry.yarnpkg.com/@angular/cli/-/cli-22.3.2.tgz#57e3b8cf13a2acda2df7f73a35f2484d463cfe77"
+  integrity sha512-PLNATH/Dnd9Tx/AzjYH6eFm3/mpk3rukNOxlgA+n8xmYTPeDvsYqR37yAY7/RzJn07QDapMS1ovYdy6TOcVLpQ==
   dependencies:
-    "@angular-devkit/architect" "0.2203.0"
-    "@angular-devkit/core" "22.3.0"
-    "@angular-devkit/schematics" "22.3.0"
+    "@angular-devkit/architect" "0.2203.2"
+    "@angular-devkit/core" "22.3.2"
+    "@angular-devkit/schematics" "22.3.2"
     "@inquirer/prompts" "8.8.0"
     "@listr2/prompt-adapter-inquirer" "4.3.4"
     "@modelcontextprotocol/server" "2.4.0"
-    "@schematics/angular" "22.3.0"
+    "@schematics/angular" "22.3.2"
     jsonc-parser "3.3.1"
     listr2 "11.4.1"
     npm-package-arg "14.0.0"
@@ -3495,13 +3515,13 @@
   resolved "https://registry.yarnpkg.com/@rolldown/pluginutils/-/pluginutils-1.0.1.tgz#e3fcee093fbb5ce765e1ad088ff4de2889f6f9be"
   integrity sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==
 
-"@schematics/angular@22.3.0":
-  version "22.3.0"
-  resolved "https://registry.yarnpkg.com/@schematics/angular/-/angular-22.3.0.tgz#9f84529e7df0a1579229b9c65837ae38ec0c339b"
-  integrity sha512-SqnAJfBfDHuoUMDrhMIpkIYQiDI8mgJuQC8YcEzynbWG+eIsmuS17CgYKj69J7o/9ndEQU9lIi9nAEOYDlLVKQ==
+"@schematics/angular@22.3.2":
+  version "22.3.2"
+  resolved "https://registry.yarnpkg.com/@schematics/angular/-/angular-22.3.2.tgz#b10f25da74e49b877ccfa6c688737651e1d7c75c"
+  integrity sha512-LvEHB+wu25VS6KQXfxQUZJqok/V3ZhflymXdAlBptY3a4r/RQXRJwEF5gG75yceepuYUsfZd4e04fyXqHt8jHQ==
   dependencies:
-    "@angular-devkit/core" "22.3.0"
-    "@angular-devkit/schematics" "22.3.0"
+    "@angular-devkit/core" "22.3.2"
+    "@angular-devkit/schematics" "22.3.2"
     jsonc-parser "3.3.1"
     oxc-parser "0.158.0"
     typescript "6.0.3"
