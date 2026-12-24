@@ -743,6 +743,8 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   engine.register('demo', new DemoManager(engine, (line) => appLog.info(line)));
   await engine.initialize();
   appLog.info(`engine: ${engine.registered.join(' -> ')}`);
+  // yourphr#1018: daily HRV Observations for samples synced before #1016. Once, recorded in phd-samples.db.
+  if (engine.has('health')) await engine.managers.health.backfillHrvDailyRollups();
   const { records, sources, jobs, catalog, audit, backups } = engine.managers;
   // The Records manager names a source for the records that carry its id — asked of the Sources door.
   records.sourceDisplay = (sourceId) => sources.displayOf(sourceId);
