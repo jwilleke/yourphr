@@ -1,0 +1,46 @@
+# Auto-update one behind pull request branch after each push to main (yourphr#1231).
+#
+# master/main keeps "Require branches to be up to date before merging", so every merge
+# leaves the other open PRs "behind" until someone clicks Update branch. This workflow
+# updates ONE approved, conflict-free, behind PR per run (auto-merge enabled first, then
+# oldest), so CI is not re-run on several PRs at once. When that PR merges, the next
+# push to main updates the next one.
+#
+# The update is made with PROJECT_SYNC_TOKEN, not GITHUB_TOKEN: GitHub does not start
+# workflow runs for events created by GITHUB_TOKEN, so the required checks would never
+# re-run. If PROJECT_SYNC_TOKEN is unset or cannot write, the job warns and exits 0.
+#
+# Logic: scripts/pr-auto-update.ts (unit tests in scripts/__tests__/pr-auto-update.test.ts).
+
+name: PR Auto Update
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-auto-update
+  cancel-in-progress: false
+
+jobs:
+  update-one:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Update one behind PR branch
+        env:
+          PROJECT_SYNC_TOKEN: ${{ secrets.PROJECT_SYNC_TOKEN }}
+        run: node scripts/pr-auto-update.ts
