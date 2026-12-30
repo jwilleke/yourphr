@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.1](https://github.com/jwilleke/yourphr/compare/v3.30.0...v3.30.1) (2026-12-30)
+
+__Patient Profile now links to your Care Team.__
+
+### Bug Fixes
+
+- __Patient Profile links to Care Team__ ([#389](https://github.com/jwilleke/yourphr/issues/389)): the Care Provider block is removed, and a Care Team link opens the Care Team page. The top navigation, the dashboard, and that page now use the same name, Care Team.
+
 ## [3.30.0](https://github.com/jwilleke/yourphr/compare/v3.29.0...v3.30.0) (2026-12-16)
 
 __On Connected Sources, a failed sync is shown only on the source it belongs to, and the health-records add-on (used on ngdpbase) gains a health dashboard, trends charts, and clearer record pages.__

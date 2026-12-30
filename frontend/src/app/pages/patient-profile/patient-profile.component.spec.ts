@@ -54,6 +54,31 @@ describe('PatientProfileComponent', () => {
     expect(mockedFastenApiService.getReconciledConditions).not.toHaveBeenCalled();
   });
 
+  it('replaces the Care Provider block with a Care Team link to /practitioners (yourphr#389)', () => {
+    const me = {source_id: 'source-b', source_resource_id: 'p-me', resource_raw: {resourceType: 'Patient', name: [{family: 'Example', given: ['Test']}], generalPractitioner: [{display: 'Dr. Example'}]}};
+    mockedFastenApiService.getSelfPatient.and.returnValue(of({patient: me, sourceLabel: 'Clinic B'}));
+    component.ngOnInit();
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+
+    const element: HTMLElement = fixture.nativeElement;
+    const text: string = element.textContent || '';
+    expect(text).toContain('Marital Status:');
+    expect(text).not.toContain('Care Provider');
+    expect(text).not.toContain('Primary care:');
+    expect(text).not.toContain('Dr. Example');
+    expect(text).not.toContain('Only providers stated in your imported records are shown here.');
+
+    const links = Array.from(element.querySelectorAll<HTMLAnchorElement>('a')).filter(
+      (link) => link.getAttribute('href')?.endsWith('/practitioners')
+    );
+    expect(links.length).toBe(1);
+    expect(links[0].textContent?.trim()).toBe('Care Team');
+    const rect = links[0].getBoundingClientRect();
+    expect(rect.width).toBeGreaterThanOrEqual(44);
+    expect(rect.height).toBeGreaterThanOrEqual(44);
+  });
+
   describe('whose profile it is (yourphr#888)', () => {
     it('shows the confirmed self Patient and names its source', () => {
       const me = {source_id: 'source-b', source_resource_id: 'p-me', resource_raw: {resourceType: 'Patient', name: [{family: 'Willeke', given: ['Jim']}]}};
