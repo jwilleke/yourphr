@@ -2,8 +2,8 @@
   "schema": 1,
   "source": "https://github.com/jwilleke/mjs-project-template",
   "installed": "v2.0.0",
-  "installed_ref": "v2.0.0-11-gcbb69f1",
-  "installed_at": "2026-12-23",
+  "installed_ref": "v2.0.0-16-g2379451",
+  "installed_at": "2026-12-30",
   "files": {
     ".claude/commands/pstatus.md": { "behavior": "overwrite", "sha256": "a29f294f1b35564250b8bd543611b4a59cbff1d90c57104287b48f0eec698802" },
     ".claude/commands/session-commit.md": { "behavior": "overwrite", "sha256": "2bef58921985afc28282d1ef7376e8f48e7b89c0c2bc6226560b28ea624b1427" },
@@ -15,6 +15,6 @@
     "utility/set-version.mjs": { "behavior": "overwrite", "sha256": "292730d5df9c923f57dde984bc132ebfd2ba92fb83c9494f5b6ac3d0f6dcbc6c" },
     "utility/kit-sync.sh": { "behavior": "overwrite", "sha256": "e04e505e4531cf6101b7f0a3e09885299ca5e588c6cc9d0681cf6e97394c8ba9" },
     ".claude/commands/semver-kit.md": { "behavior": "overwrite-or-suffix", "sha256": "2a7aec587f39ce2e5ce63d921cc8565f6855f5f7f7b5d2ba70a29d6dee20d3ce" },
-    ".github/workflows/secret-scan.yml": { "behavior": "overwrite", "sha256": "d202051588e8b018c3803d066ddd2014f8873d3a81fa4d99805b23b82fd3438e" }
+    ".github/workflows/secret-scan.yml": { "behavior": "overwrite", "sha256": "1696fa95598a5540a6858b4335dcf55e9c4461fbd796b130268b23ea5341a536" }
   }
 }
