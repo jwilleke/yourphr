@@ -42,6 +42,7 @@ import {
   type SectionStyle, type SortKey, type TableQuery, type TableRow
 } from '../dashboardUi.js';
 import { phrWidget, type Esc } from './widgetShell.js';
+import { PDF_TEXT_DISPLAY_MAX, pageList, pdfTextMatches, readPdfText, readableText, type KeptPdfText, type PdfText } from '../pdfText.js';
 
 /** The dashboard's one script, a file ngdpbase serves from this add-on's public/ folder. */
 export const DASHBOARD_SCRIPT = '<script src="/addons/phr/js/phr-dashboard.js" defer><\/script>';
@@ -56,15 +57,52 @@ export const recordHref = (r: StoredRecord, technical = false, base = ''): strin
 /** "12 medication records", "1 vaccination". */
 export const countWords = (s: SectionInfo, n: number): string => `${n} ${n === 1 ? s.one : s.many}`;
 
-export function createPhrRecordsPlugin(records: () => PhrManager | null, healthRecordsOn: HealthRecordsOn): SimplePlugin {
+/**
+ * `pdfText` is core's AttachmentManager, which reads back the text ngdpbase
+ * kept for a PDF (yourphr#1186). Without it, pages draw as before.
+ */
+export function createPhrRecordsPlugin(records: () => PhrManager | null, healthRecordsOn: HealthRecordsOn, pdfText: () => KeptPdfText | null = () => null): SimplePlugin {
   return phrWidget('PhrRecords', records, healthRecordsOn, async ({ phr, caller, esc, param }) => {
     const q = param('q').slice(0, 200);
     const ref = param('record').match(RECORD_REF);
-    if (ref) return recordPage(phr, caller, ref[1]!, ref[2]!, param('view') === 'technical', esc);
+    if (ref) return recordPage(phr, caller, ref[1]!, ref[2]!, param('view') === 'technical', esc, pdfText);
     const section = BUILT_SECTIONS.find((s) => s.id === param('section'));
     if (section && !q) return sectionPage(phr, caller, section.id, Number.parseInt(param('page'), 10) || 1, parseTableQuery(param), esc);
-    return dashboardPage(phr, caller, q, esc);
+    return dashboardPage(phr, caller, q, esc, pdfText);
   });
+}
+
+/** The kept PDF a record points at, or undefined (not a document, or not a PDF). */
+function keptPdf(r: StoredRecord): { id: string } | undefined {
+  const f = uploadedFile(r.resource);
+  return f && f.contentType === 'application/pdf' ? { id: f.id } : undefined;
+}
+
+/**
+ * "What this file says": the PDF's text as ngdpbase read it, marked as read
+ * from the file, with the pages that have too little text to read named.
+ */
+function pdfTextBlock(pdf: { id: string } | undefined, t: PdfText | null, esc: Esc): string {
+  if (!pdf) return '';
+  const head = '<summary>What this file says</summary>';
+  if (!t) {
+    return `<details class="phr-pdf-text" open>${head}
+<p class="phr-hint">No text was read from this PDF. It may have been added before yourPHR could read PDF text, it may be a scan, or it may be too large to read. You can still open the file itself.</p>
+</details>`;
+  }
+  const shown = readableText(t.text);
+  const cut = shown.length > PDF_TEXT_DISPLAY_MAX;
+  const body = shown === ''
+    ? '<p class="phr-hint">No text could be read from this PDF. It may be a scan or a picture of a page.</p>'
+    : `<p class="phr-hint">The text as read from the file, not checked or reworded.</p>
+<pre class="phr-pdf-text-body">${esc(cut ? shown.slice(0, PDF_TEXT_DISPLAY_MAX) : shown)}</pre>${cut ? '<p class="phr-hint">Only the first part of the text is shown here. Open the file to read all of it.</p>' : ''}`;
+  const ocr = t.needsOcr.length
+    ? `<p class="phr-hint">${t.needsOcr.length === 1 ? 'Page' : 'Pages'} ${esc(pageList(t.needsOcr))} ${t.needsOcr.length === 1 ? 'has' : 'have'} too little text to read, and may be scanned.</p>`
+    : '';
+  return `<details class="phr-pdf-text" open>${head}
+${body}
+${ocr}
+</details>`;
 }
 
 function searchForm(q: string, esc: Esc): string {
@@ -75,7 +113,7 @@ function searchForm(q: string, esc: Esc): string {
 </form>`;
 }
 
-async function dashboardPage(phr: PhrManager, caller: PhrCaller, q: string, esc: Esc): Promise<string> {
+async function dashboardPage(phr: PhrManager, caller: PhrCaller, q: string, esc: Esc, pdfText: () => KeptPdfText | null): Promise<string> {
   const d = await phr.dashboard(caller, { perSection: 5, recent: 10, ...(q ? { query: q } : {}) });
   const parts: string[] = [];
   if (d.recordTotal === 0) parts.push('<p class="phr-records-empty">You don\'t have any health records here yet.</p>');
@@ -84,7 +122,17 @@ async function dashboardPage(phr: PhrManager, caller: PhrCaller, q: string, esc:
   parts.push(searchForm(q, esc));
   if (q) {
     // Hidden kinds are left out first, so a hidden-only hit says "nothing matches" (yourphr#1105).
-    const found = d.found ?? [];
+    const found = [...(d.found ?? [])];
+    // A kept PDF is also found by the words inside it (yourphr#1186). Its text
+    // is read from the viewer's own vault for this search only, never indexed.
+    const seen = new Set(found.map((r) => [r.resourceType, r.id].join('/')));
+    for (const doc of d.documents ?? []) {
+      const pdf = keptPdf(doc);
+      const key = [doc.resourceType, doc.id].join('/');
+      if (!pdf || seen.has(key)) continue;
+      const t = await readPdfText(pdfText(), pdf.id, caller.subject);
+      if (t && pdfTextMatches(t.text, q)) { found.push(doc); seen.add(key); }
+    }
     parts.push(found.length === 0
       ? `<p class="phr-records-none">Nothing in your records matches “${esc(q)}”.</p>`
       : card('newest', NEWEST_STYLE, `Matching “${esc(q)}”`, '', recordTable(found, esc, d.notes, { status: false, label: `Records matching ${q}` })));
@@ -365,7 +413,7 @@ const rawJson = (value: unknown, esc: Esc): string => esc(JSON.stringify(value, 
 export const rawBlock = (value: unknown, esc: Esc, label = 'Copy raw data'): string =>
   `<div class="phr-raw-block"><p class="phr-raw-tools"><button type="button" class="btn btn-outline-secondary phr-copy-raw" data-phr-copy-raw hidden>${esc(label)}</button> <span class="phr-copy-status" role="status" aria-live="polite"></span></p><pre class="phr-raw-json"><code>${rawJson(value, esc)}</code></pre></div>`;
 
-async function recordPage(phr: PhrManager, caller: PhrCaller, resourceType: string, id: string, technical: boolean, esc: Esc): Promise<string> {
+async function recordPage(phr: PhrManager, caller: PhrCaller, resourceType: string, id: string, technical: boolean, esc: Esc, pdfText: () => KeptPdfText | null): Promise<string> {
   const v = await phr.recordView(caller, resourceType, id);
   const back = '<p class="phr-back"><a href="?">Back to your health dashboard</a></p>';
   if (!v.record) return `<div class="phr-records phr-record">${back}<p class="phr-records-none">That record was not found in your health records.</p></div>\n${DASHBOARD_SCRIPT}`;
@@ -396,6 +444,8 @@ ${rawProvenance}
     from.received ? `received ${from.received}` : ''
   ].filter((x) => x !== '').join(', ');
   const file = uploadedFileUrl(r.resource) !== undefined;
+  const pdf = keptPdf(r);
+  const pdfTextRead = pdf ? await readPdfText(pdfText(), pdf.id, caller.subject) : null;
   const status: RecordStatus = recordStatus(r.resource);
   return `<div class="phr-records phr-record">
 ${back}
@@ -403,6 +453,7 @@ ${back}
 ${w.detail ? `<p class="lead phr-record-summary">${pill(status, esc)} ${esc(w.detail)}</p>` : ''}
 ${file ? `<p>${openFile(r, esc, 'btn btn-primary')}${downloadFile(r, esc)}</p>` : ''}
 ${filePreview(r, title, esc)}
+${pdfTextBlock(pdf, pdfTextRead, esc)}
 ${fields ? `<dl class="row phr-record-fields">${fields}</dl>` : ''}
 ${theirs ? `<h3 class="h6">Your provider's note</h3>${theirs}` : ''}
 <h3 class="h6">Your notes</h3>

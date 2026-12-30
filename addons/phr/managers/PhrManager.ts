@@ -99,6 +99,8 @@ export interface Dashboard {
   recent: StoredRecord[];
   /** Search results, when the page asked for a search. */
   found?: StoredRecord[];
+  /** The user's DocumentReference records, when the page asked for a search (yourphr#1186). */
+  documents?: StoredRecord[];
   /** The user's own notes, by the record each is about ("Type/id"). */
   notes: Map<string, StoredRecord[]>;
 }
@@ -330,10 +332,13 @@ export class PhrManager {
       const recordTotal = h.countsByType().filter((c) => shownAsRecord(c.resourceType)).reduce((n, c) => n + c.count, 0);
       const query = (opts.query ?? '').trim();
       const found = query ? h.findText(query, 25).filter((r) => shownAsRecord(r.resourceType)) : undefined;
+      // The user's kept documents, so a search can also look inside kept PDFs (yourphr#1186), in this same door call.
+      const documents = query ? h.list('DocumentReference') : undefined;
       return {
         sections, placedTotal, recordTotal,
         recent: h.recent(opts.recent ?? 10, NOT_RECORD_KINDS),
         ...(found ? { found } : {}),
+        ...(documents ? { documents } : {}),
         notes: notesByRecord(h)
       };
     });
