@@ -1,4 +1,4 @@
-<!-- KIT:START v2.0.0-11-gcbb69f1 — managed by mjs-project-template; edit below the KIT:END marker -->
+<!-- KIT:START v2.0.0-16-g2379451 — managed by mjs-project-template; edit below the KIT:END marker -->
 ## Agent Kit Protocols
 
 This section is __managed by the kit__ (`install-kit.sh`) — it is identical across repos. Put repo-specific context __below the `KIT:END` marker__; do not edit here.
@@ -33,7 +33,12 @@ Priority labels are mutually exclusive and mean:
 - `P0` — __Broken. Stop all work and fix it.__ (production down / blocked / security breach)
 - `P1` — __Delivers value to the mission.__
 - `P2` — __Nice to have.__
-- No priority label — awaiting a priority decision. There is no label for it.
+- No priority label — a defect to fix, not a state. There is no label for it.
+
+__Every issue is created with exactly one priority label__ (`P0`, `P1` or `P2`). Never open an issue
+without one, and give an existing issue that lacks one its priority as soon as you touch it. Label
+spelling differs by repo, so check the repo's labels case-insensitively (`gh label list`) and use its
+exact spelling, for example `P1` in one repo and `p1` in another.
 
 State labels say why an issue is not being worked right now. At most one per issue, kept alongside its priority; none means ready to work:
 
@@ -60,10 +65,10 @@ Then:
 - When stuck — never stop to ask. Set the state label (`need-manager` or `blocked`), comment what is needed, and move to the next issue.
 - Workflow — labels, board columns, who acts next, and verification are in [docs/workflow.md](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md). The rules below are the ones an agent acts on; the doc has the rest.
 - Operator first — changes to architecture (anything that would change the repo's `ARCHITECTURE.md`; without one, the [fallback list](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md#questions-before-code)), security, or auth need the operator's answer before work starts: post the plan and questions, set `need-manager`, move on.
-- Peer verification — where a second agent account reviews the repo's work (every repo on project 5 or 6), work lands through a PR that the account other than the author reviews; the other agent approves, and the assignee merges once that approval is in and the required checks are green. An agent never approves its own PR. Before review, the author comments how to verify: what changed, the commands run and their output, what to check.
+- Peer verification — where a second agent account reviews the repo's work (every repo on project 5 or 6), work lands through a PR that the account other than the author reviews; the other agent approves, and the assignee merges once that approval is in and the required checks are green. The reviewer approves only and does not merge. An agent never approves its own PR. Before review, the author comments how to verify: what changed, the commands run and their output, what to check.
 - Assignees and reviewers — in the repos we work with (the repos configured in gh-radar):
   - Every open issue and pull request has an assignee. When a pull request needs an approval, its Reviewers field is filled in. The assignee is typically never the reviewer. `jwilleke` is never an assignee or a reviewer.
-  - Pull requests: the author is the assignee, and the other agent (`guswillecke` or `cwillecke`) is the reviewer, who approves. The assignee merges once the other agent has approved and the required checks are green. A draft gets its assignee when it opens and its reviewer when it is marked ready.
+  - Pull requests: the author is normally the assignee, and the other agent (`guswillecke` or `cwillecke`) is requested as reviewer. The assignee merges once the reviewer has approved and the required checks are green. The reviewer approves only and does not merge; this replaces the older 2026-12-18 rule that the reviewer approves and merges. A draft gets its assignee when it opens and its reviewer when it is marked ready.
   - A pull request opened by `jwilleke` or by a bot (Dependabot, kit sync): the assignee is the agent who looks after that repo, the reviewer is the other agent, and the assignee merges.
   - Issues: the assignee is the agent who looks after the repo. An issue already assigned to an agent keeps that agent. phr add-on issues go to `guswillecke` in any repo.
   - The agent who looks after a repo is whichever of `guswillecke` or `cwillecke` Jim made responsible for it.
@@ -72,17 +77,23 @@ Then:
 - Commits — always use the `/session-commit` skill. Never run a bare `git commit` directly. `/session-commit` enforces the session log update, conventional commit format, and co-author trailer.
 - Direct commits only without a peer — in a repo with one agent, commit to the default branch; do not open a pull request unless someone other than you will actually look at it before it lands. Repos with a peer agent use Peer verification instead. On a single-maintainer repo a self-opened, self-merged PR reviews nothing: it just splits one explanation across a commit message and a near-identical PR body. Put the reasoning in the commit message. A change touching a "risky" path, closing an issue, or feeling significant is __not__ a reason to open one — CI runs on `push` as well as `pull_request`, so a direct commit is still tested. Where a PR does exist, its body points at the commit message rather than restating it.
 
-### GitHub issue relationships — native links, not body text
+### GitHub relationships — native links, not body text
 
-Every parent/child hierarchy and every dependency is recorded as a __native GitHub issue
-relationship__: Parent / Sub-issue, and `blocked_by` / `blocking`. Never rely on issue-body text
-alone (`Blocked by #N`, `Depends on #N`, a checklist of `#N`): boards and agents query the native
-graph and miss prose mentions. A body mention may add context, but it never replaces the native link.
+Every parent/child hierarchy and every dependency, for issues and for pull requests, is recorded as a
+__native GitHub relationship__: Parent / Sub-issue, `blocked_by` / `blocking`, and a pull request's
+closing link to its issue. Never rely on body text alone (`Blocked by #N`, `Depends on #N`,
+`Refs #N`, a checklist of `#N`): boards and agents query the native graph and miss prose mentions.
+A body mention may add context, but it never replaces the native link.
 
 - Attach every child of an epic or parent as a real sub-issue.
 - Record every dependency as a native `blocked_by` link on the blocked issue.
 - An epic is blocked by each of its required sub-issues, so it cannot be treated as ready while a
   child is open.
+- Link a pull request to the issue it finishes with a closing keyword in its body (`Closes #N`,
+  `Fixes #N`), which GitHub records as the native closing link. `Refs #N` is only a mention.
+- When a pull request does part of a larger issue or epic, open an issue for that part, attach it as a
+  native sub-issue of the larger issue, and have the pull request close the sub-issue (`Closes #N`)
+  rather than only mentioning the parent with `Refs #N`.
 - If a native link cannot be created, report the issue setup as __incomplete__; do not fall back to
   body text.
 
