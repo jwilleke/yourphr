@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.2](https://github.com/jwilleke/yourphr/compare/v3.30.1...v3.30.2) (2026-12-30)
+
+__Security updates for three frontend dependencies.__
+
+### Bug Fixes
+
+- __Fixed versions of minimatch, parse5 and domutils in the frontend__ ([#1236](https://github.com/jwilleke/yourphr/issues/1236), part of [#1199](https://github.com/jwilleke/yourphr/issues/1199)): `frontend/yarn.lock` now resolves minimatch 11.0.31, parse5 8.1.1 (the copy the app ships, via @angular/cdk) and domutils 4.1.2, closing Dependabot alert 409 and the runtime part of alert 385. No new pins.
+
 ## [3.30.1](https://github.com/jwilleke/yourphr/compare/v3.30.0...v3.30.1) (2026-12-30)
 
 __Patient Profile now links to your Care Team.__
