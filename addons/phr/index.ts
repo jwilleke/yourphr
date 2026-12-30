@@ -27,6 +27,7 @@ import { openPhrStore, type PhrRecordStore } from './managers/PhrRecordStore.js'
 import { PhrManager } from './managers/PhrManager.js';
 import { NOTE_FORM, NOTE_FORM_ID, noteFormHandler } from './forms/noteForm.js';
 import type { VaultFiles } from './routes/files.js';
+import type { KeptPdfText } from './pdfText.js';
 import { mountApi } from './routes/api.js';
 import { ccdaShim, fhirShim } from './importers/shims.js';
 import { healthRecordsReceiver } from './importers/receiver.js';
@@ -291,7 +292,7 @@ const PhrAddon = {
     const plugins = engine.getManager<PluginManagerLike>('PluginManager');
     await plugins?.registerPlugin('PhrWelcome', createPhrWelcomePlugin(healthRecordsOn));
     await plugins?.registerPlugin('PhrTrends', createPhrTrendsPlugin(phrRecords, healthRecordsOn));
-    await plugins?.registerPlugin('PhrRecords', createPhrRecordsPlugin(phrRecords, healthRecordsOn));
+    await plugins?.registerPlugin('PhrRecords', createPhrRecordsPlugin(phrRecords, healthRecordsOn, () => (engine.getManager<VaultFiles & Partial<KeptPdfText>>('AttachmentManager') as KeptPdfText | null) ?? null));
     // Composable pieces of the dashboard any page can embed (yourphr#1173 steps 3 and 4).
     await plugins?.registerPlugin('PhrGlance', createPhrGlancePlugin(phrRecords, healthRecordsOn));
     await plugins?.registerPlugin('PhrNewestRecords', createPhrNewestRecordsPlugin(phrRecords, healthRecordsOn));

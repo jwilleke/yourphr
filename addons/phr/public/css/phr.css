@@ -230,3 +230,7 @@
   .phr-bm-excluded > :not(summary) { display: block; }
   .phr-visit-lines span { border-color: #000 !important; }
 }
+
+/* "What this file says": a kept PDF's text (yourphr#1186). Wraps on a phone, scrolls when long. */
+.phr-pdf-text { margin: 1rem 0; }
+.phr-pdf-text-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32rem; overflow: auto; padding: .75rem; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; font-size: 1rem; }

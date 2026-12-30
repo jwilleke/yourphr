@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.3](https://github.com/jwilleke/yourphr/compare/v3.30.2...v3.30.3) (2026-12-30)
+
+__A kept PDF's text is shown on its record page and can be found with the health-records search.__
+
+### Features
+
+- __What a kept PDF says is shown on its record page, and the search looks inside it__ ([#1186](https://github.com/jwilleke/yourphr/issues/1186)): in the health-records add-on, a PDF's page has a "What this file says" section with the text ngdpbase read from the file, marked as read from the file, and names any pages with too little text to read (a scan). "Find in your records" also matches words inside kept PDFs. The text is read from your own vault each time, under the file's own read rules, and is never copied into the records database, an index, or a log. A PDF kept before ngdpbase read PDF text has no text to show; its page says so. The add-on now builds against `@jwilleke/ngdpbase-types` 5.70.0 and needs ngdpbase 5.55.3 or later. Pulling individual fields such as the doctor or charge codes out of the text is not part of this.
+
 ## [3.30.2](https://github.com/jwilleke/yourphr/compare/v3.30.1...v3.30.2) (2026-12-30)
 
 __Security updates for three frontend dependencies.__
