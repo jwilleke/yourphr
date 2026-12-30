@@ -38,7 +38,7 @@ export interface DashboardTile {
 
 export const DEFAULT_TILES: DashboardTile[] = [
   {id: 'concerns', label: 'Medical Concerns', clinicalLabel: 'Active health problems', icon: 'fa-solid fa-heart-pulse', route: '/medical-concerns', resourceTypes: [], count: 0, color: 'red', unit: 'active', countKey: 'concerns'},
-  {id: 'patient-profile', label: 'Patient Profile', clinicalLabel: 'Demographics & care provider', icon: 'fa-solid fa-id-card', route: '/patient-profile', resourceTypes: ['Patient'], count: 0, color: 'gray', unit: 'records'},
+  {id: 'patient-profile', label: 'Patient Profile', clinicalLabel: 'Demographics', icon: 'fa-solid fa-id-card', route: '/patient-profile', resourceTypes: ['Patient'], count: 0, color: 'gray', unit: 'records'},
   // US Core SDOH (https://www.hl7.org/fhir/us/core/sdoh.html) — the findings a provider recorded (#1113).
   {id: 'social-history', label: 'Clinical & Social History Findings', clinicalLabel: 'Social history & SDOH', icon: 'fa-solid fa-people-roof', route: '/social-history', resourceTypes: [], count: 0, color: 'purple', unit: 'findings', countKey: 'social-history'},
   {id: 'medications', label: 'Medications', clinicalLabel: 'Prescriptions & medication statements', icon: 'fa-solid fa-pills', route: '/medications', resourceTypes: ['MedicationRequest', 'MedicationStatement', 'Medication', 'MedicationAdministration', 'MedicationDispense'], count: 0, color: 'amber', unit: 'records'},
@@ -57,7 +57,7 @@ export const DEFAULT_TILES: DashboardTile[] = [
   // show — 4 on the seed data, 2 rows on arrival — and called the total "practitioners" when most of
   // it was organizations. A count is a claim about what you will find; it has to match the
   // destination. Organizations and care teams have no page of their own yet (#535).
-  {id: 'care-team', label: 'Practitioners', clinicalLabel: 'Practitioners involved in your care', icon: 'fa-solid fa-user-doctor', route: '/practitioners', resourceTypes: ['Practitioner'], count: 0, color: 'teal', unit: 'practitioners'},
+  {id: 'care-team', label: 'Care Team', clinicalLabel: 'Practitioners involved in your care', icon: 'fa-solid fa-user-doctor', route: '/practitioners', resourceTypes: ['Practitioner'], count: 0, color: 'teal', unit: 'practitioners'},
 ]
 
 @Component({

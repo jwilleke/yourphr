@@ -139,7 +139,7 @@ A single explicit table maps standard FHIR (resource type + clinical category) t
 |---|---|
 | __Health Problems__ *(Current Concerns)* | `Condition` category=`problem-list-item`, active |
 | __Clinical & Social History Findings__ | `Observation` category=`sdoh` / `social-history` / a stated SDOH Clinical Care domain + `Condition` category=`sdoh`/`health-concern` |
-| __Patient Profile__ | `Patient` demographics (including `Patient.maritalStatus`) and `generalPractitioner` |
+| __Patient Profile__ | `Patient` demographics (including `Patient.maritalStatus`), with a link to Care Team |
 | Medications | `MedicationRequest` / `MedicationStatement` / `MedicationDispense` / `MedicationAdministration` / `Medication` |
 | Lab Results | `Observation` category=`laboratory` + `DiagnosticReport` |
 | Vitals | `Observation` category=`vital-signs` |

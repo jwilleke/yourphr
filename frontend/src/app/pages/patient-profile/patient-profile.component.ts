@@ -2,7 +2,7 @@ import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import {ResourceFhir} from '../../models/fasten/resource_fhir';
 import {FastenApiService} from '../../services/fasten-api.service';
 
-// Patient Profile = the demographics and care provider of the Patient confirmed as the account holder.
+// Patient Profile = the demographics of the Patient confirmed as the account holder, with a link to Care Team (/practitioners).
 // Allergies and Immunizations live on their own pages (/allergies, /immunizations — #289), and the
 // social history / SDOH findings, which are clinical records from providers, on /social-history (#1113).
 @Component({
