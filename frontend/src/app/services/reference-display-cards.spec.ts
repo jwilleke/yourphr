@@ -92,7 +92,8 @@ describe('Card names from referenced records', () => {
       {enabled: true, label: 'Person', data_type: TableRowItemDataType.Reference, data: {reference: 'Practitioner/p1', display: 'Physician'}},
     ] as any;
     f.detectChanges();
-    expect(link(f.nativeElement, 'Practitioner/p1')!.textContent!.trim()).toBe('Physician');
+    expect(link(f.nativeElement, 'Practitioner/p1')).toBeUndefined();
+    expect(f.nativeElement.textContent).toContain('Physician');
 
     const g = TestBed.createComponent(TableComponent);
     g.componentInstance.displayModel = {source_id: 'source-1'} as any;
@@ -101,6 +102,43 @@ describe('Card names from referenced records', () => {
     ] as any;
     g.detectChanges();
     expect(link(g.nativeElement, 'Location/l1')!.textContent!.trim()).toBe('Operating Room');
+  });
+
+  it('links only references to stored records, including stored records without a name', () => {
+    stored['Location/unnamed'] = {resourceType: 'Location', id: 'unnamed'};
+    stored['Observation/o1'] = {resourceType: 'Observation', id: 'o1'};
+    const f = TestBed.createComponent(TableComponent);
+    f.componentInstance.displayModel = {source_id: 'source-1'} as any;
+    f.componentInstance.tableData = [
+      {enabled: true, label: 'Unnamed', data_type: TableRowItemDataType.Reference, data: {reference: 'Location/unnamed', display: 'Side room'}},
+      {enabled: true, label: 'Result', data_type: TableRowItemDataType.Reference, data: {reference: 'Observation/o1', display: 'Lab result'}},
+      {enabled: true, label: 'Missing', data_type: TableRowItemDataType.Reference, data: {reference: 'Observation/missing', display: 'Missing result'}},
+      {enabled: true, label: 'People', data_type: TableRowItemDataType.ReferenceList, data: [
+        {reference: 'Practitioner/p1'},
+        {role: 'Consultant', reference: 'Practitioner/999', display: 'Absent clinician'},
+        {reference: 'Practitioner/998'},
+      ]},
+    ] as any;
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(link(el, 'Location/unnamed')!.textContent!.trim()).toBe('Side room');
+    expect(link(el, 'Observation/o1')!.textContent!.trim()).toBe('Lab result');
+    expect(el.querySelectorAll('a').length).toBe(3);
+    expect(link(el, 'Practitioner/p1')).toBeTruthy();
+    const items = Array.from(el.querySelectorAll('.fhir-ui-reference-list-item')).map((n) => n.textContent!.replace(/\s+/g, ' ').trim());
+    expect(items).toEqual(['Jane Doe', 'Consultant: Absent clinician', 'Practitioner record']);
+    expect(el.textContent).toContain('Missing result');
+    delete stored['Location/unnamed'];
+    delete stored['Observation/o1'];
+  });
+
+  it('tries the compound fallback and keeps a stored unnamed record linkable', () => {
+    stored['Practitioner/unnamed'] = {resourceType: 'Practitioner', id: 'unnamed'};
+    const service = TestBed.inject(ReferenceDisplayService);
+    let found: any;
+    service.resolve('source-1', 'Practitioner/patient_unnamed').subscribe((r) => found = r);
+    expect(found).toEqual({label: '', reference: 'Practitioner/unnamed'});
+    delete stored['Practitioner/unnamed'];
   });
 
   it('resolves PractitionerRole fallbacks and medication codes without inventing names', () => {

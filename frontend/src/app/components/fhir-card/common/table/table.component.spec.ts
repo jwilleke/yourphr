@@ -93,6 +93,7 @@ describe('TableComponent', () => {
         ['source-1', 'Encounter/5789a229_07568f91'],
         ['source-1', 'Practitioner/1'],
       ]);
+      expect(el.querySelectorAll('a').length).toBe(0);
     });
   });
 });
