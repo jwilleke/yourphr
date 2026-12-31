@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.6](https://github.com/jwilleke/yourphr/compare/v3.30.5...v3.30.6) (2026-12-31)
+
+__People can correct a vital, allergy or medication they entered themselves.__
+
+### Features
+
+- __Edit a patient-entered record__ ([#1249](https://github.com/jwilleke/yourphr/issues/1249), part of [#305](https://github.com/jwilleke/yourphr/issues/305)): `PUT /api/secure/resource/patient-entry/:resourceType/:id` replaces the record in place, keeps it in the same manual source with its patient-reported marks, and applies the same review rules as a new entry. Provider records and other accounts' records cannot be edited.
+
 ## [3.30.5](https://github.com/jwilleke/yourphr/compare/v3.30.4...v3.30.5) (2026-12-31)
 
 __Re-importing an older copy of a health record no longer replaces a newer one.__

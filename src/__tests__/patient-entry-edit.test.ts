@@ -1,0 +1,172 @@
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openStores, type Stores } from '../app.js';
+import { createYourPhrServer } from '../server.js';
+import { ApiContext } from '../framework/ApiContext.js';
+import { MANUAL_PLATFORM_TYPE } from '../app/managers/SourcesManager.js';
+import { NEEDS_REVIEW, PATIENT_ENTRY_SOURCE, PGHD, RECORD_ORIGIN } from '../patient-entry/index.js';
+
+// Drives the real server handler in memory, with signed-in synthetic accounts.
+describe('editing and deleting patient-entered records through the routes', () => {
+  let dir: string;
+  let stores: Stores;
+  let server: ReturnType<typeof createYourPhrServer>;
+  const tokens: Record<string, string> = {};
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'patient-edit-'));
+    stores = await openStores(dir, {});
+    server = createYourPhrServer({ engine: stores.engine, auth: {} });
+    for (const user of ['alice', 'bob']) {
+      await stores.users.createUser(ApiContext.system('test', user, stores.engine), user, 'Synthetic-test-password-123!');
+      const signed = await stores.sessions.signIn(user, { password: 'Synthetic-test-password-123!' }, { remoteAddr: '127.0.0.1' });
+      if (!signed.ok) throw new Error('synthetic sign-in failed');
+      tokens[user] = signed.token;
+    }
+  });
+
+  afterEach(async () => {
+    await stores.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function call(method: string, path: string, body?: unknown, user = 'alice'): Promise<{ status: number; body: any }> {
+    return new Promise((resolve, reject) => {
+      const req = Object.assign(new EventEmitter(), {
+        method, url: path,
+        headers: { ...(user ? { authorization: 'Bearer ' + tokens[user] } : {}), 'content-type': 'application/json', host: 'localhost' },
+        socket: Object.assign(new EventEmitter(), { remoteAddress: '127.0.0.1' }),
+      });
+      let status = 0;
+      const timer = setTimeout(() => reject(new Error('no response to ' + method + ' ' + path)), 3000);
+      const res = Object.assign(new EventEmitter(), {
+        headersSent: false, writableFinished: false, statusCode: 200,
+        setHeader() { return this; },
+        getHeader() { return undefined; },
+        removeHeader() {},
+        writeHead(code: number) { status = code; this.statusCode = code; this.headersSent = true; return this; },
+        end(data?: string) {
+          clearTimeout(timer);
+          this.writableFinished = true;
+          EventEmitter.prototype.emit.call(this, 'finish');
+          resolve({ status, body: data ? JSON.parse(data) : undefined });
+          return this;
+        },
+      });
+      server.emit('request', req, res);
+      setImmediate(() => {
+        if (body !== undefined) req.emit('data', Buffer.from(JSON.stringify(body)));
+        req.emit('end');
+      });
+    });
+  }
+
+  const cases = [
+    { type: 'Observation', first: { kind: 'vital', vital: 'weight', value: 70, unit: 'kg', effective_date_time: '2026-09-20' },
+      second: { kind: 'vital', vital: 'weight', value: 71, unit: 'kg' }, incomplete: { kind: 'vital', vital: 'weight' }, field: 'effectiveDateTime' },
+    { type: 'AllergyIntolerance', first: { kind: 'allergy', name: 'Synthetic pollen', effective_date_time: '2026-09-20' },
+      second: { kind: 'allergy', name: 'Synthetic dust', effective_date_time: '2026-09-21' }, incomplete: { kind: 'allergy', name: 'Synthetic dust', effective_date_time: 'unreadable' }, field: 'recordedDate' },
+    { type: 'MedicationStatement', first: { kind: 'medication', name: 'Synthetic medicine A', status: 'active', effective_date_time: '2026-09-20' },
+      second: { kind: 'medication', name: 'Synthetic medicine B', status: 'stopped' }, incomplete: { kind: 'medication', name: 'Synthetic medicine B' }, field: 'dateAsserted' },
+  ] as const;
+
+  const tags = (resource: { meta?: { tag?: { system?: string; code?: string }[] } }) =>
+    (resource.meta?.tag ?? []).filter((t) => t.system === RECORD_ORIGIN).map((t) => t.code);
+
+  it.each(cases)('edits and then deletes a confirmed $type, keeping its id and source', async (c) => {
+    const created = await call('POST', '/api/secure/resource/patient-entry', c.first);
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    const id: string = created.body.data.source_resource_id;
+    const path = '/api/secure/resource/patient-entry/' + c.type + '/' + id;
+
+    const edited = await call('PUT', path, c.second);
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    const stored = await stores.recordsProvider.read('alice', c.type, id);
+    expect(stored?.sourceId).toBe(created.body.data.source_id);
+    expect(stored?.resource.id).toBe(id);
+    expect(stored?.resource.meta?.source).toBe(PATIENT_ENTRY_SOURCE);
+    expect(tags(stored!.resource)).toContain(PGHD);
+    expect(JSON.stringify(stored!.resource)).not.toBe(JSON.stringify(created.body.data.resource));
+    const data = stored!.resource as unknown as Record<string, any>; // stored FHIR resource
+    expect(data[c.field]).toBe('effective_date_time' in c.second ? c.second.effective_date_time : '2026-09-20');
+    const before = created.body.data.resource;
+    expect(data.subject ?? data.patient).toEqual(before.subject ?? before.patient);
+    expect((await stores.recordsProvider.list('alice', { resourceType: c.type })).length).toBe(1);
+
+    // An incomplete correction is held for review again.
+    const flagged = await call('PUT', path, c.incomplete);
+    expect(flagged.status).toBe(200);
+    expect(flagged.body.data.needs_review.length).toBeGreaterThan(0);
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    expect((await stores.records.awaitingReview(ctx)).map((x) => x.source_resource_id)).toContain(id);
+
+    if (c.type === 'Observation') {
+      const cleared = await call('PUT', path, { vital: 'weight', value: 72 });
+      expect(cleared.status).toBe(200);
+      expect(cleared.body.data.needs_review).toEqual([]);
+      expect(tags(cleared.body.data.resource)).not.toContain(NEEDS_REVIEW);
+    } else {
+      expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    }
+
+    // Another account can neither change nor delete it.
+    expect((await call('PUT', path, c.first, 'bob')).status).toBe(404);
+    expect((await call('DELETE', '/api/secure/resource/fhir/' + c.type + '/' + id, undefined, 'bob')).status).toBe(404);
+    expect(await stores.recordsProvider.read('alice', c.type, id)).toBeDefined();
+
+    const deleted = await call('DELETE', '/api/secure/resource/fhir/' + c.type + '/' + id);
+    expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+    expect(await stores.recordsProvider.read('alice', c.type, id)).toBeUndefined();
+    expect((await call('PUT', path, c.first)).status).toBe(404);
+  });
+
+  it.each(cases)('refuses to edit or delete an imported $type', async (c) => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    const id = 'imported-' + c.type;
+    const provider = await stores.sources.add(ctx, { userId: 'alice', display: 'Synthetic clinic', fhirBaseUrl: 'https://clinic.example.test/fhir', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: 'fasten', environment: '' });
+    await stores.records.writer(ctx, 'source-' + provider.id).upsert({ resourceType: c.type, id, meta: { source: PATIENT_ENTRY_SOURCE, tag: [{ system: RECORD_ORIGIN, code: PGHD }] } } as never);
+    const before = await stores.recordsProvider.read('alice', c.type, id);
+    expect(before?.sourceId).toBe('source-' + provider.id);
+    expect((await call('PUT', '/api/secure/resource/patient-entry/' + c.type + '/' + id, c.second)).status).toBe(409);
+    expect((await call('DELETE', '/api/secure/resource/fhir/' + c.type + '/' + id)).status).toBe(409);
+    expect(await stores.recordsProvider.read('alice', c.type, id)).toEqual(before);
+  });
+
+  it('refuses empty, malformed, retyped and anonymous corrections without changing the record', async () => {
+    const created = await call('POST', '/api/secure/resource/patient-entry', cases[0].first);
+    const id: string = created.body.data.source_resource_id;
+    const path = '/api/secure/resource/patient-entry/Observation/' + id;
+    const before = await stores.recordsProvider.read('alice', 'Observation', id);
+    expect((await call('PUT', path, { kind: 'vital' }, 'alice')).status).toBe(400);
+    expect((await call('PUT', path, [], 'alice')).status).toBe(400);
+    expect((await call('PUT', path, { vital: 3 }, 'alice')).status).toBe(400);
+    expect((await call('PUT', path, { kind: 'allergy', name: 'Synthetic pollen', device_name: 'Unused scale' })).status).toBe(409);
+    expect((await call('PUT', path, { vital: 'weight', value: 70, device: 'not-mine' })).status).toBe(400);
+    expect((await call('PUT', path, cases[0].first, '')).status).toBe(401);
+    expect(await stores.recordsProvider.read('alice', 'Observation', id)).toEqual(before);
+    expect((await stores.recordsProvider.list('alice', { resourceType: 'Device' })).length).toBe(0);
+  });
+
+  it('keeps a correction in an older manual source and keeps the device unless it is changed', async () => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    const legacy = await stores.sources.add(ctx, { userId: 'alice', display: '', fhirBaseUrl: '', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: MANUAL_PLATFORM_TYPE, environment: '' });
+    const device = await stores.records.deviceFor(ctx, 'Synthetic scale');
+    await stores.records.writer(ctx, 'source-' + legacy.id).upsert({
+      resourceType: 'Observation', id: 'legacy-weight', status: 'final', code: { text: 'weight' },
+      valueQuantity: { value: 70 }, effectiveDateTime: '2026-09-01', device: { reference: device.reference },
+      meta: { source: PATIENT_ENTRY_SOURCE, tag: [{ system: RECORD_ORIGIN, code: PGHD }] },
+    });
+    const path = '/api/secure/resource/patient-entry/Observation/legacy-weight';
+    const edited = await call('PUT', path, { vital: 'weight', value: 69 });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect((await stores.recordsProvider.read('alice', 'Observation', 'legacy-weight'))?.sourceId).toBe('source-' + legacy.id);
+    expect(edited.body.data.resource.device).toEqual({ reference: device.reference });
+    const cleared = await call('PUT', path, { vital: 'weight', value: 69, device: '' });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.resource.device).toBeUndefined();
+  });
+});

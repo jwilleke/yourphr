@@ -32,6 +32,7 @@ All writes go through `RecordsManager` (directly, or through the writer `Records
 | C-CDA (XML), converted to a FHIR Bundle first by the converter sidecar (`yourphr.cda-converter.*`) | `CdaSidecarConverterProvider` | the same upload route; see [import/c-cda.md](../import/c-cda.md) |
 | SMART on FHIR sync from a catalog provider | `src/sources/` (fetch, query plan, US Core search), `src/sync/index.ts` (store), `SourcesManager.startSync`, `SmartSourceClientProvider` | `POST /api/secure/provider-catalog/:id/authorize` and `…/connect`, `POST /api/secure/source/:id/sync` |
 | A record the patient types (a home vital, an allergy, a medication) | `src/patient-entry/`, `RecordsManager.savePatientRecord` | `POST /api/secure/resource/patient-entry` |
+| A correction to a vital, allergy or medication the patient typed | `src/patient-entry/`, `RecordsManager.editPatientEntry` | `PUT /api/secure/resource/patient-entry/:resourceType/:id` (same fields as a new entry; an omitted date keeps the original date) |
 | A connected device's daily and spot Observations | `HealthManager`, `RecordsManager.saveDeviceRecord` | `POST /api/secure/health/samples`; see [devices-developer-guide.md](devices-developer-guide.md) |
 | A Go v1/v2 instance | `src/migrate/` | `yourphr migrate` |
 
