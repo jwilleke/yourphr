@@ -9,6 +9,8 @@ The phr add-on registers these readers with ngdpbase's import engine. The engine
 | C-CDA (XML) | `.xml` | `phr.ccda` | The document converted to FHIR resources: patient, conditions, medications, allergies, immunizations, observations and others |
 | Documents and images: PDF, PNG, JPEG, GIF, WebP, DICOM | `.pdf`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.dcm`, `.dicom` | `phr.document` | A DocumentReference to the original file kept in the user's encrypted PHR vault. A DICOM file can also have no extension. |
 
+| Wearable readings: a JSON object with a `samples` list, as the yourPHR companion apps send it | `.json` | `phr.wearables` | Raw readings, and daily, sleep and spot Observations. HealthKit and Health Connect readings are mapped to LOINC and UCUM |
+
 CCR XML, CSV, plain text and generic JSON or XML are not converted to health records. A DICOM directory index (`DICOMDIR`) and imaging CD viewer files are not stored as images.
 
 ## What happens to records
@@ -20,6 +22,16 @@ CCR XML, CSV, plain text and generic JSON or XML are not converted to health rec
 - Original files are kept in the user's encrypted PHR vault by default; the user can choose not to keep them. A document needs its original, so it is refused when originals are not kept.
 - The receiver reports how many records are new, updated, unchanged, skipped or in conflict. Errors for unreadable files do not quote the file's content.
 
-Not yet part of this import path: wearable API intake sharing this processing.
+## Wearable readings
+
+A wearable file and a direct call to `PhrManager.importWearables` use the same processing. Direct uploads do not pass through the import screen. Both write for the user their context names; nothing in the upload chooses the user.
+
+- Each reading has the sender's own identifier. Sending the same identifier again with the same content changes nothing; corrected content updates it, and a deletion marks it withdrawn. A file and a direct upload share these identifiers.
+- Each raw reading is kept in `phr.db`, under the site's database key, as its original. Daily and spot Observations are derived from those raw readings in the same transaction.
+- Invalid readings are reported by position and skipped; if none can be read, the file fails. If the database can't be written, the whole upload is rolled back and the same upload can be sent again.
+- Heart rate, resting heart rate, heart rate variability, steps and oxygen saturation become daily Observations; blood pressure, weight and temperature are single Observations; sleep becomes hours per stage. A reading of a metric not in the catalog is kept as its own Observation.
+- The current yourPHR app's wearable intake uses the same normalization and rollup code, which lives in `importers/wearable/`. The files of that name under `src/app/health/` link to it.
+
+Device sign-in for phr is separate: this adds no device upload route.
 
 `__tests__/importFormats.test.ts` runs synthetic files from `__tests__/fixtures/` through the readers and the receiver into a test database.

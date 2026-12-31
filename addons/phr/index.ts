@@ -32,6 +32,7 @@ import { mountApi } from './routes/api.js';
 import { ccdaShim, fhirShim } from './importers/shims.js';
 import { healthRecordsReceiver } from './importers/receiver.js';
 import { documentShim } from './importers/documents.js';
+import { wearableShim } from './importers/wearableShim.js';
 import { createPhrWelcomePlugin } from './plugins/PhrWelcomePlugin.js';
 import { createPhrRecordsPlugin } from './plugins/PhrRecordsPlugin.js';
 import { createPhrBodyMapPlugin, createPhrGlancePlugin, createPhrNewestRecordsPlugin, createPhrSectionPlugin, createPhrVisitSummaryPlugin } from './plugins/PhrWidgets.js';
@@ -168,6 +169,7 @@ function registerImport(engine: WikiEngine, tools: AddonHost, decide: (ctx: Acto
   tools.registerShim(fhirShim());
   tools.registerShim(ccdaShim());
   tools.registerShim(documentShim());
+  tools.registerShim(wearableShim());
 }
 
 /** An owner @id's username (identity record `identifier`), cached; null for no account. */
@@ -224,7 +226,7 @@ function refillSections(store: PhrRecordStore, tools: AddonHost): void {
 
 const PhrAddon = {
   name: 'phr',
-  version: '0.0.7',
+  version: '0.0.8',
   description: 'yourPHR: your health records, in your hands',
   author: 'jwilleke',
   dependencies: [] as string[],

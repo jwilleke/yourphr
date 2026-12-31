@@ -48,6 +48,7 @@ COPY package.json package-lock.json tsconfig.json tsconfig.build.json ./
 # --ignore-scripts: the repo's `prepare` hook wires git hooks, which has no business in an image.
 RUN npm ci --ignore-scripts
 COPY src ./src
+COPY addons/phr/importers/wearable ./addons/phr/importers/wearable
 RUN npm run build
 
 # The demo's baked-in baseline (yourphr#645): the databases a public demo resets itself to, built

@@ -154,5 +154,25 @@ export const PHR_MIGRATIONS: Migration[] = [
         update.run(p?.section ?? null, p?.rank ?? 2, p?.date ?? '', PHR_SECTION_VERSION, r.owner, r.resource_type, r.id);
       }
     }
-  }
+  },
+  {
+    id: '20261231000000',
+    description: 'raw wearable readings, each the original of its phone upload (yourphr#994)',
+    up(db) {
+      db.exec(`
+        CREATE TABLE phr_wearable_samples (
+          owner             TEXT NOT NULL CHECK (owner <> ''),
+          identifier_system TEXT NOT NULL,
+          external_uuid     TEXT NOT NULL,
+          metric_type       TEXT NOT NULL,
+          local_day         TEXT NOT NULL,
+          correlation_uuid  TEXT NOT NULL,
+          content           TEXT NOT NULL,
+          PRIMARY KEY (owner, identifier_system, external_uuid)
+        );
+        CREATE INDEX phr_wearable_samples_owner_day ON phr_wearable_samples (owner, metric_type, local_day);
+        CREATE INDEX phr_wearable_samples_owner_correlation ON phr_wearable_samples (owner, correlation_uuid);
+      `);
+    }
+  },
 ];
