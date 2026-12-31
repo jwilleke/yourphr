@@ -72,6 +72,8 @@ describe('editing and deleting patient-entered records through the routes', () =
       second: { kind: 'allergy', name: 'Synthetic dust', effective_date_time: '2026-09-21' }, incomplete: { kind: 'allergy', name: 'Synthetic dust', effective_date_time: 'unreadable' }, field: 'recordedDate' },
     { type: 'MedicationStatement', first: { kind: 'medication', name: 'Synthetic medicine A', status: 'active', effective_date_time: '2026-09-20' },
       second: { kind: 'medication', name: 'Synthetic medicine B', status: 'stopped' }, incomplete: { kind: 'medication', name: 'Synthetic medicine B' }, field: 'dateAsserted' },
+    { type: 'Condition', first: { kind: 'condition', name: 'Synthetic asthma', status: 'active', effective_date_time: '2026-09-20' },
+      second: { kind: 'condition', name: 'Synthetic migraine', status: 'resolved' }, incomplete: { kind: 'condition', name: 'Synthetic migraine', effective_date_time: 'unreadable' }, field: 'recordedDate' },
   ] as const;
 
   const tags = (resource: { meta?: { tag?: { system?: string; code?: string }[] } }) =>
@@ -168,5 +170,71 @@ describe('editing and deleting patient-entered records through the routes', () =
     const cleared = await call('PUT', path, { vital: 'weight', value: 69, device: '' });
     expect(cleared.status).toBe(200);
     expect(cleared.body.data.resource.device).toBeUndefined();
+  });
+
+  it('creates, reviews, edits and deletes a patient-reported condition without touching a provider condition', async () => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    const provider = await stores.sources.add(ctx, { userId: 'alice', display: 'Synthetic clinic', fhirBaseUrl: 'https://clinic.example.test/fhir', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: 'fasten', environment: '' });
+    await stores.records.writer(ctx, 'source-' + provider.id).upsert({
+      resourceType: 'Condition', id: 'provider-condition', subject: { display: 'Synthetic patient' },
+      code: { text: 'Synthetic asthma' }, asserter: { reference: 'Practitioner/synthetic' },
+    });
+    const providerBefore = await stores.recordsProvider.read('alice', 'Condition', 'provider-condition');
+
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'condition', name: '' })).status).toBe(400);
+    const created = await call('POST', '/api/secure/resource/patient-entry', {
+      kind: 'condition', name: 'Synthetic asthma', status: 'active', effective_date_time: '2026-09-20',
+      asserter: { reference: 'Practitioner/synthetic' },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(created.body.data.resource_type).toBe('Condition');
+    const id: string = created.body.data.source_resource_id;
+    const self = await stores.engine.managers.records.selfPatient(ctx);
+    const marked = async () => {
+      const stored = await stores.recordsProvider.read('alice', 'Condition', id);
+      expect(stored?.sourceId).toBe(created.body.data.source_id);
+      expect(stored?.sourceId).not.toBe('source-' + provider.id);
+      expect(stored?.resource).toMatchObject({
+        resourceType: 'Condition', id,
+        subject: { reference: self.reference }, asserter: { reference: self.reference },
+        meta: { source: PATIENT_ENTRY_SOURCE },
+      });
+      expect(tags(stored!.resource).filter((t) => t === PGHD)).toHaveLength(1);
+      return stored!.resource;
+    };
+
+    await marked();
+    expect(created.body.data.needs_review.length).toBeGreaterThan(0);
+    expect(await stores.engine.managers.records.conditions(ctx)).toMatchObject([{ sourceResourceId: 'provider-condition', selfReported: false }]);
+    expect((await stores.records.awaitingReview(ctx)).map((x) => x.source_resource_id)).toContain(id);
+
+    expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    expect(tags(await marked())).not.toContain(NEEDS_REVIEW);
+    const path = '/api/secure/resource/patient-entry/Condition/' + id;
+    // A distinct title keeps both records visible in the chart, which collapses same-named conditions.
+    const edited = await call('PUT', path, { name: 'Synthetic migraine', status: 'resolved' });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(await marked()).toMatchObject({
+      code: { text: 'Synthetic migraine' }, recordedDate: '2026-09-20',
+      clinicalStatus: { coding: [{ code: 'resolved' }] },
+    });
+    expect(tags(await marked())).toContain(NEEDS_REVIEW);
+    expect((await stores.engine.managers.records.conditions(ctx)).map((c) => c.sourceResourceId)).toEqual(['provider-condition']);
+
+    expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    expect((await stores.engine.managers.records.conditions(ctx)).find((c) => c.sourceResourceId === id))
+      .toMatchObject({ title: 'Synthetic migraine', selfReported: true, state: 'Resolved' });
+
+    const before = await stores.recordsProvider.read('alice', 'Condition', id);
+    expect((await call('PUT', path, { name: '' })).status).toBe(400);
+    expect((await call('PUT', path, { kind: 'allergy', name: 'Synthetic pollen' })).status).toBe(409);
+    expect(await stores.recordsProvider.read('alice', 'Condition', id)).toEqual(before);
+
+    expect((await call('PUT', '/api/secure/resource/patient-entry/Condition/provider-condition', { kind: 'condition', name: 'Changed' })).status).toBe(409);
+    expect((await call('DELETE', '/api/secure/resource/fhir/Condition/provider-condition')).status).toBe(409);
+
+    expect((await call('DELETE', '/api/secure/resource/fhir/Condition/' + id)).status).toBe(200);
+    expect(await stores.recordsProvider.read('alice', 'Condition', id)).toBeUndefined();
+    expect(await stores.recordsProvider.read('alice', 'Condition', 'provider-condition')).toEqual(providerBefore);
   });
 });

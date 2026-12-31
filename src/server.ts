@@ -2066,7 +2066,7 @@ export function createYourPhrServer(options: ServerOptions) {
       // The record is built in src/patient-entry and saved through the account's own `manual`
       // source, so a hand-typed blood pressure is never mistaken for one a hospital asserted. Which
       // FHIR resource it becomes follows what was entered (yourphr#763): a vital is an Observation,
-      // an allergy an AllergyIntolerance, a medication a MedicationStatement.
+      // an allergy an AllergyIntolerance, a medication a MedicationStatement, a condition a Condition.
       if (url.pathname === '/api/secure/resource/patient-entry' && req.method === 'POST') {
         const body = (await readJsonBody(req)) ?? {};
         // Who it is about and who measured it — the account's own person record (yourphr#696).
