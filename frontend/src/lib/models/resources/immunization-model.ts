@@ -15,6 +15,7 @@ export class ImmunizationModel extends FastenDisplayModel {
   primary_source: boolean | undefined             // US Core MS: primarySource
   provided_date: string | undefined
   manufacturer_text: string | undefined
+  manufacturer_reference: ReferenceModel | undefined
   has_lot_number: boolean | undefined
   lot_number: string | undefined
   lot_number_expiration_date: string | undefined
@@ -49,6 +50,21 @@ export class ImmunizationModel extends FastenDisplayModel {
     this.provided_date = _.get(fhirResource, 'date', null);
     this.reported = _.get(fhirResource, 'reported') && ' - self reported';
     this.manufacturer_text = _.get(fhirResource, 'manufacturer.display');
+    const manufacturer = _.get(fhirResource, 'manufacturer');
+    if (manufacturer) {
+      const reference = typeof manufacturer.reference === 'string' ? manufacturer.reference : '';
+      if (/^[A-Z][A-Za-z]+\/[^/#]+$/.test(reference)) {
+        this.manufacturer_reference = {reference, ...(this.manufacturer_text ? {display: this.manufacturer_text} : {})};
+      } else {
+        let display = this.manufacturer_text;
+        if (!display && reference.startsWith('#') && Array.isArray(fhirResource?.contained)) {
+          const local = fhirResource.contained.find((r: any) => r?.resourceType === 'Organization' && '#' + r.id === reference);
+          if (typeof local?.name === 'string') { display = local.name; }
+        }
+        if (!display && reference) { display = 'Organization record'; }
+        this.manufacturer_reference = display ? {reference: '', display} : undefined;
+      }
+    }
     this.has_lot_number = _.has(fhirResource, 'lotNumber');
     this.lot_number = _.get(fhirResource, 'lotNumber');
     this.lot_number_expiration_date = _.get(fhirResource, 'expirationDate');
