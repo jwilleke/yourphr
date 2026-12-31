@@ -89,10 +89,10 @@ describe('what it keeps when it cannot code what was said (yourphr#696)', () => 
   });
 
   it('keeps a kind it cannot yet store in its own resource type, and says so', () => {
-    const { resource, review } = buildPatientRecord({ kind: 'procedure', name: 'knee arthroscopy' }, NOW);
+    const { resource, review } = buildPatientRecord({ kind: 'synthetic-unknown-kind', name: 'knee arthroscopy' }, NOW);
     expect(resource.resourceType).toBe('Observation'); // kept, in the only shape available
     expect((resource as { code?: unknown }).code).toEqual({ text: 'knee arthroscopy' });
-    expect(review.some((r) => r.includes('cannot yet store a "procedure"'))).toBe(true);
+    expect(review.some((r) => r.includes('cannot yet store a "synthetic-unknown-kind"'))).toBe(true);
     expect(tagged(resource as { meta?: { tag?: { code?: string }[] } })).toBe(true);
   });
 

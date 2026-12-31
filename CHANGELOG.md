@@ -1,12 +1,20 @@
 # Changelog
 
-## [3.30.22](https://github.com/jwilleke/yourphr/compare/v3.30.20...v3.30.22) (2026-12-31)
+## [3.30.22](https://github.com/jwilleke/yourphr/compare/v3.30.21...v3.30.22) (2026-12-31)
 
 __Immunization cards show and link the vaccine manufacturer.__
 
 ### Features
 
 - __Vaccine manufacturers on immunization cards__ ([#1287](https://github.com/jwilleke/yourphr/issues/1287), part of [#280](https://github.com/jwilleke/yourphr/issues/280)): the Manufacturer row names the stored organization when the immunization gives only a reference, keeps any recorded manufacturer name, and links to the organization only when it is stored in the same source.
+
+## [3.30.21](https://github.com/jwilleke/yourphr/compare/v3.30.20...v3.30.21) (2026-12-31)
+
+__People can record, correct and delete their own procedures.__
+
+### Features
+
+- __Patient-reported procedures__ ([#1264](https://github.com/jwilleke/yourphr/issues/1264), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores a procedure as a FHIR R4 `Procedure` reported by the person. It names who performed the procedure only when the person says, keeps their words and waits for their review, and provider records stay unchanged.
 
 ## [3.30.20](https://github.com/jwilleke/yourphr/compare/v3.30.19...v3.30.20) (2026-12-31)
 
