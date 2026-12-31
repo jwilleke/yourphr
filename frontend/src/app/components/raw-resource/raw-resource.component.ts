@@ -1,3 +1,4 @@
+import {withoutLoginIdentifiers} from '../../../lib/utils/patient-identifiers';
 import {Clipboard} from '@angular/cdk/clipboard';
 import {Component, Input, ChangeDetectionStrategy} from '@angular/core';
 
@@ -23,7 +24,29 @@ import {Component, Input, ChangeDetectionStrategy} from '@angular/core';
 })
 export class RawResourceComponent {
   /** The resource to show. Anything JSON-serialisable; usually a `resource_raw`. */
-  @Input() raw: unknown;
+  private visible: unknown;
+  loginHidden = false;
+
+  @Input()
+  set raw(value: unknown) {
+    this.visible = value;
+    if (typeof value === 'string') {
+      try {
+        const parsed: unknown = JSON.parse(value);
+        const cleaned = withoutLoginIdentifiers(parsed);
+        if (cleaned !== parsed) this.visible = JSON.stringify(cleaned, null, 2);
+      } catch {
+        // Plain text has no structured identifiers.
+      }
+    } else {
+      this.visible = withoutLoginIdentifiers(value);
+    }
+    this.loginHidden = this.visible !== value;
+  }
+
+  get raw(): unknown {
+    return this.visible;
+  }
 
   /** Collapsed by default — the formatted record is what a patient came for. */
   expanded = false;

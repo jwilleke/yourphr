@@ -68,27 +68,26 @@
 </div>
 
 <!-- Identifiers -->
-<div class="col-md-6 mb-4">
+@if (displayModel.primary_identifier || displayModel.technical_identifiers.length > 0) {
+<div class="col-md-6 mb-4 patient-identifiers">
   <h3 class="h5 mb-3">Identifiers</h3>
-  <ul class="list-unstyled">
-    @if (displayModel.mrn) {
-      <li><strong>Medical Record Number:</strong> <code class="ms-2 text-muted">{{ displayModel.mrn }}</code></li>
-    }
-    @if (displayModel.ssn) {
-      <li><strong>SSN:</strong> <code class="ms-2 text-muted">{{ displayModel.ssn }}</code></li>
-    }
-  </ul>
-  @if (displayModel.identifiers && displayModel.identifiers.length > 0) {
-    <h4 class="h6 mt-3">Other Identifiers:</h4>
-    <ul class="list-unstyled ms-3">
-      @for (identifier of displayModel.identifiers; track identifier) {
-        <li>
-          <strong>{{ identifier.type }}:</strong> <code class="ms-2 text-muted">{{ identifier.value }}</code>
-        </li>
-      }
-    </ul>
+  @if (displayModel.primary_identifier; as primary) {
+    <p><strong>{{ displayModel.primary_identifier_label }}:</strong> <code class="ms-2">{{ primary.value }}</code></p>
+  }
+  @if (displayModel.technical_identifiers.length > 0) {
+    <details>
+      <summary>Technical identifiers</summary>
+      <ul class="list-unstyled ms-3">
+        @for (identifier of displayModel.technical_identifiers; track $index) {
+          <li>
+            <strong>{{ identifier.type }}:</strong> <code class="ms-2">{{ identifier.value }}</code>
+          </li>
+        }
+      </ul>
+    </details>
   }
 </div>
+}
 
 
 </div>

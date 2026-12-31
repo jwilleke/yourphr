@@ -8,6 +8,7 @@ export class FastenDisplayModel {
   source_resource_type: ResourceType | undefined
   source_resource_id: string | undefined
   source_id: string | undefined
+  source_display?: string
   sort_title: string | undefined
   sort_date: Date | undefined
 

@@ -26,3 +26,22 @@
     }
   }
 }
+
+.patient-identifiers {
+  overflow-wrap: anywhere;
+
+  summary {
+    display: list-item;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 10px 0;
+    cursor: pointer;
+  }
+}
+
+@media (max-width: 576px) {
+  .patient-card {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+}
