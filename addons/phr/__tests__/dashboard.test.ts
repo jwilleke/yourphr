@@ -642,8 +642,9 @@ describe('the dashboard through the one door', () => {
 
 describe('placing records already stored (migration and refill)', () => {
   it('fills the section of rows stored before the column existed', () => {
-    const before = PHR_MIGRATIONS.slice(0, -1);
-    const last = PHR_MIGRATIONS[PHR_MIGRATIONS.length - 1]!;
+    const at = PHR_MIGRATIONS.findIndex((m) => m.id === '20261211000000');
+    const before = PHR_MIGRATIONS.slice(0, at);
+    const last = PHR_MIGRATIONS[at]!;
     expect(last.id).toBe('20261211000000');
     const db = openAddonTestDatabase<Db & { close(): void; exec(sql: string): void }>('phr', { migrations: before, ledgerTable: PHR_LEDGER_TABLE }, { slug: 'phr', defaults });
     try {

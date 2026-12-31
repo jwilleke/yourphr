@@ -1,0 +1,98 @@
+{
+  "device": {
+    "device_id": "synthetic-phone",
+    "name": "Synthetic Phone"
+  },
+  "samples": [
+    {
+      "uuid": "syn-hr-1",
+      "type": "HKQuantityTypeIdentifierHeartRate",
+      "start": "2026-03-05T23:30:00-05:00",
+      "end": "2026-03-05T23:30:00-05:00",
+      "value": 60,
+      "unit": "count/min",
+      "source_name": "Synthetic Watch"
+    },
+    {
+      "uuid": "syn-hr-2",
+      "type": "HeartRateRecord",
+      "start": "2026-03-05T23:40:00-05:00",
+      "value": 80,
+      "unit": "bpm",
+      "source_name": "Synthetic Watch"
+    },
+    {
+      "uuid": "syn-steps-1",
+      "type": "HKQuantityTypeIdentifierStepCount",
+      "start": "2026-03-05T12:00:00-05:00",
+      "end": "2026-03-05T13:00:00-05:00",
+      "value": 1200,
+      "unit": "count",
+      "source_name": "Synthetic Watch"
+    },
+    {
+      "uuid": "syn-weight-1",
+      "type": "HKQuantityTypeIdentifierBodyMass",
+      "start": "2026-03-06T08:00:00+05:30",
+      "value": 150,
+      "unit": "lb",
+      "device_name": "Synthetic Scale"
+    },
+    {
+      "uuid": "syn-sleep-1",
+      "type": "HKCategoryTypeIdentifierSleepAnalysis",
+      "start": "2026-03-06T01:00:00-05:00",
+      "end": "2026-03-06T03:00:00-05:00",
+      "value_text": "asleepDeep",
+      "source_name": "Synthetic Watch"
+    },
+    {
+      "resourceType": "Observation",
+      "identifier": [
+        {
+          "system": "urn:uuid",
+          "value": "syn-bp-1"
+        }
+      ],
+      "code": {
+        "coding": [
+          {
+            "system": "http://loinc.org",
+            "code": "85354-9"
+          }
+        ]
+      },
+      "effectiveDateTime": "2026-03-06T08:10:00+05:30",
+      "component": [
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://loinc.org",
+                "code": "8480-6"
+              }
+            ]
+          },
+          "valueQuantity": {
+            "value": 120,
+            "code": "mm[Hg]"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://loinc.org",
+                "code": "8462-4"
+              }
+            ]
+          },
+          "valueQuantity": {
+            "value": 80,
+            "code": "mm[Hg]"
+          }
+        }
+      ]
+    }
+  ]
+}

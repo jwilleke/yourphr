@@ -9,6 +9,7 @@
  */
 
 import type { DatabaseManager } from '@jwilleke/ngdpbase-types';
+import type { HealthSampleRow } from '../importers/wearable/types.js';
 import { PHR_LEDGER_TABLE, PHR_MIGRATIONS } from './migrations.js';
 import { indexEntries, ownerKey, ownTextQuery, textFor, type SearchFilter } from './fhirIndex.js';
 import { PHR_SECTION_VERSION, placement, type SectionId } from '../sections.js';
@@ -70,6 +71,11 @@ export interface OwnerHandle {
   history(resourceType: string, id: string): StoredRecord[];
   put(resource: Record<string, unknown>, sourceId: string): StoredRecord & { outcome: PutOutcome };
   remove(resourceType: string, id: string): boolean;
+  /** One raw wearable reading of this owner, including a deleted one. */
+  wearableSample(system: string, uuid: string): HealthSampleRow | undefined;
+  putWearableSample(row: HealthSampleRow): void;
+  wearableDay(metric: string, day: string): HealthSampleRow[];
+  wearableCorrelation(correlation: string): HealthSampleRow[];
   /** Run several store calls as one transaction. */
   inTransaction<T>(fn: () => T): T;
   /** One kind of this owner's records matching every filter, newest first. */
@@ -292,6 +298,27 @@ export class PhrRecordStore {
           if (r.changes > 0) forgetIndex(resourceType, id);
           return r.changes > 0;
         })();
+      },
+      wearableSample(system, uuid) {
+        const r = db.prepare('SELECT content FROM phr_wearable_samples WHERE owner = ? AND identifier_system = ? AND external_uuid = ?')
+          .get(owner, system, uuid) as { content: string } | undefined;
+        return r ? JSON.parse(r.content) as HealthSampleRow : undefined;
+      },
+      putWearableSample(row) {
+        db.prepare(`INSERT INTO phr_wearable_samples (owner, identifier_system, external_uuid, metric_type, local_day, correlation_uuid, content)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (owner, identifier_system, external_uuid) DO UPDATE SET
+                      metric_type = excluded.metric_type, local_day = excluded.local_day,
+                      correlation_uuid = excluded.correlation_uuid, content = excluded.content`)
+          .run(owner, row.identifierSystem, row.externalUuid, row.metricType, row.localDay, row.correlationUuid, JSON.stringify(row));
+      },
+      wearableDay(metric, day) {
+        return (db.prepare('SELECT content FROM phr_wearable_samples WHERE owner = ? AND metric_type = ? AND local_day = ? ORDER BY identifier_system, external_uuid')
+          .all(owner, metric, day) as { content: string }[]).map((r) => JSON.parse(r.content) as HealthSampleRow);
+      },
+      wearableCorrelation(correlation) {
+        return (db.prepare("SELECT content FROM phr_wearable_samples WHERE owner = ? AND correlation_uuid = ? AND correlation_uuid <> '' ORDER BY identifier_system, external_uuid")
+          .all(owner, correlation) as { content: string }[]).map((r) => JSON.parse(r.content) as HealthSampleRow);
       },
       inTransaction(fn) {
         return db.transaction(fn)();
