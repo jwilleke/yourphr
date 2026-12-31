@@ -96,6 +96,120 @@ export class ResourceDetailComponent implements OnInit {
     return raw?.meta?.source === "yourphr://patient-ui"
   }
 
+  editing = false
+  editSaving = false
+  editName = ""
+  editStatus = ""
+  editDate = ""
+  editError = ""
+  editSavedMessage = ""
+  editReview: string[] = []
+
+  // The edit API rebuilds the record, so offer this form only when every stored field is one it rebuilds.
+  get canEdit(): boolean {
+    if (!this.canDelete) return false
+    const type = this.resource.source_resource_type
+    const raw = this.resource.resource_raw as any
+    const allowed: Record<string, string[]> = {
+      AllergyIntolerance: ["resourceType", "id", "code", "patient", "asserter", "recordedDate", "meta", "note"],
+      MedicationStatement: ["resourceType", "id", "status", "medicationCodeableConcept", "subject", "informationSource", "dateAsserted", "meta", "note"],
+    }
+    if (!allowed[type] || raw?.resourceType !== type) return false
+    if (Object.keys(raw).some(key => !allowed[type].includes(key))) return false
+    const concept = type === "AllergyIntolerance" ? raw.code : raw.medicationCodeableConcept
+    if (!concept || typeof concept.text !== "string" || Object.keys(concept).some(key => key !== "text")) return false
+    if (type === "MedicationStatement" && !["active", "stopped", "unknown"].includes(raw.status)) return false
+    const date = this.editOriginalDate
+    return !date || /^\d{4}-\d{2}-\d{2}$/.test(date) || /^\d{4}-\d{2}-\d{2}T/.test(date)
+  }
+
+  get editOriginalDate(): string {
+    const raw = this.resource?.resource_raw as any
+    if (!raw) return ""
+    return (raw.resourceType === "AllergyIntolerance" ? raw.recordedDate : raw.dateAsserted) || ""
+  }
+
+  private resetEdit(): void {
+    this.editing = false
+    this.editSaving = false
+    this.editName = ""
+    this.editStatus = ""
+    this.editDate = ""
+    this.editError = ""
+    this.editSavedMessage = ""
+    this.editReview = []
+  }
+
+  startEdit(): void {
+    if (!this.canEdit || this.deleting || this.editSaving) return
+    this.resetEdit()
+    const raw = this.resource.resource_raw as any
+    this.editName = raw.resourceType === "AllergyIntolerance" ? raw.code.text : raw.medicationCodeableConcept.text
+    this.editStatus = raw.resourceType === "MedicationStatement" && raw.status !== "unknown" ? raw.status : ""
+    this.editDate = this.editOriginalDate.slice(0, 10)
+    this.editing = true
+  }
+
+  cancelEdit(): void {
+    if (!this.editSaving) this.resetEdit()
+  }
+
+  saveEdit(event?: Event): void {
+    event?.preventDefault()
+    if (!this.canEdit || !this.editing || this.editSaving || this.deleting) return
+    const r = this.resource
+    const type = r.source_resource_type
+    const name = this.editName.trim()
+    this.editError = ""
+    if (!name) {
+      this.editError = type === "AllergyIntolerance" ? "Enter what you are allergic to." : "Enter the medication."
+      return
+    }
+    const payload: {kind: string, name: string, status?: string, effective_date_time?: string} = {
+      kind: type === "AllergyIntolerance" ? "allergy" : "medication",
+      name,
+    }
+    if (type === "MedicationStatement" && this.editStatus) payload.status = this.editStatus
+    const originalDay = this.editOriginalDate.slice(0, 10)
+    if (this.editDate !== originalDay) {
+      if (!this.editDate) {
+        this.editError = "Enter the date this record refers to."
+        return
+      }
+      payload.effective_date_time = this.editDate
+    }
+    this.editSaving = true
+    this.fastenApi.editPatientEntry(type, r.source_resource_id, payload)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: data => {
+          if (this.resource !== r) return
+          const updated = Object.assign(new ResourceFhir(), r, {
+            resource_raw: data.resource,
+            sort_title: data.sort_title,
+          }) as ResourceFhir
+          this.resetEdit()
+          this.resource = updated
+          try {
+            this.displayModel = fhirModelFactory(type as ResourceType, updated)
+          } catch (e) {
+            console.error(e)
+            this.displayModel = null
+          }
+          this.resourceTitle = resourceDetailCrumbTitle(updated, this.displayModel)
+          this.editReview = data.needs_review ?? []
+          this.editSavedMessage = this.editReview.length
+            ? "Correction saved. Confirm the corrected record on the review page to include it in your records."
+            : "Correction saved."
+        },
+        error: () => {
+          if (this.resource !== r) return
+          this.editSaving = false
+          this.editError = "Could not save the correction. Try again, or check your records in Explore."
+        },
+      })
+  }
+
   askDelete(dialog: HTMLDialogElement): void {
     if (!this.canDelete || this.deleting) return
     this.deleteError = ""
@@ -138,6 +252,7 @@ export class ResourceDetailComponent implements OnInit {
         this.resource = null
         this.manualSourceId = ""
         this.deleteError = ""
+        this.resetEdit()
         this.displayModel = null
         this.resourceTitle = ''
         this.resourceType = ''

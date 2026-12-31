@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.25](https://github.com/jwilleke/yourphr/compare/v3.30.24...v3.30.25) (2026-12-31)
+
+__People can correct allergies and medications they entered.__
+
+### Features
+
+- __Edit a patient-entered allergy or medication__ ([#1293](https://github.com/jwilleke/yourphr/issues/1293), part of [#307](https://github.com/jwilleke/yourphr/issues/307)): the record detail page lets a person correct an allergy or medication they entered. The correction stays patient-reported and waits for the person to confirm it on the review page.
+
 ## [3.30.24](https://github.com/jwilleke/yourphr/compare/v3.30.23...v3.30.24) (2026-12-31)
 
 __Medication dispense cards show and link the referenced medication.__

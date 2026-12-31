@@ -23,7 +23,55 @@
         } @else {
           <p> An error occurred while parsing FHIR resource </p>
         }
-        @if (canDelete) {
+        @if (editSavedMessage) {
+          <div class="alert mt-3 record-edit-status" [class.alert-warning]="editReview.length > 0" [class.alert-success]="editReview.length === 0" role="status">
+            <p class="mb-0">{{editSavedMessage}}</p>
+            @if (editReview.length > 0) {
+              <ul class="mb-0 mt-2">
+                @for (reason of editReview; track $index) {
+                  <li>{{reason}}</li>
+                }
+              </ul>
+              <a class="record-delete-link" routerLink="/records/review">Review corrected record</a>
+            }
+          </div>
+        }
+        @if (canEdit) {
+          @if (editing) {
+            <form class="record-edit-form" aria-labelledby="edit-record-title" (submit)="saveEdit($event)">
+              <h2 id="edit-record-title" class="h5">Edit record</h2>
+              <fieldset [disabled]="editSaving">
+                <label for="edit-record-name">{{resourceType === 'AllergyIntolerance' ? 'What are you allergic to?' : 'Which medication?'}}</label>
+                <input id="edit-record-name" name="name" type="text" class="form-control" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" required [value]="editName" (input)="editName = $any($event.target).value">
+                @if (resourceType === 'MedicationStatement') {
+                  <label for="edit-record-status">Are you still taking it?</label>
+                  <select id="edit-record-status" name="status" class="form-select" (change)="editStatus = $any($event.target).value">
+                    <option value="" [selected]="editStatus === ''">Not stated</option>
+                    <option value="active" [selected]="editStatus === 'active'">Yes, I am taking it</option>
+                    <option value="stopped" [selected]="editStatus === 'stopped'">No, I stopped</option>
+                  </select>
+                }
+                <label for="edit-record-date">Date</label>
+                <input id="edit-record-date" name="date" type="date" class="form-control" [value]="editDate" (input)="editDate = $any($event.target).value">
+                @if (editError) {
+                  <div class="alert alert-danger mt-3" role="alert">
+                    {{editError}} <a class="record-delete-link" [routerLink]="['/explore', sourceId]">Return to Explore</a>
+                  </div>
+                }
+                <p class="mt-3 mb-0">After saving, you will need to confirm the corrected record before it returns to your records.</p>
+                <div class="record-edit-buttons">
+                  <button type="button" class="btn btn-outline-secondary record-delete-button" (click)="cancelEdit()">Cancel</button>
+                  <button type="submit" class="btn btn-primary record-delete-button">{{editSaving ? 'Saving…' : 'Save correction'}}</button>
+                </div>
+              </fieldset>
+            </form>
+          } @else {
+            <div class="record-delete-actions">
+              <button type="button" class="btn btn-outline-primary record-delete-button" [disabled]="deleting" (click)="startEdit()">Edit record</button>
+            </div>
+          }
+        }
+        @if (canDelete && !editing) {
           <div class="record-delete-actions">
             <button type="button" class="btn btn-outline-danger record-delete-button" aria-haspopup="dialog" [disabled]="deleting" (click)="askDelete(deleteDialog)">Delete record</button>
             @if (deleteError) {

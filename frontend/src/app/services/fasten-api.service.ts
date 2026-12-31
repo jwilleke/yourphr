@@ -21,7 +21,7 @@ import {ResourceListItem} from '../models/fasten/resource-list-item';
 import {ServerLogs} from '../models/fasten/server-logs';
 import {Source} from '../models/fasten/source';
 import {User} from '../models/fasten/user';
-import {ResourceFhir} from '../models/fasten/resource_fhir';
+import {ResourceFhir, IResourceRaw} from '../models/fasten/resource_fhir';
 import {SourceSummary} from '../models/fasten/source-summary';
 import {Summary} from '../models/fasten/summary';
 import {
@@ -1036,6 +1036,20 @@ export class FastenApiService {
     }).pipe(
       map((response: ResponseWrapper) => response.data)
     )
+  }
+
+  // Correct an existing patient entry in place. The server keeps its id, source and patient-reported marks.
+  editPatientEntry(resourceType: string, resourceId: string, payload: {
+    kind: string
+    name: string
+    status?: string
+    effective_date_time?: string
+  }): Observable<{sort_title: string, needs_review?: string[], resource: IResourceRaw}> {
+    return this._httpClient.put<any>(
+      GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)
+        + '/secure/resource/patient-entry/' + encodeURIComponent(resourceType) + '/' + encodeURIComponent(resourceId),
+      payload,
+    ).pipe(map((response: ResponseWrapper) => response.data))
   }
 
   // Records kept but held out of the chart until the person confirms them (#762). The reasons come
