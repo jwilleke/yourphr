@@ -1,6 +1,6 @@
 {
   "name": "@yourphr/phr-addon",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "yourPHR as an ngdpbase add-on: your health records, in your hands",
   "license": "GPL-3.0-only",
   "type": "module",
@@ -29,7 +29,7 @@
   "ngdpbase": {
     "slug": "phr",
     "type": "additive",
-    "minVersion": "5.55.3",
+    "minVersion": "5.56.0",
     "perPerson": true,
     "aboutPage": "about-yourphr",
     "family": "yourPHR",

@@ -13,6 +13,7 @@ import type { HealthSampleRow } from '../importers/wearable/types.js';
 import { PHR_LEDGER_TABLE, PHR_MIGRATIONS } from './migrations.js';
 import { indexEntries, ownerKey, ownTextQuery, textFor, type SearchFilter } from './fhirIndex.js';
 import { PHR_SECTION_VERSION, placement, type SectionId } from '../sections.js';
+import { vaultFileIds } from './vaultRefs.js';
 
 /** The driver calls the store uses (better-sqlite3, as core's DatabaseManager hands it). */
 export interface Db {
@@ -76,6 +77,14 @@ export interface OwnerHandle {
   putWearableSample(row: HealthSampleRow): void;
   wearableDay(metric: string, day: string): HealthSampleRow[];
   wearableCorrelation(correlation: string): HealthSampleRow[];
+  /** One record, deleted or not. */
+  readIncludingDeleted(resourceType: string, id: string): StoredRecord | undefined;
+  /** This owner's deleted documents, newest deletion first. */
+  deletedDocuments(limit?: number): StoredRecord[];
+  /** Put a deleted record back exactly as it was; only after a failed vault deletion whose files are all still there, or an explicit restore. */
+  undelete(resourceType: string, id: string): boolean;
+  /** Those of the given vault file ids that any current record of this owner still names. */
+  referencedVaultFiles(ids: readonly string[], exceptDocument?: string): string[];
   /** Run several store calls as one transaction. */
   inTransaction<T>(fn: () => T): T;
   /** One kind of this owner's records matching every filter, newest first. */
@@ -319,6 +328,37 @@ export class PhrRecordStore {
       wearableCorrelation(correlation) {
         return (db.prepare("SELECT content FROM phr_wearable_samples WHERE owner = ? AND correlation_uuid = ? AND correlation_uuid <> '' ORDER BY identifier_system, external_uuid")
           .all(owner, correlation) as { content: string }[]).map((r) => JSON.parse(r.content) as HealthSampleRow);
+      },
+      readIncludingDeleted(resourceType, id) {
+        const row = db.prepare('SELECT resource_type, id, source_id, version_id, last_updated, deleted, content FROM phr_resources WHERE owner = ? AND resource_type = ? AND id = ?')
+          .get(owner, resourceType, id) as Row | undefined;
+        return row ? toRecord(row) : undefined;
+      },
+      deletedDocuments(limit = 100) {
+        return (db.prepare("SELECT resource_type, id, source_id, version_id, last_updated, deleted, content FROM phr_resources WHERE owner = ? AND resource_type = 'DocumentReference' AND deleted = 1 ORDER BY last_updated DESC, id LIMIT ?")
+          .all(owner, Math.max(1, Math.min(limit, 200))) as Row[]).map(toRecord);
+      },
+      undelete(resourceType, id) {
+        return db.transaction(() => {
+          const r = db.prepare('UPDATE phr_resources SET deleted = 0, last_updated = ? WHERE owner = ? AND resource_type = ? AND id = ? AND deleted = 1')
+            .run(now().toISOString(), owner, resourceType, id);
+          if (r.changes > 0) {
+            const row = db.prepare('SELECT content FROM phr_resources WHERE owner = ? AND resource_type = ? AND id = ?').get(owner, resourceType, id) as { content: string };
+            reindex(resourceType, id, JSON.parse(row.content) as Record<string, unknown>);
+          }
+          return r.changes > 0;
+        })();
+      },
+      referencedVaultFiles(ids, exceptDocument) {
+        if (ids.length === 0) return [];
+        const rows = db.prepare("SELECT resource_type, id, content FROM phr_resources WHERE owner = ? AND deleted = 0 AND (instr(content, 'attachments/') > 0 OR instr(content, '/api/phr/files/') > 0)")
+          .all(owner) as { resource_type: string; id: string; content: string }[];
+        const found = new Set<string>();
+        for (const row of rows) {
+          if (exceptDocument !== undefined && row.resource_type === 'DocumentReference' && row.id === exceptDocument) continue;
+          for (const id of vaultFileIds(JSON.parse(row.content))) found.add(id);
+        }
+        return ids.filter((id) => found.has(id));
       },
       inTransaction(fn) {
         return db.transaction(fn)();

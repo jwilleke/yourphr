@@ -241,7 +241,97 @@
     });
   }
 
+
+  /** Removing and restoring documents (yourphr#1168). Core's csrfFetch adds the CSRF token. */
+  function sendDocument(url, options, status, done) {
+    var send = window.csrfFetch || window.fetch;
+    status.textContent = '';
+    return send(url, options).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (json) {
+        if (!res.ok) throw new Error((json && json.error) || 'That did not work. Please try again.');
+        done(json.data || {});
+      });
+    });
+  }
+
+  function initDocumentActions() {
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-phr-delete-open]'), function (open) {
+      var dialog = document.getElementById(open.getAttribute('data-phr-delete-open'));
+      if (!dialog || typeof dialog.showModal !== 'function') return;
+      var cancel = dialog.querySelector('[data-phr-delete-cancel]');
+      var confirm = dialog.querySelector('[data-phr-delete-confirm]');
+      var status = dialog.querySelector('[data-phr-document-status]');
+      open.hidden = false;
+      open.addEventListener('click', function () { status.textContent = ''; dialog.showModal(); });
+      cancel.addEventListener('click', function () { dialog.close(); });
+      confirm.addEventListener('click', function () {
+        confirm.disabled = true;
+        cancel.disabled = true;
+        status.textContent = 'Removing the document\u2026';
+        sendDocument('/api/phr/documents/' + encodeURIComponent(dialog.getAttribute('data-phr-delete-id')) + '/delete', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+        }, status, function () {
+          window.location.assign(window.location.pathname);
+        }).catch(function (err) {
+          confirm.disabled = false;
+          cancel.disabled = false;
+          status.textContent = err && err.message ? err.message : 'The document could not be removed. Please try again.';
+        });
+      });
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('form[data-phr-restore-id]'), function (form) {
+      var button = form.querySelector('button[type="submit"]');
+      var status = form.querySelector('[data-phr-document-status]');
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var id = form.getAttribute('data-phr-restore-id');
+        var options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' };
+        if (form.hasAttribute('data-phr-restore-file')) {
+          var input = form.querySelector('input[type="file"]');
+          var file = input && input.files && input.files[0];
+          if (!file) { status.textContent = 'Choose the original file first.'; return; }
+          options = { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file };
+        }
+        button.disabled = true;
+        sendDocument('/api/phr/documents/' + encodeURIComponent(id) + '/restore', options, status, function (data) {
+          var target = window.location.pathname + '?record=' + encodeURIComponent('DocumentReference/' + id);
+          if (!data.runId) { window.location.assign(target); return; }
+          status.textContent = 'Restoring the document\u2026';
+          var tries = 0;
+          function poll() {
+            tries++;
+            window.fetch('/import/runs/' + encodeURIComponent(data.runId), { credentials: 'same-origin' })
+              .then(function (res) { if (!res.ok) throw new Error('status'); return res.json(); })
+              .then(function (json) {
+                var run = json.run || {};
+                if (run.state !== 'done' && run.state !== 'failed') {
+                  if (tries < 20) { window.setTimeout(poll, 750); return; }
+                  status.textContent = 'The restore is still running. Reload this page in a moment to see the result.';
+                  return;
+                }
+                var files = run.files || [];
+                var ok = files.some(function (f) { return f.status === 'imported'; });
+                if (ok) { window.location.assign(target); return; }
+                button.disabled = false;
+                status.textContent = (files[0] && files[0].message) || 'The document could not be restored. Please try again.';
+              }).catch(function () {
+                button.disabled = false;
+                status.textContent = 'The restore was started. Reload this page in a moment to see the result.';
+              });
+          }
+          poll();
+        }).catch(function (err) {
+          button.disabled = false;
+          status.textContent = err && err.message ? err.message : 'The document could not be restored. Please try again.';
+        });
+      });
+    });
+  }
+
+
   function start() {
+    initDocumentActions();
     Array.prototype.forEach.call(document.querySelectorAll('button[data-phr-copy-raw]'), initCopyRaw);
     Array.prototype.forEach.call(document.querySelectorAll('form[data-phr-note-form]'), initNoteForm);
     Array.prototype.forEach.call(document.querySelectorAll('.phr-list[data-phr-complete="true"]'), init);

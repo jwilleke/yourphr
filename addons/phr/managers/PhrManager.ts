@@ -26,6 +26,7 @@ import type { PhrFileData } from '../importers/shims.js';
 import { localId, localiseRecords } from './localIds.js';
 import { isStoreUnavailable } from '../importers/wearable/samples.js';
 import { prepareWearables, writeWearables, WEARABLE_SOURCE, type WearableBatch } from './wearables.js';
+import { uploadedSha256, vaultFileIds } from './vaultRefs.js';
 import type { SearchFilter } from './fhirIndex.js';
 import { NOTE_MAX_CHARS, NOTE_SOURCE, buildNote, isPatientNote, noteAbout, type NoteTarget } from './notes.js';
 import { NOT_RECORD_KINDS, kindName, recordDate, recordName, recordValue, shownAsRecord } from '../display.js';
@@ -40,6 +41,21 @@ export interface FileImportReport {
   skipped: number;
   /** Records the store refused as conflicting with what it holds. */
   conflicts: number;
+  /** Documents the user deleted, which an import leaves deleted. */
+  deleted?: number;
+}
+
+/** The part of core's AttachmentManager that deletes documents' vault files. */
+export interface DocumentVault {
+  ownStoreFingerprints(ctx: ActorContext, store: string): Promise<Map<string, string> | null>;
+  getPrivateStoreAttachments(ctx: ActorContext): Promise<Array<{ identifier: string; store?: unknown; mentions?: unknown }>>;
+  deleteAttachment(id: string, ctx: ActorContext): Promise<boolean>;
+}
+
+export interface DocumentDeletion {
+  deletedFiles: number;
+  /** Files kept because another health record or a vault page still uses them. */
+  keptFiles: number;
 }
 
 export interface WearableImportReport extends FileImportReport {
@@ -93,6 +109,8 @@ export interface PhrManagerDeps {
    * (ngdpbase#2041) moves audit to @id. Null when the @id names no account.
    */
   usernameOf: (ownerId: string) => Promise<string | null>;
+  /** Core's AttachmentManager, for deleting a document's own vault files. */
+  vault?: () => DocumentVault | null;
 }
 
 /** One dashboard section as drawn: its count and its first rows. */
@@ -175,6 +193,82 @@ const refusedOwner: Decision = { permit: false, applicable: true, reason: 'not-t
 
 export class PhrManager {
   constructor(private readonly deps: PhrManagerDeps) {}
+
+  /** Imports and document deletions take turns, so a file is never deleted while an import links to it. */
+  private fileQueue: Promise<void> = Promise.resolve();
+  private async serialized<T>(work: () => Promise<T>): Promise<T> {
+    const before = this.fileQueue;
+    let release!: () => void;
+    this.fileQueue = new Promise<void>((resolve) => { release = resolve; });
+    await before;
+    try { return await work(); } finally { release(); }
+  }
+
+  /** Explicit restores waiting between the restore request and the import engine's receive (owner + document id). */
+  private readonly restoring = new Map<string, (() => boolean) | undefined>();
+
+  /** Let a later restore try again when the queued import ended without reaching phr. */
+  async watchRestore(caller: PhrCaller, id: string, finished: () => boolean): Promise<void> {
+    const key = await this.restoreKey(caller, id);
+    if (this.restoring.has(key)) this.restoring.set(key, finished);
+  }
+
+  private async restoreKey(caller: PhrCaller, id: string): Promise<string> {
+    return [await this.me(caller), id].join(' ');
+  }
+
+  /** The caller's own deleted document; 404 for anything else. */
+  async deletedDocument(caller: PhrCaller, id: string): Promise<StoredRecord> {
+    return this.access(caller, 'phr-write', { resourceType: 'DocumentReference', id }, (h) => {
+      const r = h.readIncludingDeleted('DocumentReference', id);
+      if (!r?.deleted) throw new StoreError(404, 'that deleted document was not found');
+      return r;
+    });
+  }
+
+  async beginRestore(caller: PhrCaller, id: string): Promise<void> {
+    await this.deletedDocument(caller, id);
+    const key = await this.restoreKey(caller, id);
+    if (this.restoring.get(key)?.()) this.restoring.delete(key);
+    if (this.restoring.has(key)) throw new StoreError(409, 'this document is already being restored');
+    this.restoring.set(key, undefined);
+  }
+
+  async endRestore(caller: PhrCaller, id: string): Promise<void> {
+    this.restoring.delete(await this.restoreKey(caller, id));
+  }
+
+  async deletedDocuments(caller: PhrCaller): Promise<StoredRecord[]> {
+    return this.access(caller, 'phr-read', { resourceType: 'DocumentReference' }, (h) => h.deletedDocuments());
+  }
+
+  /** Restore a deleted document that links to no vault file. Uploaded files are restored through the import engine. */
+  async restoreUnlinkedDocument(caller: PhrCaller, id: string): Promise<void> {
+    await this.serialized(() => this.access(caller, 'phr-write', { resourceType: 'DocumentReference', id }, (h) => {
+      const r = h.readIncludingDeleted('DocumentReference', id);
+      if (!r?.deleted) throw new StoreError(404, 'that deleted document was not found');
+      if (vaultFileIds(r.resource).size > 0 || uploadedSha256(r.resource)) {
+        throw new StoreError(409, 'restore this document by uploading its original file');
+      }
+      h.undelete('DocumentReference', id);
+    }));
+  }
+
+  /**
+   * Core's protection check (ngdpbase#2838): which of these files the owner's
+   * current health records still name. Not gated on the user's health-records
+   * switch: turning it off hides records, it does not make their files unused.
+   * Returns ids only.
+   */
+  heldVaultFiles(owners: readonly string[], ids: readonly string[]): string[] {
+    const held = new Set<string>();
+    for (const owner of new Set(owners)) {
+      if (!owner) continue;
+      for (const id of this.deps.store.forOwner(owner).referencedVaultFiles(ids)) held.add(id);
+    }
+    return ids.filter((id) => held.has(id));
+  }
+
 
   /** The user this caller acts as: themselves, or the user a proxy grant represents. */
   private subjectName(caller: PhrCaller): string | null {
@@ -452,9 +546,9 @@ export class PhrManager {
    * no new version. Each record gets phr's own id and a Provenance keeping the
    * original (yourphr#784).
    */
-  async importFile(caller: PhrCaller, file: PhrFileData, sourceId = 'folder', owner?: string): Promise<FileImportReport> {
+  async importFile(caller: PhrCaller, file: PhrFileData, sourceId = 'folder', owner?: string, restoreDocument?: string): Promise<FileImportReport> {
     const target = { owner, resourceType: 'records-import' };
-    return this.access(caller, 'phr-write', target, (h) => h.inTransaction(() => this.writeFile(h, file, sourceId)));
+    return this.serialized(() => this.access(caller, 'phr-write', target, (h) => h.inTransaction(() => this.writeFile(h, file, sourceId, restoreDocument))));
   }
 
   /**
@@ -464,7 +558,7 @@ export class PhrManager {
    * record with no resourceType is skipped. A conflicting one is counted,
    * never overwritten.
    */
-  private writeFile(h: OwnerHandle, file: PhrFileData, sourceId: string): FileImportReport {
+  private writeFile(h: OwnerHandle, file: PhrFileData, sourceId: string, restoreDocument?: string): FileImportReport {
     const report: FileImportReport = { created: 0, updated: 0, unchanged: 0, skipped: file.skippedEntries, conflicts: 0 };
     const typed = file.resources.map((r) => typeof r.resourceType === 'string' && r.resourceType !== '');
     const kept = withContentIds(file.resources.filter((_r, i) => typed[i]), file.fullUrls?.filter((_u, i) => typed[i]));
@@ -473,6 +567,14 @@ export class PhrManager {
     const local = localiseRecords(kept, keptUrls, `urn:yourphr:source:${sourceId}`);
     for (const [i, resource] of local.resources.entries()) {
       try {
+        // A document the user deleted stays deleted in every import scope, until the user restores it.
+        if (resource.resourceType === 'DocumentReference' && resource.id !== restoreDocument) {
+          const existing = h.readIncludingDeleted('DocumentReference', String(resource.id));
+          if (existing?.deleted && existing.sourceId === sourceId) {
+            report.deleted = (report.deleted ?? 0) + 1;
+            continue;
+          }
+        }
         const r = h.put(resource, sourceId);
         report[r.outcome]++;
         if (r.outcome !== 'unchanged') h.put(local.provenanceFor(i, r.lastUpdated), sourceId);
@@ -508,6 +610,109 @@ export class PhrManager {
       }
     });
   }
+
+  /**
+   * Before an import keeps an uploaded document: the deleted record of the same bytes,
+   * when this user has not asked to restore it. Then the file is not kept again.
+   */
+  async deletedUpload(caller: PhrCaller, sha256: string): Promise<StoredRecord | undefined> {
+    const id = localId('urn:yourphr:source:folder', 'DocumentReference', `upload-doc-${sha256.slice(0, 40)}`);
+    if (this.restoring.has(await this.restoreKey(caller, id))) return undefined;
+    // Most uploads are not deleted documents: look first, and go through the audited door only when one is.
+    const owner = await this.me(caller);
+    if (!owner) return undefined;
+    if (!this.deps.store.forOwner(owner).readIncludingDeleted('DocumentReference', id)?.deleted) return undefined;
+    return this.access(caller, 'phr-write', { resourceType: 'DocumentReference', id }, (h) => {
+      const r = h.readIncludingDeleted('DocumentReference', id);
+      return r?.deleted ? r : undefined;
+    });
+  }
+
+  /**
+   * Remove one document from the caller's health records (yourphr#1168), and delete
+   * its files from the caller's own PHR vault when no other current record names them.
+   * Links to files outside that vault are only removed from the record.
+   */
+  async deleteDocument(caller: PhrCaller, id: string): Promise<DocumentDeletion> {
+    return this.serialized(async () => {
+      const target = { resourceType: 'DocumentReference', id };
+      const doc = await this.access(caller, 'phr-delete', target, (h) => {
+        const r = h.read('DocumentReference', id);
+        if (!r) throw new StoreError(404, 'that document was not found');
+        return r;
+      });
+      const h = this.deps.store.forOwner((await this.me(caller))!);
+      const ids = [...vaultFileIds(doc.resource)];
+      const shared = new Set(this.otherReferences(h, id, ids));
+      const candidates = ids.filter((x) => !shared.has(x));
+      let keptFiles = ids.length - candidates.length;
+      const toDelete: string[] = [];
+      const vault = this.deps.vault?.() ?? null;
+      const subject = caller.subject as ActorContext;
+
+      if (candidates.length > 0) {
+        if (!vault) throw new StoreError(503, 'your PHR vault is not available; nothing was deleted');
+        const own = await vault.ownStoreFingerprints(subject, 'phr');
+        if (own === null) throw new StoreError(409, 'your PHR vault is locked or cannot be opened; unlock it and try again. Nothing was deleted');
+        const ownIds = new Set(own.values());
+        const inVault = candidates.filter((x) => ownIds.has(x));
+        if (inVault.length > 0) {
+          const metadata = await vault.getPrivateStoreAttachments(subject);
+          for (const fileId of inVault) {
+            const file = metadata.find((f) => f.identifier === fileId && f.store === 'phr');
+            if (!file) throw new StoreError(409, 'a file of this document could not be checked; nothing was deleted');
+            // A vault page that uses the file keeps it.
+            if (Array.isArray(file.mentions) && file.mentions.length > 0) keptFiles++;
+            else toDelete.push(fileId);
+          }
+        }
+      }
+
+      // Remove the record first: core refuses to delete a file while a current record names it.
+      h.remove('DocumentReference', id);
+      let deletedFiles = 0;
+      for (const fileId of toDelete) {
+        let ok = false;
+        try {
+          ok = h.referencedVaultFiles([fileId]).length === 0 && await vault!.deleteAttachment(fileId, subject);
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
+          if (deletedFiles === 0 && toDelete.length === 1) {
+            h.undelete('DocumentReference', id);
+            throw new StoreError(409, 'the file could not be deleted from your PHR vault; the document was kept');
+          }
+          throw new StoreError(500, 'the document was removed, but a file could not be deleted from your PHR vault; check Unused files in your vaults in your profile');
+        }
+        deletedFiles++;
+      }
+      return { deletedFiles, keptFiles };
+    });
+  }
+
+  /** Files of this document that another current record also names. */
+  private otherReferences(h: OwnerHandle, id: string, ids: readonly string[]): string[] {
+    return h.referencedVaultFiles(ids, id);
+  }
+
+  /** Remove a file an import kept for a document the user deleted, when nothing names it. Best effort. */
+  async discardDeletedUpload(caller: PhrCaller, fileId: string): Promise<void> {
+    await this.serialized(async () => {
+      const owner = await this.me(caller);
+      const vault = this.deps.vault?.() ?? null;
+      if (!owner || !vault || !caller.subject) return;
+      const h = this.deps.store.forOwner(owner);
+      if (h.referencedVaultFiles([fileId]).length > 0) return;
+      const subject = caller.subject as ActorContext;
+      const own = await vault.ownStoreFingerprints(subject, 'phr');
+      if (!own || ![...own.values()].includes(fileId)) return;
+      const file = (await vault.getPrivateStoreAttachments(subject)).find((f) => f.identifier === fileId && f.store === 'phr');
+      if (!file || (Array.isArray(file.mentions) && file.mentions.length > 0)) return;
+      await vault.deleteAttachment(fileId, subject);
+    });
+  }
+
 
   async remove(caller: PhrCaller, resourceType: string, id: string, owner?: string): Promise<boolean> {
     const target = { owner, resourceType, id };

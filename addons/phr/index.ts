@@ -22,9 +22,9 @@
  * The exported `name` MUST equal `ngdpbase.slug` in package.json (#927).
  */
 import { fileURLToPath } from 'node:url';
-import type { ActorContext, AddonHost, ConsentManager, Decision, IdentityManager, OriginalKeep, PolicyDecisionPoint, WikiEngine } from '@jwilleke/ngdpbase-types';
+import type { ActorContext, AddonHost, ConsentManager, Decision, IdentityManager, OriginalKeep, PolicyDecisionPoint, VaultFileReferenceQuery, WikiEngine } from '@jwilleke/ngdpbase-types';
 import { openPhrStore, type PhrRecordStore } from './managers/PhrRecordStore.js';
-import { PhrManager } from './managers/PhrManager.js';
+import { PhrManager, type DocumentVault } from './managers/PhrManager.js';
 import { NOTE_FORM, NOTE_FORM_ID, noteFormHandler } from './forms/noteForm.js';
 import type { VaultFiles } from './routes/files.js';
 import type { KeptPdfText } from './pdfText.js';
@@ -77,6 +77,7 @@ let unavailable: string | null = 'not registered yet';
 let engineRef: WikiEngine | null = null;
 let hostRef: AddonHost | null = null;
 let records: PhrManager | null = null;
+let vaultOwners: ((username: string) => Promise<string[]>) | null = null;
 
 /** The one door to health records, for phr's routes, plugins and jobs. Null until phr has started. */
 export function phrRecords(): PhrManager | null {
@@ -164,6 +165,10 @@ function registerImport(engine: WikiEngine, tools: AddonHost, decide: (ctx: Acto
         // `keep`: core's one-time allowance for this original, phr's vault only (ngdpbase#2061).
         ctx, { private: true, store: 'phr', description: 'Original file of a health-records import', keep });
       return stored.identifier;
+    },
+    vaultFiles: async (ctx) => {
+      const attachments = engine.getManager<DocumentVault>('AttachmentManager');
+      return attachments ? attachments.ownStoreFingerprints(ctx, 'phr') : null;
     }
   }));
   tools.registerShim(fhirShim());
@@ -226,7 +231,7 @@ function refillSections(store: PhrRecordStore, tools: AddonHost): void {
 
 const PhrAddon = {
   name: 'phr',
-  version: '0.0.8',
+  version: '0.0.9',
   description: 'yourPHR: your health records, in your hands',
   author: 'jwilleke',
   dependencies: [] as string[],
@@ -275,8 +280,15 @@ const PhrAddon = {
         return pending.length > 0 ? "phr's terms are not accepted" : null;
       },
       recordAudit: (event) => tools.recordAuditEvent(auditSink, event),
-      host: tools
+      host: tools,
+      vault: () => engine.getManager<DocumentVault>('AttachmentManager') ?? null
     });
+    // Core names a vault by its user's username; phr keys records by identity @id.
+    // Rows not yet re-keyed still carry the username.
+    vaultOwners = async (username) => {
+      const converted = await identities.convertReference(tools.systemContext('phr: protect the vault files of health records'), username);
+      return converted.outcome === 'converted' ? [converted.value, username] : [username];
+    };
     // Records written before phr keyed owners by identity @id are re-keyed once,
     // in the background so the site starts at once (ngdpbase identity model).
     void rekeyOwners(store, identities, tools);
@@ -311,6 +323,12 @@ const PhrAddon = {
 
     unavailable = null;
     tools.logger.info('[phr] Ready');
+  },
+
+  /** Files current health records still name are not unused vault files (ngdpbase#2838). */
+  async vaultFileReferences(_ctx: ActorContext, query: VaultFileReferenceQuery): Promise<string[]> {
+    if (!records || !vaultOwners) throw new Error('phr is not started');
+    return records.heldVaultFiles(await vaultOwners(query.owner), query.attachmentIds);
   },
 
   /** The "Health records" switch in /profile (ngdpbase#534). */
