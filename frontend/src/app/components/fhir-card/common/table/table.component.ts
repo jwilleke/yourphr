@@ -27,6 +27,8 @@ export class TableComponent implements OnInit {
   // Where a reference really opens, when that differs from what the record wrote — a FollowMyHealth
   // compound `Encounter/{patientId}_{id}` opens as `Encounter/{id}` (#196).
   resolvedTarget: Record<string, string> = {}
+  // References whose target was read successfully. Only these relative references become links.
+  stored: Record<string, boolean> = {}
 
   private readonly referenceDisplay = inject(ReferenceDisplayService)
   private readonly dateFormat = inject(DateFormatPreferenceService)
@@ -43,8 +45,9 @@ export class TableComponent implements OnInit {
       this.referenceDisplay.resolve(this.displayModel?.source_id, reference)
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe((found) => {
-          if (!found?.label) { return }
-          this.resolved = {...this.resolved, [reference]: found.label}
+          if (!found) { return }
+          this.stored = {...this.stored, [reference]: true}
+          if (found.label) { this.resolved = {...this.resolved, [reference]: found.label} }
           if (found.reference !== reference) {
             this.resolvedTarget = {...this.resolvedTarget, [reference]: found.reference}
           }
@@ -112,9 +115,15 @@ export class TableComponent implements OnInit {
     return (reference && this.resolvedTarget[reference]) || reference || ''
   }
 
-  /** Whether a list item's reference can be routed to (a relative Type/id). */
+  /** Whether a list item's reference can be routed to (a relative Type/id of a stored record). */
   isLinkable(item: ReferenceListItem): boolean {
-    return !!referenceFallbackLabel(item?.reference)
+    return !!referenceFallbackLabel(item?.reference) && !!this.stored[item.reference!]
+  }
+
+  /** A relative reference is a link only to a stored record; other identifiers keep their link. */
+  canOpen(reference: string | undefined): boolean {
+    if (!reference) { return false }
+    return referenceFallbackLabel(reference) ? !!this.stored[reference] : true
   }
 
   private referencesToResolve(): string[] {
@@ -122,10 +131,10 @@ export class TableComponent implements OnInit {
     for (const row of this.tableData || []) {
       if (row.data_type === TableRowItemDataType.Reference) {
         const ref = row.data as {reference?: string, display?: string}
-        if (ref?.reference && (!ref.display || isPersonReference(ref.reference))) { refs.add(ref.reference) }
+        if (ref?.reference && referenceFallbackLabel(ref.reference)) { refs.add(ref.reference) }
       } else if (row.data_type === TableRowItemDataType.ReferenceList) {
         for (const item of (row.data as ReferenceListItem[]) || []) {
-          if (item?.reference && (!item.display || isPersonReference(item.reference))) { refs.add(item.reference) }
+          if (item?.reference && referenceFallbackLabel(item.reference)) { refs.add(item.reference) }
         }
       }
     }

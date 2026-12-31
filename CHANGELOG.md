@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.12](https://github.com/jwilleke/yourphr/compare/v3.30.11...v3.30.12) (2026-12-31)
+
+__Record cards link only to records that are stored.__
+
+### Fixed
+
+- __No links to missing records__ ([#1259](https://github.com/jwilleke/yourphr/issues/1259)): a reference on a record card is a link only when its target is stored. Otherwise the card shows the stated display text or a plain fallback label.
+
 ## [3.30.11](https://github.com/jwilleke/yourphr/compare/v3.30.10...v3.30.11) (2026-12-31)
 
 __The patient page shows one identifier in plain words, and login identifiers stay out of reports and exports.__

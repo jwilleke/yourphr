@@ -128,17 +128,20 @@ export class ReferenceDisplayService {
 
   /** Only a relative reference to a resolvable type is looked up; anything else resolves to "". */
   displayFor(sourceId: string | undefined, reference: string | undefined): Observable<string> {
+    const match = RELATIVE_REFERENCE.exec(reference || '')
+    if (!match || !RESOLVABLE_TYPES.includes(match[1])) { return of('') }
     return this.resolve(sourceId, reference).pipe(map((r) => r?.label || ''))
   }
 
   /**
    * The label for a reference AND the reference that actually opened the record — the literal one,
    * or for a FollowMyHealth compound `Type/{patientId}_{id}` that misses, the bare `Type/{id}` — so a
-   * caller can link to a record that really opens. null when nothing readable names itself.
+   * caller can link to a record that really opens. The label is "" when the stored record states
+   * no name. null when no such record can be read.
    */
   resolve(sourceId: string | undefined, reference: string | undefined): Observable<ResolvedReference | null> {
     const match = RELATIVE_REFERENCE.exec(reference || '')
-    if (!sourceId || !match || !RESOLVABLE_TYPES.includes(match[1])) { return of(null) }
+    if (!sourceId || !match) { return of(null) }
     const api = this.api()
     if (!api) { return of(null) }
     const key = `${sourceId}|${reference}`
@@ -146,7 +149,10 @@ export class ReferenceDisplayService {
     if (!cached) {
       const fallback = compoundReferenceFallback(reference)
       cached = this.readLabel(api, sourceId, reference!, match[1]).pipe(
-        switchMap((found) => found || !fallback ? of(found) : this.readLabel(api, sourceId, fallback, match[1])),
+        switchMap((found) => !!(found && (found.label || !RESOLVABLE_TYPES.includes(match[1]))) || !fallback ? of(found) :
+          this.readLabel(api, sourceId, fallback, match[1]).pipe(
+            map((other) => other?.label ? other : (found || other)),
+          )),
         shareReplay(1),
       )
       this.cache.set(key, cached)
@@ -154,14 +160,14 @@ export class ReferenceDisplayService {
     return cached
   }
 
-  /** One read: the label if the record exists, is the named type, and names itself; else null. */
+  /** One read: the record's label and reference if it exists and is the named type; else null. */
   private readLabel(api: FastenApiService, sourceId: string, reference: string, type: string): Observable<ResolvedReference | null> {
     return api.getResourceBySourceId(sourceId, reference).pipe(
       switchMap((resource): Observable<ResolvedReference | null> => {
         const raw: any = resource?.resource_raw
         if (raw?.resourceType !== type) { return of(null) }
         const stated = referenceLabelFromResource(raw)
-        const own = stated ? {label: stated, reference} : null
+        const own = {label: stated, reference}
         const practitioner = type === 'PractitionerRole' ? raw.practitioner?.reference : undefined
         if (typeof practitioner === 'string' && practitioner.startsWith('Practitioner/')) {
           return this.resolve(sourceId, practitioner).pipe(

@@ -102,9 +102,9 @@ describe('EncounterComponent', () => {
     });
   });
 
-  it('keeps a reference display the source already sent, without a lookup', () => {
+  it('keeps a reference display the source already sent, and checks that the patient record is stored', () => {
     const el = render(example3Fixture);
-    expect(patientNames.resolve).not.toHaveBeenCalledWith('source-1', 'Patient/f201');
+    expect(patientNames.resolve).toHaveBeenCalledWith('source-1', 'Patient/f201');
     expect(rows(el)['Patient']).toBe('Roel');
     // A real type titles the card.
     expect(el.querySelector('.card-title')!.textContent!.trim()).toBe('Consultation');
