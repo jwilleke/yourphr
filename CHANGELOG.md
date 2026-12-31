@@ -1,12 +1,20 @@
 # Changelog
 
-## [3.30.13](https://github.com/jwilleke/yourphr/compare/v3.30.12...v3.30.13) (2026-12-31)
+## [3.30.14](https://github.com/jwilleke/yourphr/compare/v3.30.13...v3.30.14) (2026-12-31)
 
 __Security updates for js-yaml and ws.__
 
 ### Fixed
 
 - __Fixed versions of js-yaml and ws__ ([#1272](https://github.com/jwilleke/yourphr/issues/1272), part of [#1199](https://github.com/jwilleke/yourphr/issues/1199)): js-yaml is now 4.3.3 in the phr add-on and the frontend, and ws is 8.23.4 in the frontend, addressing Dependabot alerts 413, 414, 416 and 418. No new pins.
+
+## [3.30.13](https://github.com/jwilleke/yourphr/compare/v3.30.12...v3.30.13) (2026-12-31)
+
+__People can record, correct and delete their own conditions and problems.__
+
+### Features
+
+- __Patient-reported conditions__ ([#1262](https://github.com/jwilleke/yourphr/issues/1262), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores a condition or problem as a FHIR `Condition` asserted by the person. It keeps their words and waits for their review, and provider records stay unchanged.
 
 ## [3.30.12](https://github.com/jwilleke/yourphr/compare/v3.30.11...v3.30.12) (2026-12-31)
 
