@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.23](https://github.com/jwilleke/yourphr/compare/v3.30.22...v3.30.23) (2026-12-31)
+
+__Questionnaire answers show and link the records they refer to.__
+
+### Features
+
+- __Referenced records in questionnaire answers__ ([#1289](https://github.com/jwilleke/yourphr/issues/1289), part of [#280](https://github.com/jwilleke/yourphr/issues/280)): answers, including those in nested questions, name the referenced record from the same source and link to it only when it is stored there.
+
 ## [3.30.22](https://github.com/jwilleke/yourphr/compare/v3.30.21...v3.30.22) (2026-12-31)
 
 __Immunization cards show and link the vaccine manufacturer.__

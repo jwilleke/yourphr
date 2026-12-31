@@ -10,6 +10,8 @@ export interface QuestionnaireResponseItem {
   linkId: string | undefined
   text: string | undefined
   answers: string[]
+  // Parallel to answers: the reference behind each answer that refers to a record.
+  answerReferences?: (ReferenceModel | undefined)[]
   items: QuestionnaireResponseItem[]
 }
 
@@ -24,6 +26,7 @@ export class QuestionnaireResponseModel extends FastenDisplayModel {
   authored: string | undefined
   author: ReferenceModel | undefined
   items: QuestionnaireResponseItem[] = []
+  contained: any[] = []
 
   constructor(fhirResource: any, fhirVersion?: fhirVersions, fastenOptions?: FastenOptions) {
     super(fastenOptions)
@@ -35,18 +38,33 @@ export class QuestionnaireResponseModel extends FastenDisplayModel {
     this.subject = _.get(fhirResource, 'subject');
     this.authored = _.get(fhirResource, 'authored');
     this.author = _.get(fhirResource, 'author');
+    this.contained = Array.isArray(fhirResource?.contained) ? fhirResource.contained : [];
     this.items = QuestionnaireResponseModel.parseItems(_.get(fhirResource, 'item', []));
   }
 
   static parseItems(rawItems: any[]): QuestionnaireResponseItem[] {
-    return (rawItems || []).map((item: any): QuestionnaireResponseItem => ({
-      linkId: _.get(item, 'linkId'),
-      text: _.get(item, 'text'),
-      answers: _.get(item, 'answer', [])
-        .map((answer: any) => QuestionnaireResponseModel.answerDisplay(answer))
-        .filter((s: string | undefined): s is string => !!s),
-      items: QuestionnaireResponseModel.parseItems(_.get(item, 'item', [])),
-    }));
+    return (rawItems || []).map((item: any): QuestionnaireResponseItem => {
+      const answers: string[] = [];
+      const refs: (ReferenceModel | undefined)[] = [];
+      for (const answer of _.get(item, 'answer', []) || []) {
+        const value = QuestionnaireResponseModel.answerDisplay(answer);
+        if (!value) { continue; }
+        answers.push(value);
+        const ref = _.has(answer, 'valueReference') ? (_.get(answer, 'valueReference') || {}) : undefined;
+        refs.push(ref ? {
+          reference: typeof ref.reference === 'string' ? ref.reference : '',
+          ...(typeof ref.display === 'string' && ref.display ? {display: ref.display} : {}),
+        } : undefined);
+      }
+      const result: QuestionnaireResponseItem = {
+        linkId: _.get(item, 'linkId'),
+        text: _.get(item, 'text'),
+        answers,
+        items: QuestionnaireResponseModel.parseItems(_.get(item, 'item', [])),
+      };
+      if (refs.some(Boolean)) { result.answerReferences = refs; }
+      return result;
+    });
   }
 
   // answer.value[x] -> a human-readable string.
