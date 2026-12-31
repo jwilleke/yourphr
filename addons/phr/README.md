@@ -6,6 +6,8 @@ __Early development.__ The "My Health Records" page is a health dashboard (yourp
 
 "My Health Trends" (`[{PhrTrends}]`, yourphr#940) draws one chart per lab or measurement across every source and year. Results are grouped only by the LOINC code and unit each record states: nothing is matched by name or converted between units, results without a LOINC code are listed on their own, entered-in-error and cancelled results are left out of the charts (and listed), a gap of more than a year breaks the line, and a normal range is drawn only when the lab stated one. Blood pressure panels (85354-9, 55284-4) pair their systolic and diastolic numbers on one chart. Every dot opens its record, every chart has a table of the exact numbers under it, and `?code=<loinc>` (or `code='<loinc>'` on the plugin) shows one test on its own. It is plain HTML and inline SVG with no script, styled by `public/css/phr-trends.css`.
 
+The files the add-on imports, and what it stores from each, are listed in [IMPORT-FORMATS.md](IMPORT-FORMATS.md).
+
 ## Install on an ngdpbase site
 
 Name it in the site's configuration. ngdpbase installs it pinned to the exact version and checks that its npm provenance comes from this repository:

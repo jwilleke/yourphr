@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.4](https://github.com/jwilleke/yourphr/compare/v3.30.3...v3.30.4) (2026-12-30)
+
+__The health-records add-on documents which import formats it supports.__
+
+### Documentation
+
+- __Import format matrix with synthetic examples__ ([#1241](https://github.com/jwilleke/yourphr/issues/1241), part of [#994](https://github.com/jwilleke/yourphr/issues/994)): lists the files each health-records import reader accepts and what it stores. Tests send synthetic FHIR and C-CDA files through the readers into a test database. Import behavior is unchanged.
+
 ## [3.30.3](https://github.com/jwilleke/yourphr/compare/v3.30.2...v3.30.3) (2026-12-30)
 
 __A kept PDF's text is shown on its record page and can be found with the health-records search.__

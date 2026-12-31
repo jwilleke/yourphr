@@ -1,0 +1,102 @@
+{
+  "resourceType": "Bundle",
+  "id": "synthetic-portal-export",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "https://clinic-a.example.test/fhir/Patient/syn-patient",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "syn-patient",
+        "name": [
+          {
+            "family": "Synthetic",
+            "given": [
+              "Alex"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://clinic-a.example.test/fhir/Condition/syn-condition",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "syn-condition",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "38341003",
+              "display": "Hypertensive disorder"
+            }
+          ],
+          "text": "Hypertensive disorder"
+        },
+        "onsetDateTime": "2023-06-01"
+      }
+    },
+    {
+      "fullUrl": "https://clinic-a.example.test/fhir/MedicationRequest/syn-med",
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "syn-med",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "text": "Synthetic blood pressure medicine"
+        },
+        "reasonReference": [
+          {
+            "reference": "Condition/syn-condition"
+          }
+        ],
+        "authoredOn": "2024-01-10T08:30:00-05:00"
+      }
+    },
+    {
+      "fullUrl": "https://clinic-a.example.test/fhir/AllergyIntolerance/syn-allergy",
+      "resource": {
+        "resourceType": "AllergyIntolerance",
+        "id": "syn-allergy",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "code": {
+          "text": "Penicillin"
+        },
+        "patient": {
+          "reference": "Patient/syn-patient"
+        }
+      }
+    },
+    {
+      "fullUrl": "https://clinic-a.example.test/fhir/Immunization/syn-imm",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "syn-imm",
+        "status": "completed",
+        "vaccineCode": {
+          "text": "Influenza vaccine"
+        },
+        "patient": {
+          "reference": "Patient/syn-patient"
+        },
+        "occurrenceDateTime": "2023-10-01"
+      }
+    }
+  ]
+}
