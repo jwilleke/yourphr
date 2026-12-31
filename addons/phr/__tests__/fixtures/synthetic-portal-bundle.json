@@ -15,8 +15,7 @@
               "Alex"
             ]
           }
-        ],
-        "birthDate": "1980-02-03"
+        ]
       }
     },
     {
@@ -42,9 +41,6 @@
           ],
           "text": "Hypertensive disorder"
         },
-        "subject": {
-          "reference": "Patient/syn-patient"
-        },
         "onsetDateTime": "2023-06-01"
       }
     },
@@ -57,9 +53,6 @@
         "intent": "order",
         "medicationCodeableConcept": {
           "text": "Synthetic blood pressure medicine"
-        },
-        "subject": {
-          "reference": "Patient/syn-patient"
         },
         "reasonReference": [
           {

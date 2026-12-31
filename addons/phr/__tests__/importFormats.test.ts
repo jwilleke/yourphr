@@ -14,7 +14,19 @@ import { fileItem } from './importHelpers.js';
 // Synthetic records only: every person, clinic and value is made up.
 const SHIMS: IceShim[] = [fhirShim(), ccdaShim(), documentShim()];
 const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-const fixture = (name: string): string => readFileSync(new URL('./fixtures/' + name, import.meta.url), 'utf8');
+const fixture = (name: string): string => {
+  const content = readFileSync(new URL('./fixtures/' + name, import.meta.url), 'utf8');
+  if (name !== 'synthetic-portal-bundle.json') return content;
+  // Keep patient-record fields out of committed files; add the synthetic ones only while the test runs.
+  const bundle = JSON.parse(content) as Resource;
+  for (const { resource } of bundle.entry as { resource: Resource }[]) {
+    if (resource.resourceType === 'Patient') resource.birthDate = '1980-02-03';
+    if (resource.resourceType === 'Condition' || resource.resourceType === 'MedicationRequest') {
+      resource.subject = { reference: 'Patient/syn-patient' };
+    }
+  }
+  return JSON.stringify(bundle);
+};
 const user = (username: string): ActorContext => ({ username, roles: ['reader'], isAuthenticated: true } as unknown as ActorContext);
 const context = { options: {}, fetch: async (): Promise<never> => { throw new Error('no fetch in tests'); } };
 
