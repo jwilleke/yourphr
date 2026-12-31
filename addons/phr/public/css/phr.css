@@ -234,3 +234,22 @@
 /* "What this file says": a kept PDF's text (yourphr#1186). Wraps on a phone, scrolls when long. */
 .phr-pdf-text { margin: 1rem 0; }
 .phr-pdf-text-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32rem; overflow: auto; padding: .75rem; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; font-size: 1rem; }
+
+/* ---- Removing and restoring documents (yourphr#1168) ---- */
+.phr-document-dialog { width: calc(100% - 2rem); max-width: 32rem; max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.25rem; border: 1px solid var(--phr-line); border-radius: 12px; background: var(--phr-surface); color: var(--phr-ink); }
+.phr-document-dialog::backdrop { background: rgba(0, 0, 0, .5); }
+.phr-document-name { overflow-wrap: anywhere; }
+.phr-document-buttons { display: flex; flex-direction: column-reverse; gap: .5rem; }
+.phr-deleted-documents { list-style: none; padding: 0; }
+.phr-deleted-documents > li { padding: 1rem 0; border-bottom: 1px solid var(--phr-line); }
+.phr-restore-form { display: flex; flex-direction: column; align-items: stretch; gap: .5rem; margin-top: .75rem; max-width: 40rem; }
+.phr-restore-form input[type="file"] { width: 100%; min-height: 44px; font-size: 16px; }
+.phr-deleted-link a { display: inline-flex; align-items: center; min-height: 44px; }
+.phr-records [data-phr-delete-open][hidden] { display: none; }
+@media (min-width: 576px) {
+  .phr-document-buttons { flex-direction: row; justify-content: flex-end; }
+  .phr-restore-form { align-items: flex-start; }
+}
+@media print {
+  .phr-document-actions, .phr-deleted-link { display: none !important; }
+}

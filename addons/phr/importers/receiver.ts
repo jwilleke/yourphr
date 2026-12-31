@@ -17,13 +17,16 @@
  *   the user's vault key is live (ngdpbase#2034); the run reuses it. Never
  *   `cite` or core's shared files: a health-record file stays in the vault.
  */
-import type { ActorContext, Decision, IceItem, IceReceiver, OriginalKeep, ReceiveInfo, ReceiveOutcome } from '@jwilleke/ngdpbase-types';
+import type { ActorContext, Decision, IceItem, IceReceiver, KeptOriginal, OriginalKeep, ReceiveInfo, ReceiveOutcome } from '@jwilleke/ngdpbase-types';
+import { createHash } from 'node:crypto';
 import type { PhrCaller, PhrManager } from '../managers/PhrManager.js';
 import { StoreError } from '../managers/PhrRecordStore.js';
 import type { HealthRecordsOn } from '../preferences.js';
 import { PHR_WEARABLE_KIND } from '../managers/wearables.js';
 import { PHR_FILE_KIND, type PhrFileData } from './shims.js';
-import { DICOM_TYPE, DOCUMENT_TYPES, PHR_DOCUMENT_KIND, documentReference, isDicom, dicomFilename, type PhrDocumentData } from './documents.js';
+import { DICOM_TYPE, DOCUMENT_TYPES, PHR_DOCUMENT_KIND, documentKind, documentReference, isDicom, dicomFilename, type PhrDocumentData } from './documents.js';
+import { vaultFileIds } from '../managers/vaultRefs.js';
+import { localId } from '../managers/localIds.js';
 
 /** The import's records keep one source, so the same records from a later import land on the same phr ids. */
 export const IMPORT_SOURCE_ID = 'folder';
@@ -43,6 +46,8 @@ export interface ReceiverDeps {
    * Throws when core refuses (no unlocked key, no permission, too large).
    */
   keepInVault: (file: { name: string; bytes: Buffer; mediaType?: string }, ctx: ActorContext, keep?: OriginalKeep) => Promise<string>;
+  /** The files in the user's PHR vault, fingerprint → id, or null when this context cannot open it. */
+  vaultFiles?: (ctx: ActorContext) => Promise<Map<string, string> | null>;
 }
 
 /** A refusal from the door, carried out of PhrManager as a value rather than an HTTP answer. */
@@ -62,6 +67,29 @@ export const KEPT_TYPES = ['application/json', 'application/x-ndjson', 'applicat
 
 
 export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
+  const receiver = buildReceiver(deps);
+  return {
+    ...receiver,
+    // A restore that core hands over always ends its pending state, also when it is refused.
+    async receive(item: IceItem, ctx: ActorContext, info?: ReceiveInfo): Promise<ReceiveOutcome> {
+      try {
+        return await receiver.receive(item, ctx, info as ReceiveInfo);
+      } finally {
+        const restore = item.kind === PHR_DOCUMENT_KIND ? (item.data as PhrDocumentData | undefined)?.restoreDocument : undefined;
+        const phr = deps.records();
+        if (restore && phr) {
+          await phr.endRestore({
+            subject: ctx,
+            ipAddress: (ctx as { ipAddress?: string }).ipAddress,
+            enforceDeny: async (_permission, decision) => { throw new Refused(decision.reason ?? 'refused'); }
+          }, restore);
+        }
+      }
+    }
+  };
+}
+
+function buildReceiver(deps: ReceiverDeps): IceReceiver {
   /** Why this context may not import into health records, or null when it may. */
   const whyNot = async (ctx: ActorContext): Promise<string | null> => {
     if (!deps.records()) return 'health records are not available';
@@ -92,6 +120,19 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
       // sniffMime does not know DICOM yet (ngdpbase#2726): a DICOM file is kept as one.
       const mediaType = dicom ? DICOM_TYPE : original.mediaType;
       try {
+        // A document the user deleted stays deleted: don't keep its bytes again.
+        if (documentKind(original) && deps.records()) {
+          const phr = deps.records()!;
+          const deleted = await phr.deletedUpload({
+            subject: ctx,
+            ipAddress: (ctx as { ipAddress?: string }).ipAddress,
+            enforceDeny: async (_permission, decision) => { throw new Refused(decision.reason ?? 'refused'); }
+          }, createHash('sha256').update(bytes).digest('hex'));
+          if (deleted) {
+            const previous = [...vaultFileIds(deleted.resource)][0];
+            if (previous) return { status: 'stored', ref: previous };
+          }
+        }
         const ref = await deps.keepInVault({ name, bytes, ...(mediaType ? { mediaType } : {}) }, ctx, keep);
         return { status: 'stored', ref };
       } catch (err) {
@@ -110,10 +151,30 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
         enforceDeny: async (_permission, decision) => { throw new Refused(decision.reason ?? 'refused'); }
       };
       let file = item.data as PhrFileData;
+      let restoreDocument: string | undefined;
       if (item.kind === PHR_DOCUMENT_KIND) {
         // A document's bytes live only in the vault: with no original kept, there is nothing to point at.
         if (!info?.original) return refused('a document is kept as its original in your PHR vault: choose to keep originals');
-        file = { resources: [documentReference(item.data as PhrDocumentData, info.original, item)], skippedEntries: 0 };
+        const data = item.data as PhrDocumentData;
+        let original: KeptOriginal = info.original;
+        // The import engine remembers the file of an earlier import; after a deletion and restore
+        // the same bytes may be kept under another id. Use the file the vault holds now.
+        if (deps.vaultFiles) {
+          const held = await deps.vaultFiles(ctx).catch(() => null);
+          const ids = new Set(held?.values() ?? []);
+          const current = ids.has(original.ref) ? original.ref : held?.get(original.sha256);
+          if (current) original = { ...original, ref: current };
+          else if (held && !(await phr.deletedUpload(caller, original.sha256))) {
+            return refused('the original of this document is no longer in your PHR vault');
+          }
+        }
+        const resource = documentReference(data, original, item);
+        if (data.restoreDocument) {
+          const id = localId('urn:yourphr:source:folder', 'DocumentReference', String(resource.id));
+          if (id !== data.restoreDocument) return refused('this is not the file of the document you chose to restore');
+          restoreDocument = id;
+        }
+        file = { resources: [resource], skippedEntries: 0 };
       }
       try {
         if (item.kind === PHR_WEARABLE_KIND) {
@@ -127,9 +188,16 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
           const changed = s.created + s.updated + w.created + w.updated;
           return changed > 0 ? { status: 'stored', message } : { status: 'duplicate', message };
         }
-        const r = await phr.importFile(caller, file, IMPORT_SOURCE_ID);
+        const r = await phr.importFile(caller, file, IMPORT_SOURCE_ID, undefined, restoreDocument);
+        if (restoreDocument) await phr.endRestore(caller, restoreDocument);
+        if (r.deleted && item.kind === PHR_DOCUMENT_KIND && info?.original) {
+          // Core kept the original before handing the file over; if nothing names it, remove it.
+          await phr.discardDeletedUpload(caller, info.original.ref).catch(() => undefined);
+          return { status: 'duplicate', message: 'you deleted this document; it stays deleted until you restore it from Deleted documents on My Health Records' };
+        }
         const changed = r.created + r.updated;
         const message = `${r.created} new, ${r.updated} updated, ${r.unchanged} unchanged`
+          + (r.deleted ? `, ${r.deleted} deleted by you and left deleted` : '')
           + (r.skipped ? `, ${r.skipped} skipped` : '') + (r.conflicts ? `, ${r.conflicts} in conflict` : '');
         return changed > 0 ? { status: 'stored', message } : { status: 'duplicate', message };
       } catch (err) {
