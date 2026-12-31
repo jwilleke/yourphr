@@ -5,6 +5,7 @@ import {Router, RouterModule} from '@angular/router';
 import {BadgeComponent} from '../../common/badge/badge.component';
 import {TableComponent} from '../../common/table/table.component';
 import {TableRowItem, TableRowItemDataType, toReferenceList} from '../../common/table/table-row-item';
+import {contactRows} from '../../common/table/contact-rows';
 import {FhirCardComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {PractitionerRoleModel} from '../../../../../lib/models/resources/practitioner-role-model';
 
@@ -26,7 +27,6 @@ export class PractitionerRoleComponent implements OnInit, FhirCardComponentInter
 
   ngOnInit(): void {
     const locations = toReferenceList(this.displayModel?.locations)
-    const phones = (this.displayModel?.telecom || []).map((t) => t?.value).filter(Boolean).join(', ')
     const endpoints = toReferenceList(this.displayModel?.endpoints)
 
     this.tableData = [
@@ -51,12 +51,7 @@ export class PractitionerRoleComponent implements OnInit, FhirCardComponentInter
         data_type: TableRowItemDataType.ReferenceList,
         enabled: locations.length > 0,
       },
-      {
-        // US Core MS: telecom
-        label: 'Phone',
-        data: phones,
-        enabled: phones.length > 0,
-      },
+      ...contactRows(this.displayModel?.telecom),
       {
         // US Core MS: endpoint
         label: 'Endpoint',

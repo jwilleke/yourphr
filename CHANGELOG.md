@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.30.15](https://github.com/jwilleke/yourphr/compare/v3.30.14...v3.30.15) (2026-12-31)
+
+__Clinician and clinician role cards show the qualifications and contact details that were recorded.__
+
+### Features
+
+- __Clinician contact details__ ([#1275](https://github.com/jwilleke/yourphr/issues/1275), part of [#280](https://github.com/jwilleke/yourphr/issues/280)): the clinician card shows all recorded qualifications and addresses, and clinician and clinician role cards label each contact as a phone number, email or other kind.
+
+
 ## [3.30.14](https://github.com/jwilleke/yourphr/compare/v3.30.13...v3.30.14) (2026-12-31)
 
 __Security updates for js-yaml and ws.__
