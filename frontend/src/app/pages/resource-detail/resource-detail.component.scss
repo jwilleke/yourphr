@@ -36,3 +36,40 @@
   justify-content: flex-end;
   gap: 0.5rem;
 }
+
+.record-edit-form {
+  width: 100%;
+  max-width: 36rem;
+  margin: 1rem 0;
+  padding-bottom: env(safe-area-inset-bottom);
+
+  fieldset {
+    min-width: 0;
+  }
+
+  label {
+    display: block;
+    font-weight: 600;
+    margin: 0.75rem 0 0.25rem;
+  }
+
+  input,
+  select {
+    width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+    padding: 0.5rem;
+  }
+}
+
+.record-edit-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.record-edit-status {
+  overflow-wrap: anywhere;
+}

@@ -1,12 +1,20 @@
 # Changelog
 
-## [3.30.26](https://github.com/jwilleke/yourphr/compare/v3.30.24...v3.30.26) (2026-12-31)
+## [3.30.26](https://github.com/jwilleke/yourphr/compare/v3.30.25...v3.30.26) (2026-12-31)
 
 __Truncated PDF uploads are refused with instructions to get another copy.__
 
 ### Bug Fixes
 
 - __Truncated PDF uploads__ ([#1295](https://github.com/jwilleke/yourphr/issues/1295), part of [#1070](https://github.com/jwilleke/yourphr/issues/1070)): an incomplete PDF is refused before anything is stored, and the error names the file and asks the person to copy or download it again.
+
+## [3.30.25](https://github.com/jwilleke/yourphr/compare/v3.30.24...v3.30.25) (2026-12-31)
+
+__People can correct allergies and medications they entered.__
+
+### Features
+
+- __Edit a patient-entered allergy or medication__ ([#1293](https://github.com/jwilleke/yourphr/issues/1293), part of [#307](https://github.com/jwilleke/yourphr/issues/307)): the record detail page lets a person correct an allergy or medication they entered. The correction stays patient-reported and waits for the person to confirm it on the review page.
 
 ## [3.30.24](https://github.com/jwilleke/yourphr/compare/v3.30.23...v3.30.24) (2026-12-31)
 
