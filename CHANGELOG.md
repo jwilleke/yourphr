@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.17](https://github.com/jwilleke/yourphr/compare/v3.30.16...v3.30.17) (2026-12-31)
+
+__Visit and immunization cards link to the places where care happened.__
+
+### Features
+
+- __Locations and more referenced records__ ([#1280](https://github.com/jwilleke/yourphr/issues/1280), part of [#280](https://github.com/jwilleke/yourphr/issues/280)): visit and immunization cards show and link stored locations, including locations given only by reference. Record cards also name stored goals, care plans and specimens.
+
 ## [3.30.16](https://github.com/jwilleke/yourphr/compare/v3.30.15...v3.30.16) (2026-12-31)
 
 __Record cards show the names of the clinical records they refer to.__

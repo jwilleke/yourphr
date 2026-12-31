@@ -2,6 +2,7 @@ import {fhirVersions, ResourceType} from '../constants';
 import * as _ from "lodash";
 import {CodableConceptModel, hasValue} from '../datatypes/codable-concept-model';
 import {ReferenceModel} from '../datatypes/reference-model';
+import {toLocationReference} from '../../utils/location-reference';
 import {CodingModel} from '../datatypes/coding-model';
 import {FastenDisplayModel} from '../fasten/fasten-display-model';
 import {FastenOptions} from '../fasten/fasten-options';
@@ -45,6 +46,7 @@ export class EncounterModel extends FastenDisplayModel {
   period_start: string | undefined
   has_participant: boolean | undefined
   location_display: string | undefined
+  location_reference: ReferenceModel | undefined
   encounter_type: CodableConceptModel[] | undefined
   resource_class: string | undefined
   resource_status: string | undefined
@@ -74,6 +76,7 @@ export class EncounterModel extends FastenDisplayModel {
     this.code = _.get(fhirResource, 'serviceType') || _.get(fhirResource, 'type.0');
     this.resource_status = _.get(fhirResource, 'status');
     this.location_display = _.get(fhirResource, 'location[0].location.display');
+    this.location_reference = toLocationReference(_.get(fhirResource, 'location[0].location'), fhirResource?.contained);
     this.encounter_type = _.get(fhirResource, 'type');
     this.has_participant = _.has(fhirResource, 'participant');
     this.reasonCode = _.get(fhirResource, 'reasonCode');
