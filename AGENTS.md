@@ -1,4 +1,4 @@
-<!-- KIT:START v2.0.0-17-g5a4abbc — managed by mjs-project-template; edit below the KIT:END marker -->
+<!-- KIT:START v2.0.0-20-g8c7ae48 — managed by mjs-project-template; edit below the KIT:END marker -->
 ## Agent Kit Protocols
 
 This section is __managed by the kit__ (`install-kit.sh`) — it is identical across repos. Put repo-specific context __below the `KIT:END` marker__; do not edit here.
@@ -43,7 +43,7 @@ exact spelling, for example `P1` in one repo and `p1` in another.
 State labels say why an issue is not being worked right now. At most one per issue, kept alongside its priority; none means ready to work:
 
 - `in-progress` — an agent is working on it. Set it on start, clear it on stop.
-- `need-manager` — only the operator (Jim) can do the next step, including answering a question. The responsible agent stays the assignee. Comment what Jim needs to do.
+- `need-manager` — only the operator (Jim) can do the next step, including answering a question. The responsible agent stays the assignee. Comment what Jim needs to do. Never put `need-manager` on a kit-sync PR; review it and let the assignee merge it.
 - `needs-verify` — done, but needs a check a PR review cannot cover, such as a live run.
 - `blocked` — waiting on an outside party; comment what is needed and from whom.
 - `deferred` — consciously postponed.
