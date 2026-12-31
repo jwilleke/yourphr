@@ -12,7 +12,16 @@ import {resourceTypeLabel} from '../pipes/resource-type-label.pipe';
 const RELATIVE_REFERENCE = /^([A-Z][A-Za-z]+)\/([^/#]+)$/;
 
 // The types whose records say, in their own fields, what a person would call them.
-const RESOLVABLE_TYPES = ['Patient', 'Practitioner', 'RelatedPerson', 'Organization', 'Location', 'Encounter'];
+const RESOLVABLE_TYPES = ['Patient', 'Practitioner', 'PractitionerRole', 'RelatedPerson', 'Organization', 'Location', 'Encounter', 'Medication'];
+
+// Person references show the stored person's name even when the referring record sent an inline
+// display, which can be only a role such as "Physician".
+const PERSON_TYPES = ['Practitioner', 'PractitionerRole'];
+
+export function isPersonReference(reference: string | undefined): boolean {
+  const match = RELATIVE_REFERENCE.exec(reference || '');
+  return !!match && PERSON_TYPES.includes(match[1]);
+}
 
 /** What a reference resolved to: the label, and the reference that actually opened the record. */
 export interface ResolvedReference {
@@ -53,6 +62,14 @@ export function referenceLabelFromResource(raw: any): string {
     case 'Practitioner':
     case 'RelatedPerson':
       return humanNameFrom(raw.name);
+    case 'Medication': {
+      const coding = Array.isArray(raw.code?.coding) ? raw.code.coding : [];
+      const candidates = [raw.code?.text, ...coding.map((c: any) => c?.display), ...coding.map((c: any) => c?.code)];
+      const found = candidates.find((c: any) => typeof c === 'string' && c.trim());
+      return found ? found.trim() : '';
+    }
+    case 'PractitionerRole':
+      return typeof raw.practitioner?.display === 'string' ? raw.practitioner.display.trim() : '';
     case 'Organization':
     case 'Location':
       return (raw.name || '').toString().trim();
@@ -140,10 +157,18 @@ export class ReferenceDisplayService {
   /** One read: the label if the record exists, is the named type, and names itself; else null. */
   private readLabel(api: FastenApiService, sourceId: string, reference: string, type: string): Observable<ResolvedReference | null> {
     return api.getResourceBySourceId(sourceId, reference).pipe(
-      map((resource) => {
+      switchMap((resource): Observable<ResolvedReference | null> => {
         const raw: any = resource?.resource_raw
-        const label = raw?.resourceType === type ? referenceLabelFromResource(raw) : ''
-        return label ? {label, reference} : null
+        if (raw?.resourceType !== type) { return of(null) }
+        const stated = referenceLabelFromResource(raw)
+        const own = stated ? {label: stated, reference} : null
+        const practitioner = type === 'PractitionerRole' ? raw.practitioner?.reference : undefined
+        if (typeof practitioner === 'string' && practitioner.startsWith('Practitioner/')) {
+          return this.resolve(sourceId, practitioner).pipe(
+            map((person) => person ? {label: person.label, reference} : own),
+          )
+        }
+        return of(own)
       }),
       catchError(() => of(null)),
     )

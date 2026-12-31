@@ -1,7 +1,7 @@
 import {ChangeDetectorRef, Component, DestroyRef, Input, OnInit, ChangeDetectionStrategy, inject} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {ReferenceListItem, TableRowItem, TableRowItemDataType} from './table-row-item';
-import {ReferenceDisplayService, referenceFallbackLabel} from '../../../../services/reference-display.service';
+import {ReferenceDisplayService, isPersonReference, referenceFallbackLabel} from '../../../../services/reference-display.service';
 import {DateFormatPreferenceService} from '../../../../services/date-format-preference.service';
 import {FastenDisplayModel} from '../../../../../lib/models/fasten/fasten-display-model';
 import {CommonModule} from "@angular/common";
@@ -68,8 +68,19 @@ export class TableComponent implements OnInit {
    */
   referenceText(ref: {reference?: string, display?: string} | null | undefined): string {
     if (!ref) { return '' }
+    if (ref.reference && this.resolved[ref.reference] && isPersonReference(ref.reference)) {
+      return this.resolved[ref.reference]
+    }
     return ref.display || (ref.reference && this.resolved[ref.reference]) ||
       referenceFallbackLabel(ref.reference) || ref.reference || ''
+  }
+
+  /** The inline text the referring record sent, kept beside a different resolved person name. */
+  inlineDetail(ref: {reference?: string, display?: string} | null | undefined, role?: string): string {
+    const display = ref?.display?.trim()
+    if (!display || !ref?.reference || !this.resolved[ref.reference] || !isPersonReference(ref.reference)) { return '' }
+    const same = (a: string | undefined) => !!a && a.trim().toLowerCase() === display.toLowerCase()
+    return same(this.resolved[ref.reference]) || same(role) ? '' : display
   }
 
 
@@ -111,10 +122,10 @@ export class TableComponent implements OnInit {
     for (const row of this.tableData || []) {
       if (row.data_type === TableRowItemDataType.Reference) {
         const ref = row.data as {reference?: string, display?: string}
-        if (ref?.reference && !ref.display) { refs.add(ref.reference) }
+        if (ref?.reference && (!ref.display || isPersonReference(ref.reference))) { refs.add(ref.reference) }
       } else if (row.data_type === TableRowItemDataType.ReferenceList) {
         for (const item of (row.data as ReferenceListItem[]) || []) {
-          if (item?.reference && !item.display) { refs.add(item.reference) }
+          if (item?.reference && (!item.display || isPersonReference(item.reference))) { refs.add(item.reference) }
         }
       }
     }

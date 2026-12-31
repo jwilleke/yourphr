@@ -89,7 +89,10 @@ describe('TableComponent', () => {
       expect(text).not.toContain('5789a229');
       expect(text).toContain('Dr Bo Chen');
       expect(text).toContain('Ann Lee');
-      expect(resolver.resolve).toHaveBeenCalledOnceWith('source-1', 'Encounter/5789a229_07568f91');
+      expect(resolver.resolve.calls.allArgs()).toEqual([
+        ['source-1', 'Encounter/5789a229_07568f91'],
+        ['source-1', 'Practitioner/1'],
+      ]);
     });
   });
 });

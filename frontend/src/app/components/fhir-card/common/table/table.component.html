@@ -35,6 +35,7 @@
               <!-- Guarded: an absent reference must render nothing, not throw and take the whole card with it. -->
               @if (rowItem.data?.reference) {
                 <a [routerLink]="['/explore', $safeNavigationMigration(displayModel?.source_id), 'resource', linkTarget(rowItem.data.reference)]">{{referenceText(rowItem.data)}}</a>
+                @if (inlineDetail(rowItem.data); as detail) {<span class="text-muted"> ({{detail}})</span>}
               } @else if (rowItem.data?.display) {
                 <!-- A name with no reference (e.g. performer.actor.display only) is still a stated fact. -->
                 <span>{{rowItem.data.display}}</span>
@@ -48,6 +49,7 @@
                   @if (item.role) {<span>{{item.role}}: </span>}
                   @if (isLinkable(item)) {
                     <a [routerLink]="['/explore', $safeNavigationMigration(displayModel?.source_id), 'resource', linkTarget(item.reference)]">{{referenceText(item)}}</a>
+                    @if (inlineDetail(item, item.role); as detail) {<span class="text-muted"> ({{detail}})</span>}
                   } @else {
                     <span>{{item.display || item.reference || 'name not recorded'}}</span>
                   }
