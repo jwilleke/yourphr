@@ -90,8 +90,9 @@ export class ImmunizationComponent implements OnInit, FhirCardComponentInterface
     },
       {
       label: 'Location',
-      data: this.displayModel?.location,
-      enabled: !!this.displayModel?.location,
+      data: this.displayModel?.location_reference || (this.displayModel?.location ? {reference: '', display: this.displayModel.location} : undefined),
+      data_type: TableRowItemDataType.Reference,
+      enabled: !!(this.displayModel?.location_reference?.reference || this.displayModel?.location),
     },
     {
       label: 'Site',

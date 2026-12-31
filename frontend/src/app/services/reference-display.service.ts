@@ -12,7 +12,7 @@ import {resourceTypeLabel} from '../pipes/resource-type-label.pipe';
 const RELATIVE_REFERENCE = /^([A-Z][A-Za-z]+)\/([^/#]+)$/;
 
 // The types whose records say, in their own fields, what a person would call them.
-const RESOLVABLE_TYPES = ['Patient', 'Practitioner', 'PractitionerRole', 'RelatedPerson', 'Organization', 'Location', 'Encounter', 'Medication', 'Observation', 'Condition', 'DiagnosticReport', 'Procedure', 'ServiceRequest', 'AllergyIntolerance', 'Immunization', 'Device', 'DocumentReference'];
+const RESOLVABLE_TYPES = ['Patient', 'Practitioner', 'PractitionerRole', 'RelatedPerson', 'Organization', 'Location', 'Encounter', 'Medication', 'Observation', 'Condition', 'DiagnosticReport', 'Procedure', 'ServiceRequest', 'AllergyIntolerance', 'Immunization', 'Device', 'DocumentReference', 'Goal', 'CarePlan', 'Specimen'];
 
 // Person references show the stored person's name even when the referring record sent an inline
 // display, which can be only a role such as "Physician".
@@ -102,6 +102,16 @@ export function referenceLabelFromResource(raw: any): string {
         ...(Array.isArray(raw.content) ? raw.content.map((c: any) => typeof c?.attachment?.title === 'string' ? c.attachment.title : '') : []),
         raw.type,
       );
+    case 'Goal':
+      return firstRecordedText(raw.description);
+    case 'CarePlan':
+      return firstRecordedText(
+        typeof raw.title === 'string' ? raw.title : '',
+        typeof raw.description === 'string' ? raw.description : '',
+        ...(Array.isArray(raw.category) ? raw.category : [raw.category]),
+      );
+    case 'Specimen':
+      return firstRecordedText(raw.type);
     case 'PractitionerRole':
       return typeof raw.practitioner?.display === 'string' ? raw.practitioner.display.trim() : '';
     case 'Organization':
