@@ -49,10 +49,16 @@ export class MedicationDispenseComponent implements OnInit, FhirCardComponentInt
         enabled: !!this.displayModel?.medication_coding,
       },
       {
+        label: 'Medication',
+        data: this.displayModel?.medication_reference,
+        data_type: TableRowItemDataType.Reference,
+        enabled: !this.displayModel?.medication_coding && !!this.displayModel?.medication_reference,
+      },
+      {
         // non-US-Core / no coding: fall back to the resolved title text
         label: 'Medication',
         data: this.displayModel?.medication_title,
-        enabled: !this.displayModel?.medication_coding && !!this.displayModel?.medication_title,
+        enabled: !this.displayModel?.medication_coding && !this.displayModel?.medication_reference && !!this.displayModel?.medication_title,
       },
       {
         label: 'Status',
