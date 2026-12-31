@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.13](https://github.com/jwilleke/yourphr/compare/v3.30.12...v3.30.13) (2026-12-31)
+
+__People can record, correct and delete their own conditions and problems.__
+
+### Features
+
+- __Patient-reported conditions__ ([#1262](https://github.com/jwilleke/yourphr/issues/1262), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores a condition or problem as a FHIR `Condition` asserted by the person. It keeps their words and waits for their review, and provider records stay unchanged.
+
 ## [3.30.12](https://github.com/jwilleke/yourphr/compare/v3.30.11...v3.30.12) (2026-12-31)
 
 __Record cards link only to records that are stored.__
