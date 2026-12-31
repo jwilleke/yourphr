@@ -72,6 +72,20 @@
     </div>
     <div class="az-content-body pd-lg-l-40 d-flex flex-column">
 
+      @if (selectedSource) {
+        <details class="mb-3" data-testid="source-report">
+          <summary class="btn btn-outline-secondary source-report-toggle cursor-pointer">Save Report</summary>
+          <div class="border rounded p-3 mt-2">
+            <p>This downloads a readable report of the records from {{selectedSource.display || 'this source'}} only. You can open it in any browser or print it.</p>
+            <p><strong>The file is not protected.</strong> It contains your health information in readable form, with no password and no expiry — anyone who can open the file, or the backup it ends up in, can read it.</p>
+            <button type="button" class="btn btn-az-primary source-report-download" [disabled]="reportDownloading" (click)="downloadReport()">
+              {{reportDownloading ? 'Preparing report…' : 'Download report'}}
+            </button>
+            @if (reportError) {<p class="text-danger mt-2 mb-0" role="alert">{{reportError}}</p>}
+          </div>
+        </details>
+      }
+
       <fhir-datatable
         [source]="selectedSource"
         [resourceListType]="selectedResourceType"

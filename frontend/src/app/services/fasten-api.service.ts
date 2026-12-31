@@ -886,6 +886,12 @@ export class FastenApiService {
       {responseType: 'blob', observe: 'response'});
   }
 
+  /** A readable HTML report of one source's records. */
+  exportSourceReport(sourceId: string): Observable<Blob> {
+    return this._httpClient.get(GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base) + '/secure/source/' + encodeURIComponent(sourceId) + '/export',
+      {params: {format: 'html'}, responseType: 'blob'});
+  }
+
   // #437 — Disconnect clears OAuth only; records stay for Explore / later Remove data.
   disconnectSource(sourceId: string): Observable<{disconnected: boolean}> {
     return this._httpClient.post<any>(`${GetEndpointAbsolutePath(globalThis.location, environment.fasten_api_endpoint_base)}/secure/source/${sourceId}/disconnect`, {})

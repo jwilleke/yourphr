@@ -823,6 +823,16 @@ export class SourcesManager extends BaseManager {
     return owned.length;
   }
 
+  /** A readable report of one source, behind the same ownership check as its FHIR export. */
+  async exportReport(ctx: ApiContext, publicId: string): Promise<{ filename: string; bundle: import('@medplum/fhirtypes').Bundle } | undefined> {
+    const s = await this.get(ctx, publicId);
+    if (!s) return undefined;
+    const report = await this.engine.managers.records.sourceReport(ctx, publicId, s.display);
+    const slug = s.display.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'source';
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    return { filename: 'yourphr-' + slug + '-' + stamp + '.html', bundle: report.bundle };
+  }
+
   async exportBundle(ctx: ApiContext, publicId: string): Promise<{ filename: string; bundle: unknown } | undefined> {
     const s = await this.get(ctx, publicId);
     if (!s) return undefined;
