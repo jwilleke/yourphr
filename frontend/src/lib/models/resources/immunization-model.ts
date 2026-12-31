@@ -2,6 +2,7 @@ import {fhirVersions, ResourceType} from '../constants';
 import * as _ from "lodash";
 import {CodableConceptModel, hasValue} from '../datatypes/codable-concept-model';
 import {ReferenceModel} from '../datatypes/reference-model';
+import {toLocationReference} from '../../utils/location-reference';
 import {CodingModel} from '../datatypes/coding-model';
 import {FastenDisplayModel} from '../fasten/fasten-display-model';
 import {FastenOptions} from '../fasten/fasten-options';
@@ -29,6 +30,7 @@ export class ImmunizationModel extends FastenDisplayModel {
   patient: ReferenceModel | undefined
   note: any[] | undefined
   location: string | undefined
+  location_reference: ReferenceModel | undefined
 
   constructor(fhirResource: any, fhirVersion?: fhirVersions, fastenOptions?: FastenOptions) {
     super(fastenOptions)
@@ -73,6 +75,7 @@ export class ImmunizationModel extends FastenDisplayModel {
       _.get(fhirResource, 'occurrenceDateTime') ||
       _.get(fhirResource, 'occurrenceString');
     this.location = _.get(fhirResource, 'location.display')
+    this.location_reference = toLocationReference(_.get(fhirResource, 'location'), fhirResource?.contained)
   };
 
   resourceDTO(fhirResource:any, fhirVersion:fhirVersions){

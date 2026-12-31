@@ -128,8 +128,9 @@ export class EncounterComponent implements OnInit, FhirCardEditableComponentInte
       },
       {
         label: 'Location',
-        data: this.displayModel?.location_display,
-        enabled: !!this.displayModel?.location_display,
+        data: this.displayModel?.location_reference,
+        data_type: TableRowItemDataType.Reference,
+        enabled: !!(this.displayModel?.location_reference?.reference || this.displayModel?.location_display),
       },
       {
         // Only when the visit ended on a different day than it started (or has no start).

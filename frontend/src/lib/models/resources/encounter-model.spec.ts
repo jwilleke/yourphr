@@ -37,6 +37,7 @@ describe('EncounterModel', () => {
       expected.period_start = '2015-01-17T16:00:00Z'
       expected.has_participant = true
       expected.location_display = 'Client\'s home'
+      expected.location_reference = { reference: '', display: 'Client\'s home' }
       // example2.json has no encounter-level `type`; encounter_type stays undefined (we no longer
       // synthesise it from location — that duplicated the Location row). The title instead falls
       // back through class.display below.
