@@ -126,4 +126,17 @@ describe('provider version signals on import (yourphr#252)', () => {
     const columns = repo.db.prepare("SELECT name FROM pragma_table_info('resources')").all() as { name: string }[];
     expect(columns.map((c) => c.name)).toEqual(expect.arrayContaining(['source_version_id', 'source_last_updated']));
   });
+  it('remembers a new provider version without adding history when only the order of objects changed', async () => {
+    const a = { coding: [{ code: 'a' }, { code: 'b' }] };
+    const b = { coding: [{ code: 'b' }, { code: 'a' }] };
+    await repo.upsertIfChanged(condition('Synthetic', { versionId: '1' }, { code: { text: 'Synthetic', ...a } }));
+    const second = await repo.upsertIfChanged(condition('Synthetic', { versionId: '2' }, { code: { text: 'Synthetic', ...b } }));
+    expect(second.changed).toBe(false);
+    expect(history()).toBe(1);
+    expect(current()).toMatchObject({ source_version_id: '2' });
+    const third = await repo.upsertIfChanged(condition('Changed', { versionId: '3' }));
+    expect(third.changed).toBe(true);
+    expect(history()).toBe(2);
+  });
+
 });
