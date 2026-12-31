@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Resource } from '@medplum/fhirtypes';
-import { SqliteFhirRepository } from '../SqliteFhirRepository.js';
-import { SqliteRecordsProvider } from '../app/providers/SqliteRecordsProvider.js';
-import { emptySyncReport, storeEntries } from '../sync/index.js';
+import { SqliteFhirRepository } from '../../../SqliteFhirRepository.js';
+import { SqliteRecordsProvider } from '../SqliteRecordsProvider.js';
+import { emptySyncReport, storeEntries } from '../../../sync/index.js';
 
 let dir: string;
 let repo: SqliteFhirRepository;
