@@ -257,4 +257,64 @@ describe('PatientEntryComponent', () => {
     component.submit();
     expect(component.error).toBeTruthy();
   });
+
+  it('offers blood glucose and uses a separate unit choice', async () => {
+    const el: HTMLElement = fixture.nativeElement;
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    const choose = async (id: string, value: string) => {
+      const select = el.querySelector('#' + id) as HTMLSelectElement;
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      await settle();
+    };
+    await settle();
+    const vital = el.querySelector('#vital-type') as HTMLSelectElement;
+    const option = Array.from(vital.options).find(o => o.value === 'glucose');
+    expect(option?.textContent?.trim()).toBe('Blood glucose');
+    expect(el.querySelector('#glucose-unit')).toBeNull();
+
+    await choose('vital-type', 'glucose');
+    expect(component.vital).toBe('glucose');
+    const unit = el.querySelector('#glucose-unit') as HTMLSelectElement;
+    expect(Array.from(unit.options).map(o => o.value)).toEqual(['mg/dL', 'mmol/L']);
+    expect(unit.value).toBe('mg/dL');
+    expect(el.querySelector('#vital-unit')).toBeNull();
+
+    await choose('glucose-unit', 'mmol/L');
+    expect(component.glucoseUnit).toBe('mmol/L');
+    component.value = 5.4;
+    component.submit();
+    expect(api.createPatientEntry.calls.mostRecent().args[0].unit).toBe('mmol/L');
+
+    await choose('vital-type', 'body_weight');
+    expect(el.querySelector('#glucose-unit')).toBeNull();
+    expect(el.querySelector('#vital-unit')).not.toBeNull();
+  });
+
+  it('submits blood glucose in the default unit', () => {
+    component.vital = 'glucose';
+    component.value = 96;
+    component.unit = 'lb';
+    component.submit();
+    expect(api.createPatientEntry.calls.mostRecent().args[0]).toEqual({
+      kind: 'vital', effective_date_time: component.effectiveDate,
+      vital: 'glucose', value: 96, unit: 'mg/dL',
+    });
+  });
+
+  it('submits blood glucose in mmol/L without converting the reading', () => {
+    component.vital = 'glucose';
+    component.value = 5.4;
+    component.glucoseUnit = 'mmol/L';
+    component.submit();
+    expect(api.createPatientEntry.calls.mostRecent().args[0]).toEqual({
+      kind: 'vital', effective_date_time: component.effectiveDate,
+      vital: 'glucose', value: 5.4, unit: 'mmol/L',
+    });
+  });
+
 });

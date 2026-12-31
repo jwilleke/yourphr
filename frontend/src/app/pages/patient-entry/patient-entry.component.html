@@ -125,6 +125,7 @@
             <option value="body_temperature">Body temperature</option>
             <option value="oxygen_saturation">Oxygen saturation (SpO2)</option>
             <option value="blood_pressure">Blood pressure</option>
+            <option value="glucose">Blood glucose</option>
           </select>
         </div>
         }
@@ -147,7 +148,15 @@
           </div>
         }
 
-        @if (isVital && needsSingleValue) {
+        @if (isVital && vital === 'glucose') {
+          <div class="col-md-2 mg-b-15">
+            <label class="form-label" for="glucose-unit">Unit</label>
+            <select id="glucose-unit" class="form-control" style="min-height: 44px; font-size: 16px;" [(ngModel)]="glucoseUnit" name="glucoseUnit">
+              <option value="mg/dL">mg/dL</option>
+              <option value="mmol/L">mmol/L</option>
+            </select>
+          </div>
+        } @else if (isVital && needsSingleValue) {
           <div class="col-md-2 mg-b-15">
             <label class="form-label" for="vital-unit">Unit <span class="tx-gray-500 tx-11">(optional)</span></label>
             <input id="vital-unit" type="text" class="form-control" [(ngModel)]="unit" name="unit" [placeholder]="defaultUnitHint" />

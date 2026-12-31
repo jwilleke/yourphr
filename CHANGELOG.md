@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.17](https://github.com/jwilleke/yourphr/compare/v3.30.16...v3.30.17) (2026-12-31)
+
+__People can add home blood glucose readings on the Add record page.__
+
+### Features
+
+- __Blood glucose entry__ ([#1279](https://github.com/jwilleke/yourphr/issues/1279), part of [#307](https://github.com/jwilleke/yourphr/issues/307)): the measurement form offers blood glucose, with a choice of mg/dL or mmol/L. The reading is stored as patient-reported.
+
 ## [3.30.16](https://github.com/jwilleke/yourphr/compare/v3.30.15...v3.30.16) (2026-12-31)
 
 __Record cards show the names of the clinical records they refer to.__

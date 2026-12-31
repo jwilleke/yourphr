@@ -43,11 +43,13 @@ export class PatientEntryComponent implements OnInit {
   implantExpirationDate = '';
   implantInsertionDate = '';
   implantRemovalDate = '';
-  vital: 'body_weight' | 'heart_rate' | 'body_temperature' | 'oxygen_saturation' | 'blood_pressure' = 'body_weight';
+  vital: 'body_weight' | 'heart_rate' | 'body_temperature' | 'oxygen_saturation' | 'blood_pressure' | 'glucose' = 'body_weight';
   value: number | null = null;
   systolic: number | null = null;
   diastolic: number | null = null;
   unit = '';
+  /** Separate from the free-text unit, so another measurement's unit never labels a glucose reading. */
+  glucoseUnit: 'mg/dL' | 'mmol/L' = 'mg/dL';
   effectiveDate = ''; // yyyy-mm-dd optional
   saving = false;
   error = '';
@@ -93,6 +95,7 @@ export class PatientEntryComponent implements OnInit {
       case 'body_temperature': return 'Cel (or [degF])';
       case 'oxygen_saturation': return '%';
       case 'blood_pressure': return 'mmHg';
+      case 'glucose': return 'mg/dL (or mmol/L)';
       default: return '';
     }
   }
@@ -158,7 +161,9 @@ export class PatientEntryComponent implements OnInit {
     }
 
     payload.vital = this.vital;
-    if (this.unit.trim()) {
+    if (this.vital === 'glucose') {
+      payload.unit = this.glucoseUnit;
+    } else if (this.unit.trim()) {
       payload.unit = this.unit.trim();
     }
     // Only when they said so. No device is the honest answer for a reading they did not measure
