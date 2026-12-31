@@ -1946,6 +1946,18 @@ export function createYourPhrServer(options: ServerOptions) {
       // attribution is shown under the legacy `sourceId` the contract harnesses pin.
       const fallbackSource = options.sourceId ?? 'spike';
       const attributed = (row: Record<string, unknown>): Record<string, unknown> => (row['source_id'] === '' ? {...row, source_id: fallbackSource} : row);
+      // The patient card names the organization the patient's identifier belongs to (yourphr#923).
+      const sourceNames = new Map<string, Promise<string>>();
+      const named = async (row: Record<string, unknown>): Promise<Record<string, unknown>> => {
+        const result = attributed(row);
+        const sourceId = String(row['source_id'] ?? '');
+        if (row['source_resource_type'] !== 'Patient' || sourceId === '' || !engine.has('sources')) return result;
+        if (!sourceNames.has(sourceId)) {
+          sourceNames.set(sourceId, engine.managers.sources.get(ctx, sourceId).then((s) => (s?.display ?? '').trim()));
+        }
+        const display = await sourceNames.get(sourceId);
+        return display ? {...result, source_display: display} : result;
+      };
 
       // POST /api/secure/resource/graph/:graphType (yourphr#605) — the medical-history page's encounter graph.
       const graphMatch = url.pathname.match(/^\/api\/secure\/resource\/graph\/([^/]+)$/);
@@ -2185,14 +2197,14 @@ export function createYourPhrServer(options: ServerOptions) {
           sourceId: url.searchParams.get('sourceID') || undefined,
           resourceId: url.searchParams.get('sourceResourceID') || undefined,
         });
-        send(res, 200, {success: true, data: rows.map(attributed)});
+        send(res, 200, {success: true, data: await Promise.all(rows.map(named))});
         return;
       }
 
       // GET /api/secure/resource/fhir/:sourceId/:resourceId — the detail page
       const detail = url.pathname.match(/^\/api\/secure\/resource\/fhir\/([^/]+)\/([^/]+)$/);
       if (detail && req.method === 'GET') {
-        send(res, 200, {success: true, data: attributed(await engine.managers.records.detail(ctx, decodeURIComponent(detail[2]!)))});
+        send(res, 200, {success: true, data: await named(await engine.managers.records.detail(ctx, decodeURIComponent(detail[2]!)))});
         return;
       }
       // DELETE on the same path (yourphr#771). The first segment here is the resource TYPE, not a

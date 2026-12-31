@@ -3,6 +3,7 @@ import {ActivatedRoute, Router} from '@angular/router';
 import {Source} from '../../models/fasten/source';
 import {FastenApiService} from '../../services/fasten-api.service';
 import {ResourceFhir} from '../../models/fasten/resource_fhir';
+import {displayIdentifiers, primaryIdentifier} from '../../../lib/utils/patient-identifiers';
 import {getPath} from '../../components/fhir-datatable/datatable-generic-resource/utils';
 
 @Component({
@@ -101,8 +102,14 @@ export class SourceDetailComponent implements OnInit {
   getPatientGender(){
     return getPath(this.selectedPatient?.resource_raw, 'gender')
   }
+  getPatientIdentifierLabel(){
+    const primary = primaryIdentifier(displayIdentifiers(this.selectedPatient?.resource_raw));
+    const managing = getPath(this.selectedPatient?.resource_raw, 'managingOrganization.display');
+    const organization = primary?.organization || this.selectedSource?.display?.trim() || managing;
+    return organization ? 'Patient ID at ' + organization : 'Patient ID';
+  }
   getPatientMRN(){
-    return getPath(this.selectedPatient?.resource_raw, 'identifier.0.value')
+    return primaryIdentifier(displayIdentifiers(this.selectedPatient?.resource_raw))?.value ?? '';
   }
   getPatientEmail(){
     // @ts-ignore

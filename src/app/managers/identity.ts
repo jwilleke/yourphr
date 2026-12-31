@@ -20,6 +20,8 @@
  * person), when, and in words, what it rested on. Provenance carries a negative as naturally as a
  * positive, which `Linkage` cannot — see the notes on #761 for why no Linkage is written.
  */
+import { identifierLabels, isLoginIdentifier } from '../../patient-identifiers.js';
+
 
 /** This instance's code system for an identity assertion the account holder made. */
 export const IDENTITY_ASSERTION = 'https://yourphr.org/fhir/CodeSystem/identity-assertion';
@@ -82,6 +84,40 @@ export function displayName(patient: unknown): string {
 export function demographicsOf(patient: unknown): PatientDemographics {
   const p = (patient ?? {}) as { birthDate?: string; gender?: string };
   return { name: displayName(patient), birthDate: (p.birthDate ?? '').trim(), gender: (p.gender ?? '').trim() };
+}
+
+/** Evidence for the person to consider; never records an answer or merges records (yourphr#923). */
+export function matchingEvidence(mine: unknown, other: { label: string; resource: unknown }): string[] {
+  const identifiers = (resource: unknown): { system: string; value: string; ceid: boolean }[] => {
+    const list = (resource as { identifier?: unknown } | null)?.identifier;
+    if (!Array.isArray(list)) return [];
+    return list.flatMap((id: { system?: unknown; value?: unknown }) => {
+      if (!id || isLoginIdentifier(id) || typeof id.system !== 'string' || typeof id.value !== 'string') return [];
+      const system = id.system.trim();
+      const value = id.value.trim();
+      if (system === '' || value === '') return [];
+      const ceid = [...identifierLabels(id), system].some((label) => /^(CEID|care everywhere( id)?)$/i.test(label))
+        || /(?:[/:._-])CEID$/i.test(system);
+      return [{ system, value, ceid }];
+    });
+  };
+  const out: string[] = [];
+  const theirs = identifiers(other.resource);
+  const shared = identifiers(mine).filter((a) => theirs.some((b) => a.system === b.system && a.value === b.value));
+  const who = opening(other.label);
+  const suffix = '. They may be the same person; only you can confirm it.';
+  if (shared.some((id) => id.ceid)) {
+    out.push(who + ' and this record share a Care Everywhere identifier' + suffix);
+  } else if (shared.length > 0) {
+    out.push(who + ' and this record share an identifier from the same issuing system' + suffix);
+  }
+  const a = demographicsOf(mine);
+  const b = demographicsOf(other.resource);
+  const same = (x: string, y: string): boolean => x.trim() !== '' && x.trim().toLowerCase() === y.trim().toLowerCase();
+  if (same(a.name, b.name) && same(a.birthDate, b.birthDate) && !differs(a.gender, b.gender)) {
+    out.push(who + ' has the same name and date of birth' + suffix);
+  }
+  return out;
 }
 
 /** Two demographics agree on a field only when both state it and they match. */

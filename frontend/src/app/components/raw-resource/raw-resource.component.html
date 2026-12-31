@@ -10,7 +10,7 @@ every screen that offers it (#526), so the patient-legible view is always what y
     @if (expanded) {
       <div class="mg-t-10">
         <div class="tx-11 tx-gray-500 mg-b-5">
-          This is the record exactly as your provider sent it, in a format called FHIR.
+          @if (loginHidden) { This record is shown without login identifiers, in a format called FHIR. } @else { This is the record exactly as your provider sent it, in a format called FHIR. }
         </div>
         <button type="button" class="btn btn-sm btn-outline-secondary mg-b-5" (click)="copy()">
           <i class="fas fa-copy mg-r-5"></i>{{ copied ? 'Copied!' : 'Copy to clipboard' }}

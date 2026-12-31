@@ -1,4 +1,5 @@
 import * as _ from "lodash";
+import {DisplayIdentifier, displayIdentifiers, primaryIdentifier} from '../../utils/patient-identifiers';
 import { FORMATTERS } from 'src/app/components/fhir-datatable/datatable-generic-resource/utils';
 import { fhirVersions, ResourceType } from '../constants';
 import { FastenDisplayModel } from '../fasten/fasten-display-model';
@@ -36,6 +37,14 @@ export class PatientModel extends FastenDisplayModel {
   extensions: any[]|undefined
   ssn: string|undefined
   mrn: string|undefined
+  managing_organization: string|undefined
+  primary_identifier: DisplayIdentifier|undefined
+  technical_identifiers: DisplayIdentifier[] = []
+
+  get primary_identifier_label(): string {
+    const organization = this.primary_identifier?.organization || this.source_display || this.managing_organization;
+    return organization ? 'Patient ID at ' + organization : 'Patient ID';
+  }
 
   constructor(fhirResource: any, fhirVersion?: fhirVersions, fastenOptions?: FastenOptions) {
     super(fastenOptions)
@@ -165,20 +174,15 @@ export class PatientModel extends FastenDisplayModel {
   }
 
   parseIdentifiers(fhirResource: any) {
-    const identifiers = _.get(fhirResource, 'identifier', []);
-    identifiers.forEach((identifier: any) => {
-      if (identifier.system === "http://hl7.org/fhir/sid/us-ssn") {
-        this.ssn = identifier.value;
-      } else if (identifier.type?.coding?.some((coding: any) => coding.code === "MR")) {
-        this.mrn = identifier.value;
-      } else if (identifier.type) {
-        this.identifiers.push({
-          type: identifier.type.text || identifier.type.coding[0].display,
-          system: identifier.system,
-          value: identifier.value
-        });
-      }
-    });
+    this.managing_organization = typeof fhirResource.managingOrganization?.display === 'string'
+      ? fhirResource.managingOrganization.display.trim() : '';
+    const all = displayIdentifiers(fhirResource);
+    this.primary_identifier = primaryIdentifier(all);
+    this.technical_identifiers = all.filter((identifier) => identifier !== this.primary_identifier);
+    this.mrn = this.primary_identifier?.mrn ? this.primary_identifier.value : undefined;
+    this.ssn = all.find((identifier) => identifier.ssn)?.value;
+    this.identifiers = all.filter((identifier) => !identifier.mrn && !identifier.ssn)
+      .map(({type, system, value}) => system === undefined ? {type, value} : {type, system, value});
   }
 
   getExtensions(fhirResource: any) {

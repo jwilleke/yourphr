@@ -20,6 +20,7 @@
  */
 import type { Bundle, BundleEntry, Composition, CompositionSection, Resource } from '@medplum/fhirtypes';
 import type { SearchRequest, WithId } from '@medplum/core';
+import { withoutLoginIdentifiers } from '../patient-identifiers.js';
 
 export type SectionGroup = 'required' | 'recommended' | 'optional';
 
@@ -103,7 +104,13 @@ export interface IpsSource {
   search<T extends Resource>(request: SearchRequest<T>): Promise<Bundle<WithId<T>>>;
 }
 
-export async function buildIps(repo: IpsSource, now: Date): Promise<IpsDocument> {
+export async function buildIps(source: IpsSource, now: Date): Promise<IpsDocument> {
+  const repo: IpsSource = {
+    search: async (request) => {
+      const found = await source.search(request);
+      return found.entry ? { ...found, entry: found.entry.map((e) => e.resource ? { ...e, resource: withoutLoginIdentifiers(e.resource) } : e) } : found;
+    },
+  };
   const patientBundle = await repo.search({ resourceType: 'Patient', count: 1 });
   const patient = patientBundle.entry?.[0]?.resource as Resource | undefined;
 

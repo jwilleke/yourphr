@@ -129,7 +129,7 @@
         {{ showRaw ? 'Hide' : 'Show' }} details (raw FHIR)
       </button>
       @if (showRaw) {
-        <pre class="tx-11 bg-light pd-10 mg-t-5 rounded" style="max-height: 360px; overflow: auto;">{{ $safeNavigationMigration(resourceFhir?.resource_raw) | json }}</pre>
+        <pre class="tx-11 bg-light pd-10 mg-t-5 rounded" style="max-height: 360px; overflow: auto;">{{ visibleRaw | json }}</pre>
       }
     </div>
   </div>

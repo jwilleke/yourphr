@@ -14,7 +14,7 @@ import type { Bundle, Resource } from '@medplum/fhirtypes';
 import { randomUUID } from 'node:crypto';
 import { NEEDS_REVIEW, PATIENT_ENTRY_SOURCE, PGHD, PGHD_TAG, PatientEntryError, RECORD_ORIGIN, buildPatientRecord, withPghdTag, type BuiltRecord, type PatientEntryRequest } from '../../patient-entry/index.js';
 import { US_CORE_IMPLANTABLE_DEVICE } from '../../patient-entry/shared.js';
-import { IDENTITY_ASSERTION, demographicsOf, evidenceFor, identifierConflicts, labelFor, type IdentityAnswer, type SourceIdentity } from './identity.js';
+import { IDENTITY_ASSERTION, demographicsOf, evidenceFor, matchingEvidence, identifierConflicts, labelFor, type IdentityAnswer, type SourceIdentity } from './identity.js';
 import type { SearchRequest, WithId } from '@medplum/core';
 import { BaseManager, type BackupData } from '../../framework/BaseManager.js';
 import type { Engine } from '../../framework/Engine.js';
@@ -28,6 +28,7 @@ import { classifyImmunizations, type ClassifiedImmunization } from '../../immuni
 import { sdohFindings, type SdohFinding } from '../../sdoh/index.js';
 import { reconcile as reconcileMedications, type MedInput, type ReconciledMedication } from '../../medication/index.js';
 import { referencesToResolve } from '../../medication/details.js';
+import { identifierLabels, isLoginIdentifier, withoutLoginIdentifiers } from '../../patient-identifiers.js';
 import { buildIps, type IpsDocument } from '../../ips/index.js';
 import type { RecordProvenance } from '../../provenance/index.js';
 import { dateFor, toResourceFhir } from '../../server.js';
@@ -603,6 +604,13 @@ export class RecordsManager extends BaseManager {
             return { label: labelFor(o.source.display, theirs.name), demographics: theirs };
           });
         const { evidence, suggested, conflicts } = evidenceFor({ label, authenticated, uploaded, demographics, others });
+        for (const o of held) {
+          if (o.patient === undefined || o.source.id === source.id) continue;
+          evidence.push(...matchingEvidence(patient!.resource, {
+            label: labelFor(o.source.display, demographicsOf(o.patient.resource).name),
+            resource: o.patient.resource,
+          }));
+        }
         return {
           sourceId: `source-${source.id}`,
           display: source.display,
@@ -623,6 +631,7 @@ export class RecordsManager extends BaseManager {
       confirmed.map((i) => ({
         label: i.label,
         identifiers: (((held.find((h) => h.patient?.id === i.patientId)?.patient?.resource as { identifier?: { system?: string; value?: string }[] })?.identifier) ?? [])
+          .filter((id) => !isLoginIdentifier(id))
           .map((id) => ({ system: (id.system ?? '').trim(), value: (id.value ?? '').trim() })),
       })),
     );
@@ -728,7 +737,7 @@ export class RecordsManager extends BaseManager {
   }
 
   async exportSource(ctx: ApiContext, sourceId: string): Promise<{ resourceType: 'Bundle'; type: 'collection'; total: number; entry: { resource: unknown }[] }> {
-    const entry = (await this.provider.list(this.who(ctx), { sourceId })).map((r) => ({ resource: r.resource as unknown }));
+    const entry = (await this.provider.list(this.who(ctx), { sourceId })).map((r) => ({ resource: withoutLoginIdentifiers(r.resource) as unknown }));
     return { resourceType: 'Bundle', type: 'collection', total: entry.length, entry };
   }
 

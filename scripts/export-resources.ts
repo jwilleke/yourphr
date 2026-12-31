@@ -13,6 +13,7 @@
  *
  * The key may also come from YOURPHR_DB_KEY. Omit it for an unencrypted database.
  */
+import { withoutLoginIdentifiers } from '../src/patient-identifiers.js';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { mkdirSync, createWriteStream } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -105,8 +106,11 @@ function main(): void {
         skipped[name] = (skipped[name] ?? 0) + 1;
         continue;
       }
-      // Written through unparsed: the point is that nothing is reinterpreted on the way out.
-      out.write(row.resource_raw.replace(/\n/g, ' ') + '\n');
+      // Otherwise written through as stored: the point is that nothing is reinterpreted on the way out.
+      const parsed: unknown = JSON.parse(row.resource_raw);
+      const cleaned = withoutLoginIdentifiers(parsed);
+      const exported = cleaned === parsed ? row.resource_raw : JSON.stringify(cleaned);
+      out.write(exported.replace(/\n/g, ' ') + '\n');
       perTable[name] = (perTable[name] ?? 0) + 1;
       total++;
     }

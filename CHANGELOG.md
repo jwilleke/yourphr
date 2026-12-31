@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.11](https://github.com/jwilleke/yourphr/compare/v3.30.10...v3.30.11) (2026-12-31)
+
+__The patient page shows one identifier in plain words, and login identifiers stay out of reports and exports.__
+
+### Features
+
+- __Clearer patient identifiers__ ([#923](https://github.com/jwilleke/yourphr/issues/923)): the patient card shows one patient ID, preferring the medical record number, and puts the rest under Technical identifiers. MyChart and other login identifiers are hidden and removed from Save Report and exports. Reviewing records shows when another source may describe the same person; the person still decides.
+
 ## [3.30.10](https://github.com/jwilleke/yourphr/compare/v3.30.9...v3.30.10) (2026-12-31)
 
 __People can save a readable report of just one source.__

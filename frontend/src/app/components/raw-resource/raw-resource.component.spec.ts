@@ -78,4 +78,20 @@ describe('RawResourceComponent', () => {
 
     expect(text()).not.toContain('Show raw data');
   });
+  it('leaves login identifiers out of raw data and clipboard copies', () => {
+    const original = {resourceType: 'Patient', id: 'p1', identifier: [
+      {type: {text: 'MYCHARTLOGIN'}, value: 'SECRET-LOGIN'},
+      {type: {text: 'MRN'}, value: 'MRN-1'},
+    ]};
+    fixture.componentRef.setInput('raw', original);
+    component.toggle();
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(text()).not.toContain('SECRET-LOGIN');
+    expect(text()).toContain('MRN-1');
+    const copy = spyOn(TestBed.inject(Clipboard), 'copy').and.returnValue(true);
+    component.copy();
+    expect(copy.calls.mostRecent().args[0]).not.toContain('SECRET-LOGIN');
+    expect(original.identifier.length).toBe(2);
+  });
 });

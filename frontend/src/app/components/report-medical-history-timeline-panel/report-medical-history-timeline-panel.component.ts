@@ -1,4 +1,5 @@
 import {Component, Input, OnInit, ChangeDetectionStrategy} from '@angular/core';
+import {withoutLoginIdentifiers} from '../../../lib/utils/patient-identifiers';
 import {ResourceFhir} from '../../models/fasten/resource_fhir';
 import {EncounterModel} from '../../../lib/models/resources/encounter-model';
 import {RecResourceRelatedDisplayModel} from '../../../lib/utils/resource_related_display_model';
@@ -18,6 +19,10 @@ export class ReportMedicalHistoryTimelinePanelComponent implements OnInit {
   showRaw = false // "Details (raw FHIR)" debug toggle
 
   constructor() { }
+
+  get visibleRaw(): unknown {
+    return withoutLoginIdentifiers(this.resourceFhir?.resource_raw);
+  }
 
   toggleRaw(): void {
     this.showRaw = !this.showRaw

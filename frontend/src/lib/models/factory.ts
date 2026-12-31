@@ -212,6 +212,7 @@ export function fhirModelFactory(
   //transfer data from wrapper to the display model.
   resourceModel.source_resource_id = fhirResourceWrapper.source_resource_id
   resourceModel.source_id = fhirResourceWrapper.source_id
+  resourceModel.source_display = fhirResourceWrapper.source_display
   resourceModel.sort_title = fhirResourceWrapper.sort_title
   resourceModel.sort_date = fhirResourceWrapper.sort_date
   resourceModel.provenance = fhirResourceWrapper.provenance  // "who said this" (#271), when the API supplies it
