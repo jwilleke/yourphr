@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.20](https://github.com/jwilleke/yourphr/compare/v3.30.18...v3.30.20) (2026-12-31)
+
+__People can record, correct and delete their own immunizations.__
+
+### Features
+
+- __Patient-reported immunizations__ ([#1263](https://github.com/jwilleke/yourphr/issues/1263), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores an immunization as a FHIR R4 `Immunization` reported by the person. It keeps their words and waits for their review, and provider records stay unchanged.
+
 ## [3.30.18](https://github.com/jwilleke/yourphr/compare/v3.30.17...v3.30.18) (2026-12-31)
 
 __Visit and immunization cards link to the places where care happened.__
