@@ -74,6 +74,8 @@ describe('editing and deleting patient-entered records through the routes', () =
       second: { kind: 'medication', name: 'Synthetic medicine B', status: 'stopped' }, incomplete: { kind: 'medication', name: 'Synthetic medicine B' }, field: 'dateAsserted' },
     { type: 'Condition', first: { kind: 'condition', name: 'Synthetic asthma', status: 'active', effective_date_time: '2026-09-20' },
       second: { kind: 'condition', name: 'Synthetic migraine', status: 'resolved' }, incomplete: { kind: 'condition', name: 'Synthetic migraine', effective_date_time: 'unreadable' }, field: 'recordedDate' },
+    { type: 'Procedure', first: { kind: 'procedure', name: 'Synthetic surgery A', status: 'completed', effective_date_time: '2026-09-20' },
+      second: { kind: 'procedure', name: 'Synthetic surgery B', status: 'not-done' }, incomplete: { kind: 'procedure', name: 'Synthetic surgery B', effective_date_time: 'unreadable' }, field: 'performedDateTime' },
   ] as const;
 
   const tags = (resource: { meta?: { tag?: { system?: string; code?: string }[] } }) =>
@@ -237,4 +239,102 @@ describe('editing and deleting patient-entered records through the routes', () =
     expect(await stores.recordsProvider.read('alice', 'Condition', id)).toBeUndefined();
     expect(await stores.recordsProvider.read('alice', 'Condition', 'provider-condition')).toEqual(providerBefore);
   });
+  it('creates, reviews, edits and deletes a patient-reported procedure without touching a provider procedure', async () => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    const provider = await stores.sources.add(ctx, { userId: 'alice', display: 'Synthetic clinic', fhirBaseUrl: 'https://clinic.example.test/fhir', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: 'fasten', environment: '' });
+    await stores.records.writer(ctx, 'source-' + provider.id).upsert({
+      resourceType: 'Procedure', id: 'provider-procedure', status: 'completed', subject: { display: 'Synthetic patient' },
+      code: { text: 'Synthetic surgery A' }, performedDateTime: '2026-09-20',
+    });
+    const providerBefore = await stores.recordsProvider.read('alice', 'Procedure', 'provider-procedure');
+    const chart = async () => (await stores.engine.managers.records.list(ctx, 'Procedure')).map((r) => r['source_resource_id']);
+
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'procedure', name: '' })).status).toBe(400);
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'procedure', name: 'Synthetic surgery A', performer: 3 })).status).toBe(400);
+    const created = await call('POST', '/api/secure/resource/patient-entry', {
+      kind: 'procedure', name: 'Synthetic surgery A', status: 'completed', effective_date_time: '2026-09-20',
+      asserter: { reference: 'Practitioner/synthetic' }, recorder: { reference: 'Practitioner/synthetic' },
+      reporter: { reference: 'Practitioner/synthetic' },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(created.body.data.resource_type).toBe('Procedure');
+    const id: string = created.body.data.source_resource_id;
+    const self = await stores.engine.managers.records.selfPatient(ctx);
+    const marked = async () => {
+      const stored = await stores.recordsProvider.read('alice', 'Procedure', id);
+      expect(stored?.sourceId).toBe(created.body.data.source_id);
+      expect(stored?.sourceId).not.toBe('source-' + provider.id);
+      expect(stored?.resource).toMatchObject({
+        resourceType: 'Procedure', id,
+        subject: { reference: self.reference },
+        asserter: { reference: self.reference },
+        recorder: { reference: self.reference },
+        meta: { source: PATIENT_ENTRY_SOURCE },
+      });
+      expect(stored?.resource).not.toHaveProperty('reporter');
+      expect(tags(stored!.resource).filter((t) => t === PGHD)).toHaveLength(1);
+      return stored!.resource;
+    };
+
+    expect(await marked()).not.toHaveProperty('performer');
+    expect(created.body.data.needs_review.length).toBeGreaterThan(0);
+    expect(tags(await marked())).toContain(NEEDS_REVIEW);
+    expect(await chart()).toEqual(['provider-procedure']);
+    expect((await stores.records.awaitingReview(ctx)).map((x) => x.source_resource_id)).toContain(id);
+
+    expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    expect(tags(await marked())).not.toContain(NEEDS_REVIEW);
+    expect(await chart()).toContain(id);
+
+    const path = '/api/secure/resource/patient-entry/Procedure/' + id;
+    const edited = await call('PUT', path, {
+      name: 'Synthetic surgery B', status: 'not-done', performer: 'Dr. Synthetic',
+      asserter: { reference: 'Practitioner/synthetic' },
+    });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(await marked()).toMatchObject({
+      code: { text: 'Synthetic surgery B' }, performedDateTime: '2026-09-20', status: 'not-done',
+      performer: [{ actor: { display: 'Dr. Synthetic' } }],
+    });
+    expect(tags(await marked())).toContain(NEEDS_REVIEW);
+    expect(await chart()).toEqual(['provider-procedure']);
+
+    expect((await call('PUT', path, { name: 'Synthetic surgery B', status: 'completed' })).status).toBe(200);
+    expect(await marked()).toMatchObject({ status: 'completed', performer: [{ actor: { display: 'Dr. Synthetic' } }] });
+
+    const before = await stores.recordsProvider.read('alice', 'Procedure', id);
+    expect((await call('PUT', path, { name: '' })).status).toBe(400);
+    expect((await call('PUT', path, { name: 'Synthetic surgery B', performer: 3 })).status).toBe(400);
+    expect((await call('PUT', path, { kind: 'allergy', name: 'Synthetic pollen' })).status).toBe(409);
+    expect(await stores.recordsProvider.read('alice', 'Procedure', id)).toEqual(before);
+
+    expect((await call('PUT', path, { name: 'Synthetic surgery B', status: 'completed', performer: '' })).status).toBe(200);
+    expect(await marked()).not.toHaveProperty('performer');
+
+    expect((await call('PUT', '/api/secure/resource/patient-entry/Procedure/provider-procedure', { kind: 'procedure', name: 'Changed' })).status).toBe(409);
+    expect((await call('DELETE', '/api/secure/resource/fhir/Procedure/provider-procedure')).status).toBe(409);
+
+    expect((await call('DELETE', '/api/secure/resource/fhir/Procedure/' + id)).status).toBe(200);
+    expect(await stores.recordsProvider.read('alice', 'Procedure', id)).toBeUndefined();
+    expect(await stores.recordsProvider.read('alice', 'Procedure', 'provider-procedure')).toEqual(providerBefore);
+  });
+
+  it('keeps an unknown or descriptive procedure date when the entry is edited without a date', async () => {
+    for (const date of [undefined, 'as a child']) {
+      const created = await call('POST', '/api/secure/resource/patient-entry', { kind: 'procedure', name: 'Synthetic surgery', status: 'completed', ...(date ? { effective_date_time: date } : {}) });
+      expect(created.status, JSON.stringify(created.body)).toBe(200);
+      const path = '/api/secure/resource/patient-entry/Procedure/' + created.body.data.source_resource_id;
+      const edited = await call('PUT', path, { name: 'Synthetic corrected surgery', status: 'completed' });
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+      expect(edited.body.data.resource).not.toHaveProperty('performedDateTime');
+      expect(edited.body.data.resource.performedString).toBe(date);
+      expect(edited.body.data.needs_review).toHaveLength(2);
+      expect(tags(edited.body.data.resource)).toContain(NEEDS_REVIEW);
+      const dated = await call('PUT', path, { name: 'Synthetic corrected surgery', status: 'completed', effective_date_time: '2025-01-02' });
+      expect(dated.body.data.resource.performedDateTime).toBe('2025-01-02');
+      expect(dated.body.data.resource).not.toHaveProperty('performedString');
+      expect(dated.body.data.needs_review).toHaveLength(1);
+    }
+  });
+
 });

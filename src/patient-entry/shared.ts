@@ -15,7 +15,7 @@ import type { Resource } from '@medplum/fhirtypes';
  * client posts it; `name` is the same field under a name that makes sense for an allergy.
  */
 export interface PatientEntryRequest {
-  /** `vital`, `allergy`, `medication`, `condition` or `implant`. Anything else is kept and flagged rather than refused. */
+  /** `vital`, `allergy`, `medication`, `condition`, `procedure` or `implant`. Anything else is kept and flagged rather than refused. */
   kind?: string;
   vital?: string;
   name?: string;
@@ -25,6 +25,8 @@ export interface PatientEntryRequest {
   unit?: string;
   /** Medication: whether they are taking it. Condition: its clinical status. Absent means they did not say. */
   status?: string;
+  /** Procedure: the name of whoever performed it, only if the person says. */
+  performer?: string;
   implant_status?: string;
   implant_device_identifier?: string;
   implant_distinct_identifier?: string;
