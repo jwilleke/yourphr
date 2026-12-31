@@ -12,7 +12,7 @@
  */
 import type { Bundle, Resource } from '@medplum/fhirtypes';
 import { randomUUID } from 'node:crypto';
-import { NEEDS_REVIEW, PGHD_TAG, RECORD_ORIGIN, withPghdTag } from '../../patient-entry/index.js';
+import { NEEDS_REVIEW, PATIENT_ENTRY_SOURCE, PGHD, PGHD_TAG, PatientEntryError, RECORD_ORIGIN, buildPatientRecord, withPghdTag, type BuiltRecord, type PatientEntryRequest } from '../../patient-entry/index.js';
 import { US_CORE_IMPLANTABLE_DEVICE } from '../../patient-entry/shared.js';
 import { IDENTITY_ASSERTION, demographicsOf, evidenceFor, identifierConflicts, labelFor, type IdentityAnswer, type SourceIdentity } from './identity.js';
 import type { SearchRequest, WithId } from '@medplum/core';
@@ -867,6 +867,101 @@ export class RecordsManager extends BaseManager {
   /** A writer bound to the caller's account and one source — what a sync pass or an import writes through. */
   writer(ctx: ApiContext, sourceId: string): RecordsWriter {
     return this.provider.writer(this.who(ctx), sourceId);
+  }
+
+  /** Replace a patient-entered vital, allergy or medication; the id and the source stay as they are. */
+  async editPatientEntry(ctx: ApiContext, resourceType: string, id: string, body: unknown): Promise<{ resource: Resource; sourceId: string; sortTitle: string; review: string[] }> {
+    const userId = this.who(ctx);
+    const stored = await this.provider.read(userId, resourceType, id);
+    if (!stored) throw new ApiError(404, 'not found');
+    if (!(await this.engine.managers.sources.isManual(ctx, stored.sourceId))) {
+      throw new ApiError(409, 'this record was not entered by you, so it cannot be edited here');
+    }
+    const kinds = new Map<string, string[]>([
+      ['Observation', ['vital']],
+      ['AllergyIntolerance', ['allergy', 'allergies']],
+      ['MedicationStatement', ['medication', 'medications']],
+    ]);
+    type EntryResource = {
+      id?: string;
+      meta?: Resource['meta'];
+      subject?: { reference?: string };
+      patient?: { reference?: string };
+      device?: { reference?: string };
+      effectiveDateTime?: string;
+      recordedDate?: string;
+      dateAsserted?: string;
+      note?: { text?: string }[];
+    };
+    const old = stored.resource as unknown as EntryResource;
+    const marked = old.meta?.source === PATIENT_ENTRY_SOURCE
+      || (old.meta?.tag ?? []).some((t) => t.system === RECORD_ORIGIN && (t.code === PGHD || t.code === 'patient-reported'));
+    if (!kinds.has(resourceType) || !marked) {
+      throw new ApiError(409, 'only a vital, allergy or medication you entered can be edited here');
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'a patient entry is required');
+    const entry = { ...(body as Record<string, unknown>) };
+    for (const field of ['kind', 'vital', 'name', 'unit', 'status', 'device', 'device_name', 'effective_date_time']) {
+      if (entry[field] !== undefined && entry[field] !== null && typeof entry[field] !== 'string') {
+        throw new ApiError(400, field + ' must be text');
+      }
+    }
+    for (const field of ['value', 'systolic', 'diastolic']) {
+      if (entry[field] !== undefined && entry[field] !== null && typeof entry[field] !== 'number') {
+        throw new ApiError(400, field + ' must be a number');
+      }
+    }
+    const request = entry as PatientEntryRequest;
+    if (!request.kind || request.kind.trim() === '') request.kind = kinds.get(resourceType)![0]!;
+
+    const dateField = resourceType === 'Observation' ? 'effectiveDateTime' : resourceType === 'AllergyIntolerance' ? 'recordedDate' : 'dateAsserted';
+    const dateOmitted = request.effective_date_time === undefined || request.effective_date_time === null || request.effective_date_time.trim() === '';
+    if (dateOmitted && old[dateField]) request.effective_date_time = old[dateField];
+    const subject = (resourceType === 'AllergyIntolerance' ? old.patient?.reference : old.subject?.reference) ?? '';
+
+    const now = new Date();
+    let built: BuiltRecord;
+    try {
+      // Build once before resolving a device, so an empty correction creates nothing.
+      built = buildPatientRecord(request, now, { subject });
+    } catch (err) {
+      if (err instanceof PatientEntryError) throw new ApiError(400, err.message);
+      throw err;
+    }
+    if (built.resource.resourceType !== resourceType) {
+      throw new ApiError(409, 'a correction cannot change the type of a record');
+    }
+    let device = '';
+    if (resourceType === 'Observation') {
+      if (entry['device'] === undefined && entry['device_name'] === undefined) {
+        device = old.device?.reference ?? '';
+      } else {
+        device = await this.deviceReference(ctx, request.device ?? '', request.device_name ?? '');
+      }
+      if (device !== '') built = buildPatientRecord(request, now, { subject, device });
+    }
+
+    const resource = built.resource as unknown as EntryResource;
+    if (dateOmitted && !old[dateField]) {
+      delete resource[dateField];
+      const reason = 'this record still has no date; enter the date it refers to';
+      built.review.push(reason);
+      resource.note = [...(resource.note ?? []), { text: reason }];
+    }
+    const builtMeta = resource.meta ?? {};
+    const extraTags = (old.meta?.tag ?? []).filter((t) => !(t.system === RECORD_ORIGIN && [PGHD, NEEDS_REVIEW, 'patient-reported'].includes(t.code ?? '')));
+    const tags = [...(builtMeta.tag ?? [])].filter((t) => !(t.system === RECORD_ORIGIN && t.code === NEEDS_REVIEW));
+    if (built.review.length) tags.push({ system: RECORD_ORIGIN, code: NEEDS_REVIEW, display: 'Needs review' });
+    resource.id = stored.id;
+    resource.meta = { ...(old.meta ?? {}), source: PATIENT_ENTRY_SOURCE, tag: [...tags, ...extraTags] };
+
+    const current = await this.provider.read(userId, resourceType, id);
+    if (!current) throw new ApiError(404, 'not found');
+    if (current.sourceId !== stored.sourceId) throw new ApiError(409, 'this record changed while it was being edited');
+    const writer = this.writer(ctx, stored.sourceId);
+    if (writer.upsertPatientEdit) await writer.upsertPatientEdit(resource as unknown as Resource);
+    else await writer.upsert(resource as unknown as Resource);
+    return { resource: resource as unknown as Resource, sourceId: stored.sourceId, sortTitle: built.sortTitle, review: built.review };
   }
 
   /**

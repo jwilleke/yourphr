@@ -2076,6 +2076,36 @@ export function createYourPhrServer(options: ServerOptions) {
         return;
       }
 
+      {
+        // PUT replaces the whole entry with the same fields the Add-record form posts.
+        const editEntry = url.pathname.match(/^\/api\/secure\/resource\/patient-entry\/([^/]+)\/([^/]+)$/);
+        if (editEntry && req.method === 'PUT') {
+          const body = await readJsonBody(req);
+          let resourceType: string;
+          let id: string;
+          try {
+            resourceType = decodeURIComponent(editEntry[1]!);
+            id = decodeURIComponent(editEntry[2]!);
+          } catch {
+            send(res, 400, {success: false, error: 'invalid record path'});
+            return;
+          }
+          const edited = await engine.managers.records.editPatientEntry(ctx, resourceType, id, body);
+          send(res, 200, {
+            success: true,
+            data: {
+              resource_type: edited.resource.resourceType,
+              source_resource_id: edited.resource.id,
+              source_id: edited.sourceId,
+              sort_title: edited.sortTitle,
+              needs_review: edited.review,
+              resource: edited.resource,
+            },
+          });
+          return;
+        }
+      }
+
       // --- practitioners the patient maintains (yourphr#683) ---
       //
       // The Address book LIST already worked, through /resource/fhir?sourceResourceType=Practitioner.

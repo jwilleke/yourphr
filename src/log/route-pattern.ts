@@ -136,6 +136,7 @@ const SERVER_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^\/api\/secure\/records\/review\/([^/]+)$/, '/api/secure/records/review/:id'],
   [/^\/api\/secure\/practitioners\/([^/]+)\/history$/, '/api/secure/practitioners/:id/history'],
   [/^\/api\/secure\/practitioners\/([^/]+)$/, '/api/secure/practitioners/:id'],
+  [/^\/api\/secure\/resource\/patient-entry\/([^/]+)\/([^/]+)$/, '/api/secure/resource/patient-entry/:resourceType/:id'],
   [/^\/api\/secure\/resource\/fhir\/([^/]+)\/([^/]+)$/, '/api/secure/resource/fhir/:sourceId/:resourceId'],
 ];
 
