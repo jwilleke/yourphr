@@ -18,6 +18,7 @@
 import type { IceItem, IceShim, ShimReadResult } from '@jwilleke/ngdpbase-types';
 import { xmlKind } from './ccda.js';
 import { readFolderFile } from './recordsFolder.js';
+import { looksLikeWearables } from './wearableShim.js';
 
 /** The kind of item phr's shims produce: one file's FHIR records. */
 export const PHR_FILE_KIND = 'phr.fhir-file';
@@ -64,7 +65,7 @@ export function fhirShim(): IceShim {
     accepts: {
       extensions: ['.json', '.ndjson'],
       mediaTypes: ['application/fhir+json', 'application/fhir+ndjson', 'application/x-ndjson'],
-      canRead: looksLikeFhir
+      canRead: (input) => looksLikeFhir(input) && !looksLikeWearables(input)
     },
     produces: PHR_FILE_KIND,
     receivers: [PHR_RECEIVER],

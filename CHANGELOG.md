@@ -1,12 +1,20 @@
 # Changelog
 
-## [3.30.7](https://github.com/jwilleke/yourphr/compare/v3.30.6...v3.30.7) (2026-12-31)
+## [3.30.8](https://github.com/jwilleke/yourphr/compare/v3.30.7...v3.30.8) (2026-12-31)
 
 __People can save a readable report of just one source.__
 
 ### Features
 
 - __Save a report for one source__ ([#1254](https://github.com/jwilleke/yourphr/issues/1254), part of [#334](https://github.com/jwilleke/yourphr/issues/334)): a source's Explore page downloads an HTML report of that source's confirmed records, after the usual warning about unprotected files.
+
+## [3.30.7](https://github.com/jwilleke/yourphr/compare/v3.30.6...v3.30.7) (2026-12-31)
+
+__The health-records add-on imports wearable readings.__
+
+### Features
+
+- __Wearable readings in the phr add-on__ ([#994](https://github.com/jwilleke/yourphr/issues/994)): a new import reader takes the JSON readings companion apps send, and direct uploads use the same processing. Raw readings and the daily and spot Observations made from them are stored together in the encrypted health database. The current yourPHR wearable intake shares this normalization code.
 
 ## [3.30.6](https://github.com/jwilleke/yourphr/compare/v3.30.5...v3.30.6) (2026-12-31)
 

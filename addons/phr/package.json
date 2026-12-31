@@ -1,6 +1,6 @@
 {
   "name": "@yourphr/phr-addon",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "yourPHR as an ngdpbase add-on: your health records, in your hands",
   "license": "GPL-3.0-only",
   "type": "module",
@@ -36,7 +36,8 @@
     "shims": [
       "fhir",
       "ccda",
-      "document"
+      "document",
+      "wearables"
     ],
     "receivers": [
       "health-records"

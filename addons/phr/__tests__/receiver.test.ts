@@ -109,7 +109,7 @@ describe('phr.health-records, the import engine\'s door to health records', () =
   });
 
   it('takes only what phr\'s shims produce', () => {
-    expect(receiver().accepts).toEqual([PHR_FILE_KIND, PHR_DOCUMENT_KIND]);
+    expect(receiver().accepts).toEqual([PHR_FILE_KIND, PHR_DOCUMENT_KIND, 'phr.wearable-samples']);
   });
 
   it('keeps originals by default, in the user\'s encrypted vault during the upload, and never offers core\'s shared files', () => {
