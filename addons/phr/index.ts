@@ -224,7 +224,7 @@ function refillSections(store: PhrRecordStore, tools: AddonHost): void {
 
 const PhrAddon = {
   name: 'phr',
-  version: '0.0.6',
+  version: '0.0.7',
   description: 'yourPHR: your health records, in your hands',
   author: 'jwilleke',
   dependencies: [] as string[],
