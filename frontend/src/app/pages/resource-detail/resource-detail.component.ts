@@ -82,12 +82,62 @@ export class ResourceDetailComponent implements OnInit {
   constructor(private fastenApi: FastenApiService, private router: Router, private route: ActivatedRoute, private clipboard: Clipboard) {
   }
 
+  private manualSourceId = ""
+  deleting = false
+  deleteError = ""
+
+  get canDelete(): boolean {
+    const r = this.resource
+    if (!r || !this.manualSourceId || r.source_id !== this.manualSourceId) return false
+    const raw = r.resource_raw as any
+    const id = r.source_resource_id || ""
+    const type = r.source_resource_type
+    if (!id || !type || id.includes("#") || type === "Patient" || type === "DocumentReference" || type === "Binary") return false
+    return raw?.meta?.source === "yourphr://patient-ui"
+  }
+
+  askDelete(dialog: HTMLDialogElement): void {
+    if (!this.canDelete || this.deleting) return
+    this.deleteError = ""
+    dialog.showModal()
+  }
+
+  cancelDelete(event: Event): void {
+    if (this.deleting) event.preventDefault()
+  }
+
+  deleteRecord(dialog: HTMLDialogElement): void {
+    if (!this.canDelete || this.deleting) return
+    const r = this.resource
+    const destination = ["/explore", r.source_id]
+    this.deleting = true
+    this.deleteError = ""
+    this.fastenApi.deleteResourceFhir(r.source_resource_type, r.source_resource_id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.deleting = false
+          dialog.close()
+          if (this.resource === r) this.router.navigate(destination)
+        },
+        error: () => {
+          this.deleting = false
+          dialog.close()
+          if (this.resource === r) {
+            this.deleteError = "Could not delete this record. Try again, or check your records in Explore."
+          }
+        },
+      })
+  }
+
   ngOnInit(): void {
     this.route.paramMap.pipe(
       switchMap(params => {
         this.loading = true
         this.loadError = ''
         this.resource = null
+        this.manualSourceId = ""
+        this.deleteError = ""
         this.displayModel = null
         this.resourceTitle = ''
         this.resourceType = ''
@@ -109,6 +159,7 @@ export class ResourceDetailComponent implements OnInit {
         if (!result) return
         const {resource, source, routeType} = result
         this.resource = resource
+        this.manualSourceId = source?.platform_type === "manual" && resource?.source_id === this.sourceId ? this.sourceId : ""
         this.resourceType = resource?.source_resource_type || routeType || ''
 
         try {
