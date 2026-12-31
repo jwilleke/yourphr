@@ -89,6 +89,8 @@ export interface PhrDocumentData {
   size: number;
   /** FHIR's Attachment.hash: the SHA-1 of the bytes, base64. */
   sha1: string;
+  /** Set only by phr's own restore request: the deleted document the user chose to restore. */
+  restoreDocument?: string;
 }
 
 /** `phr.document`: PDF, PNG, JPEG, GIF, WebP and DICOM files, kept as documents. */
@@ -107,7 +109,7 @@ export function documentShim(): IceShim {
     produces: PHR_DOCUMENT_KIND,
     receivers: [PHR_RECEIVER],
     duplicates: 'file',
-    read: async (input) => {
+    read: async (input, tools) => {
       const kind = documentKind(input);
       if (!kind) throw new Error('not a PDF, image or DICOM file');
       const bytes = input.bytes ?? Buffer.alloc(0);
@@ -117,6 +119,8 @@ export function documentShim(): IceShim {
         size: bytes.length,
         sha1: createHash('sha1').update(bytes).digest('base64')
       };
+      const restore = tools?.options?.phrRestoreDocument;
+      if (typeof restore === 'string' && restore) data.restoreDocument = restore;
       // The archive view travels with the item, so the receiver can tell slices
       // with the same basename in different folders apart (./dicomCd.ts).
       return { items: [{ kind: PHR_DOCUMENT_KIND, name: input.name, mediaType: kind.contentType, data, ...(input.archive ? { archive: input.archive } : {}) }] };

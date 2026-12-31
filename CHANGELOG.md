@@ -1,12 +1,20 @@
 # Changelog
 
-## [3.30.9](https://github.com/jwilleke/yourphr/compare/v3.30.8...v3.30.9) (2026-12-31)
+## [3.30.10](https://github.com/jwilleke/yourphr/compare/v3.30.9...v3.30.10) (2026-12-31)
 
 __People can save a readable report of just one source.__
 
 ### Features
 
 - __Save a report for one source__ ([#1254](https://github.com/jwilleke/yourphr/issues/1254), part of [#334](https://github.com/jwilleke/yourphr/issues/334)): a source's Explore page downloads an HTML report of that source's confirmed records, after the usual warning about unprotected files.
+
+## [3.30.9](https://github.com/jwilleke/yourphr/compare/v3.30.8...v3.30.9) (2026-12-31)
+
+__People can remove imported documents, and vault cleanup protects files that health records still use.__
+
+### Features
+
+- __Remove and restore health documents__ ([#1168](https://github.com/jwilleke/yourphr/issues/1168)): My Health Records lets the owner remove a document and deletes its PHR vault file when no other record or page uses it. Removed documents stay removed on re-import until the user restores them. The phr add-on reports referenced vault files to ngdpbase so they are not offered as unused files, and now needs ngdpbase 5.56.0 or later.
 
 ## [3.30.8](https://github.com/jwilleke/yourphr/compare/v3.30.7...v3.30.8) (2026-12-31)
 

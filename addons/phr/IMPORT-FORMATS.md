@@ -22,6 +22,17 @@ CCR XML, CSV, plain text and generic JSON or XML are not converted to health rec
 - Original files are kept in the user's encrypted PHR vault by default; the user can choose not to keep them. A document needs its original, so it is refused when originals are not kept.
 - The receiver reports how many records are new, updated, unchanged, skipped or in conflict. Errors for unreadable files do not quote the file's content.
 
+## Removing and restoring documents
+
+The owner can choose __Remove document__ on a document's page in My Health Records ([#1168](https://github.com/jwilleke/yourphr/issues/1168)). The action needs the `phr-delete` permission and is recorded in the health-record audit log.
+
+- A file in the user's own PHR vault is deleted when no other current health record and no vault page uses it. Otherwise the document is removed and the shared file is kept.
+- Links to files outside the user's PHR vault are removed with the document; those files are not deleted.
+- If the PHR vault is locked, nothing is removed. If deleting the file fails, the document is kept when its file is still there.
+- While a current health record names a PHR vault file, ngdpbase does not list that file under `Unused files in your vaults` and refuses to delete it there (ngdpbase [#2838](https://github.com/jwilleke/ngdpbase/issues/2838)). This also applies when the user has turned health records off.
+
+A removed document stays removed when the same file or the same record from the same source is imported again, in the original import scope or in a new one. To bring it back, the user opens __Deleted documents__ from the health dashboard. For an uploaded document, the user uploads the original file; phr checks that it is the same file and restores it through the import engine. A removed document that had no vault file can be restored directly.
+
 ## Wearable readings
 
 A wearable file and a direct call to `PhrManager.importWearables` use the same processing. Direct uploads do not pass through the import screen. Both write for the user their context names; nothing in the upload chooses the user.

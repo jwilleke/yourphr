@@ -42,6 +42,7 @@ import {
   type SectionStyle, type SortKey, type TableQuery, type TableRow
 } from '../dashboardUi.js';
 import { phrWidget, type Esc } from './widgetShell.js';
+import { deleteDocumentBlock, deletedDocumentsBlock } from './documentActions.js';
 import { PDF_TEXT_DISPLAY_MAX, pageList, pdfTextMatches, readPdfText, readableText, type KeptPdfText, type PdfText } from '../pdfText.js';
 
 /** The dashboard's one script, a file ngdpbase serves from this add-on's public/ folder. */
@@ -66,6 +67,11 @@ export function createPhrRecordsPlugin(records: () => PhrManager | null, healthR
     const q = param('q').slice(0, 200);
     const ref = param('record').match(RECORD_REF);
     if (ref) return recordPage(phr, caller, ref[1]!, ref[2]!, param('view') === 'technical', esc, pdfText);
+    if (param('deleted') === '1') {
+      const deleted = await phr.deletedDocuments(caller);
+      return '<div class="phr-records phr-record"><p class="phr-back"><a href="?">Back to your health dashboard</a></p>'
+        + '<h2 class="h4">Deleted documents</h2>' + deletedDocumentsBlock(deleted, esc) + '</div>' + DASHBOARD_SCRIPT;
+    }
     const section = BUILT_SECTIONS.find((s) => s.id === param('section'));
     if (section && !q) return sectionPage(phr, caller, section.id, Number.parseInt(param('page'), 10) || 1, parseTableQuery(param), esc);
     return dashboardPage(phr, caller, q, esc, pdfText);
@@ -139,6 +145,7 @@ async function dashboardPage(phr: PhrManager, caller: PhrCaller, q: string, esc:
   } else if (d.recordTotal > 0) {
     parts.push(card('newest', NEWEST_STYLE, 'Newest records', '', recordTable(d.recent, esc, d.notes, { status: false, label: 'Newest records' })));
   }
+  if (!q) parts.push('<p class="phr-deleted-link"><a href="?deleted=1">Deleted documents</a></p>');
   if (q) {
     // A search shows only its results, as the page always has; the sections are one click back.
     parts.push('<p class="phr-back"><a href="?">Back to your health dashboard</a></p>');
@@ -432,6 +439,7 @@ async function recordPage(phr: PhrManager, caller: PhrCaller, resourceType: stri
 ${uploadedFileUrl(r.resource) ? `<p>${openFile(r, esc, 'btn btn-primary')}</p>` : ''}
 ${raw}
 ${rawProvenance}
+${deleteDocumentBlock(r, title, esc)}
 </div>\n${DASHBOARD_SCRIPT}`;
   }
   const fields = detailFields(r.resource).map((f) => `<dt class="col-sm-3">${esc(f.label)}</dt><dd class="col-sm-9">${esc(f.value)}</dd>`).join('');
@@ -459,6 +467,7 @@ ${theirs ? `<h3 class="h6">Your provider's note</h3>${theirs}` : ''}
 <h3 class="h6">Your notes</h3>
 ${mine ? `<ul class="phr-notes">${mine}</ul>` : '<p>You haven\'t added a note to this record. Use “Add a note” below.</p>'}
 ${noteForm(r, esc)}
+${deleteDocumentBlock(r, title, esc)}
 <h3 class="h6">Where this came from</h3>
 <p class="phr-record-source">${esc(where)}</p>
 <details class="phr-raw"><summary>Show raw data</summary>

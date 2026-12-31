@@ -43,7 +43,7 @@ export async function importFiles(phr: PhrManager, caller: PhrCaller, files: Rec
   const total: FileImportReport = { created: 0, updated: 0, unchanged: 0, skipped: 0, conflicts: 0 };
   for (const data of await readFiles(files)) {
     const r = await phr.importFile(caller, data, 'folder', owner);
-    for (const k of Object.keys(total) as (keyof FileImportReport)[]) total[k] += r[k];
+    for (const k of Object.keys(total) as (keyof FileImportReport)[]) total[k] = (total[k] ?? 0) + (r[k] ?? 0);
   }
   return total;
 }
