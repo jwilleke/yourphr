@@ -1559,6 +1559,22 @@ export function createYourPhrServer(options: ServerOptions) {
             (await src.startRemoval(ctx, id, true)) ? send(res, 202, {success: true, data: {removing: true}}) : notFound();
             return;
           }
+          if (action === 'export' && req.method === 'GET' && url.searchParams.get('format') === 'html') {
+            const report = await src.exportReport(ctx, id);
+            if (report === undefined) {
+              notFound();
+              return;
+            }
+            const body = renderIpsHtml(report.bundle);
+            res.writeHead(200, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Content-Disposition': 'attachment; filename=' + report.filename,
+              'Content-Length': Buffer.byteLength(body),
+              'Cache-Control': 'no-store',
+            });
+            res.end(body);
+            return;
+          }
           if (action === 'export' && req.method === 'GET') {
             const exported = await src.exportBundle(ctx, id);
             if (exported === undefined) {

@@ -395,6 +395,23 @@ export class RecordsManager extends BaseManager {
     return buildIps({ search: (request) => this.provider.search(userId, request) }, now);
   }
 
+  /** The same readable summary as ips(), built only from the caller's records in one source. */
+  async sourceReport(ctx: ApiContext, sourceId: string, sourceName: string, now = new Date()): Promise<IpsDocument> {
+    const rows = this.chartOnly(await this.provider.list(this.who(ctx), { sourceId }));
+    const report = await buildIps({
+      search: async <T extends Resource>(request: SearchRequest<T>): Promise<Bundle<WithId<T>>> => {
+        const matching = rows.filter((r) => r.resourceType === request.resourceType).slice(0, request.count ?? 20);
+        return {
+          resourceType: 'Bundle', type: 'searchset',
+          entry: matching.map((r) => ({ resource: r.resource as WithId<T> })),
+        };
+      },
+    }, now);
+    const composition = report.bundle.entry?.[0]?.resource;
+    if (composition?.resourceType === 'Composition') composition.title = 'Report — ' + sourceName;
+    return report;
+  }
+
   async provenance(ctx: ApiContext, resourceType: string, id: string): Promise<RecordProvenance | undefined> {
     const userId = this.who(ctx);
     let stored = await this.provider.read(userId, resourceType, id);

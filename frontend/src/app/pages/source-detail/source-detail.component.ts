@@ -44,6 +44,34 @@ export class SourceDetailComponent implements OnInit {
     });
   }
 
+  reportDownloading = false
+  reportError = ''
+
+  downloadReport(): void {
+    const sourceId = this.selectedSource?.id
+    if (!sourceId || this.reportDownloading) { return }
+    this.reportDownloading = true
+    this.reportError = ''
+    this.fastenApi.exportSourceReport(sourceId).subscribe({
+      next: (data: Blob) => {
+        this.reportDownloading = false
+        const url = URL.createObjectURL(data)
+        const link = document.createElement('a')
+        const slug = (this.selectedSource?.display || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'source'
+        link.href = url
+        link.download = 'yourphr-' + slug + '-report.html'
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 0)
+      },
+      error: () => {
+        this.reportDownloading = false
+        this.reportError = 'The report could not be downloaded. Please try again.'
+      },
+    })
+  }
+
   selectResourceType(resourceType: string) {
     this.selectedResourceType = resourceType
     this.selectedTotalElements = this.resourceTypeCounts[resourceType]
