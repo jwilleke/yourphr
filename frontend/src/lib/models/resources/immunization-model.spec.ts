@@ -30,6 +30,7 @@ describe('ImmunizationModel', () => {
       expected.patient = { reference: 'Patient/example' }
       expected.note = [ { text: 'Notes on adminstration of vaccine' } ]
       expected.location_reference = { reference: 'Location/1' }
+      expected.manufacturer_reference = { reference: 'Organization/hl7' }
 
       expect(new ImmunizationModel(example1Fixture)).toEqual(expected);
     });

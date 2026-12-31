@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.22](https://github.com/jwilleke/yourphr/compare/v3.30.21...v3.30.22) (2026-12-31)
+
+__Immunization cards show and link the vaccine manufacturer.__
+
+### Features
+
+- __Vaccine manufacturers on immunization cards__ ([#1287](https://github.com/jwilleke/yourphr/issues/1287), part of [#280](https://github.com/jwilleke/yourphr/issues/280)): the Manufacturer row names the stored organization when the immunization gives only a reference, keeps any recorded manufacturer name, and links to the organization only when it is stored in the same source.
+
 ## [3.30.21](https://github.com/jwilleke/yourphr/compare/v3.30.20...v3.30.21) (2026-12-31)
 
 __People can record, correct and delete their own procedures.__

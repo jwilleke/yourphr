@@ -43,8 +43,9 @@ export class ImmunizationComponent implements OnInit, FhirCardComponentInterface
       },
       {
         label: 'Manufacturer',
-        data: this.displayModel?.manufacturer_text,
-        enabled: !!this.displayModel?.manufacturer_text,
+        data: this.displayModel?.manufacturer_reference,
+        data_type: TableRowItemDataType.Reference,
+        enabled: !!this.displayModel?.manufacturer_reference,
       },
       {
         // Previously mislabeled "Manufacturer Text" with a broken expression that dropped the
