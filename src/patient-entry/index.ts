@@ -29,6 +29,7 @@
 import type { Observation, Resource } from '@medplum/fhirtypes';
 import { buildPatientAllergy } from './allergy.js';
 import { buildPatientCondition } from './condition.js';
+import { buildPatientImmunization } from './immunization.js';
 import { buildPatientImplant } from './implant.js';
 import { buildPatientMedication } from './medication.js';
 import {
@@ -137,6 +138,8 @@ const KINDS = new Map<string, (req: PatientEntryRequest, now: Date, context: Pat
   ['allergies', buildPatientAllergy],
   ['condition', buildPatientCondition],
   ['conditions', buildPatientCondition],
+  ['immunization', buildPatientImmunization],
+  ['immunizations', buildPatientImmunization],
   ['implant', buildPatientImplant],
   ['implants', buildPatientImplant],
   ['medication', buildPatientMedication],

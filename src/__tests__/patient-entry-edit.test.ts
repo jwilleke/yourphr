@@ -74,6 +74,8 @@ describe('editing and deleting patient-entered records through the routes', () =
       second: { kind: 'medication', name: 'Synthetic medicine B', status: 'stopped' }, incomplete: { kind: 'medication', name: 'Synthetic medicine B' }, field: 'dateAsserted' },
     { type: 'Condition', first: { kind: 'condition', name: 'Synthetic asthma', status: 'active', effective_date_time: '2026-09-20' },
       second: { kind: 'condition', name: 'Synthetic migraine', status: 'resolved' }, incomplete: { kind: 'condition', name: 'Synthetic migraine', effective_date_time: 'unreadable' }, field: 'recordedDate' },
+    { type: 'Immunization', first: { kind: 'immunization', name: 'Synthetic vaccine A', status: 'completed', effective_date_time: '2026-09-20' },
+      second: { kind: 'immunization', name: 'Synthetic vaccine B', status: 'not-done' }, incomplete: { kind: 'immunization', name: 'Synthetic vaccine B', effective_date_time: 'unreadable' }, field: 'occurrenceDateTime' },
   ] as const;
 
   const tags = (resource: { meta?: { tag?: { system?: string; code?: string }[] } }) =>
@@ -237,4 +239,91 @@ describe('editing and deleting patient-entered records through the routes', () =
     expect(await stores.recordsProvider.read('alice', 'Condition', id)).toBeUndefined();
     expect(await stores.recordsProvider.read('alice', 'Condition', 'provider-condition')).toEqual(providerBefore);
   });
+  it('creates, reviews, edits and deletes a patient-reported immunization without touching a provider immunization', async () => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    const provider = await stores.sources.add(ctx, { userId: 'alice', display: 'Synthetic clinic', fhirBaseUrl: 'https://clinic.example.test/fhir', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: 'fasten', environment: '' });
+    await stores.records.writer(ctx, 'source-' + provider.id).upsert({
+      resourceType: 'Immunization', id: 'provider-immunization', status: 'completed', patient: { display: 'Synthetic patient' },
+      vaccineCode: { text: 'Synthetic vaccine A' }, occurrenceDateTime: '2026-09-20', primarySource: true,
+    });
+    const providerBefore = await stores.recordsProvider.read('alice', 'Immunization', 'provider-immunization');
+
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'immunization', name: '' })).status).toBe(400);
+    const created = await call('POST', '/api/secure/resource/patient-entry', {
+      kind: 'immunization', name: 'Synthetic vaccine A', status: 'completed', effective_date_time: '2026-09-20',
+      primarySource: true, reportOrigin: { text: 'Other Provider' },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(created.body.data.resource_type).toBe('Immunization');
+    const id: string = created.body.data.source_resource_id;
+    const self = await stores.engine.managers.records.selfPatient(ctx);
+    const marked = async () => {
+      const stored = await stores.recordsProvider.read('alice', 'Immunization', id);
+      expect(stored?.sourceId).toBe(created.body.data.source_id);
+      expect(stored?.sourceId).not.toBe('source-' + provider.id);
+      expect(stored?.resource).toMatchObject({
+        resourceType: 'Immunization', id,
+        patient: { reference: self.reference },
+        primarySource: false,
+        reportOrigin: { coding: [{ system: RECORD_ORIGIN, code: PGHD }], text: 'Reported by the patient' },
+        meta: { source: PATIENT_ENTRY_SOURCE },
+      });
+      expect(tags(stored!.resource).filter((t) => t === PGHD)).toHaveLength(1);
+      return stored!.resource;
+    };
+
+    await marked();
+    expect(created.body.data.needs_review.length).toBeGreaterThan(0);
+    expect((await stores.engine.managers.records.immunizations(ctx)).map((i) => i.sourceResourceId)).toEqual(['provider-immunization']);
+    expect((await stores.records.awaitingReview(ctx)).map((x) => x.source_resource_id)).toContain(id);
+
+    expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    expect(tags(await marked())).not.toContain(NEEDS_REVIEW);
+    const path = '/api/secure/resource/patient-entry/Immunization/' + id;
+    // A distinct title keeps both records visible in the chart, which collapses same-named vaccines.
+    const edited = await call('PUT', path, { name: 'Synthetic vaccine B', status: 'not-done', primarySource: true });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(await marked()).toMatchObject({
+      vaccineCode: { text: 'Synthetic vaccine B' }, occurrenceDateTime: '2026-09-20', status: 'not-done',
+      recorded: created.body.data.resource.recorded,
+    });
+    expect(tags(await marked())).toContain(NEEDS_REVIEW);
+    expect((await stores.engine.managers.records.immunizations(ctx)).map((i) => i.sourceResourceId)).toEqual(['provider-immunization']);
+
+    expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    expect((await stores.engine.managers.records.immunizations(ctx)).find((i) => i.sourceResourceId === id))
+      .toMatchObject({ title: 'Synthetic vaccine B', source: 'Reported', state: 'NotDone' });
+
+    const before = await stores.recordsProvider.read('alice', 'Immunization', id);
+    expect((await call('PUT', path, { name: '' })).status).toBe(400);
+    expect((await call('PUT', path, { kind: 'allergy', name: 'Synthetic pollen' })).status).toBe(409);
+    expect(await stores.recordsProvider.read('alice', 'Immunization', id)).toEqual(before);
+
+    expect((await call('PUT', '/api/secure/resource/patient-entry/Immunization/provider-immunization', { kind: 'immunization', name: 'Changed' })).status).toBe(409);
+    expect((await call('DELETE', '/api/secure/resource/fhir/Immunization/provider-immunization')).status).toBe(409);
+
+    expect((await call('DELETE', '/api/secure/resource/fhir/Immunization/' + id)).status).toBe(200);
+    expect(await stores.recordsProvider.read('alice', 'Immunization', id)).toBeUndefined();
+    expect(await stores.recordsProvider.read('alice', 'Immunization', 'provider-immunization')).toEqual(providerBefore);
+  });
+
+  it('keeps an unknown or descriptive immunization date when the entry is edited without a date', async () => {
+    for (const date of [undefined, 'as a child']) {
+      const created = await call('POST', '/api/secure/resource/patient-entry', { kind: 'immunization', name: 'Synthetic vaccine', status: 'completed', ...(date ? { effective_date_time: date } : {}) });
+      expect(created.status, JSON.stringify(created.body)).toBe(200);
+      const path = '/api/secure/resource/patient-entry/Immunization/' + created.body.data.source_resource_id;
+      const edited = await call('PUT', path, { name: 'Synthetic corrected vaccine', status: 'completed' });
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+      expect(edited.body.data.resource).not.toHaveProperty('occurrenceDateTime');
+      expect(edited.body.data.resource.occurrenceString).toBe(date);
+      expect(edited.body.data.needs_review).toHaveLength(2);
+      expect(tags(edited.body.data.resource)).toContain(NEEDS_REVIEW);
+      const dated = await call('PUT', path, { name: 'Synthetic corrected vaccine', status: 'completed', effective_date_time: '2025-01-02' });
+      expect(dated.body.data.resource.occurrenceDateTime).toBe('2025-01-02');
+      expect(dated.body.data.resource).not.toHaveProperty('occurrenceString');
+      expect(dated.body.data.resource).not.toHaveProperty('_occurrenceDateTime');
+      expect(dated.body.data.needs_review).toHaveLength(1);
+    }
+  });
+
 });

@@ -895,7 +895,7 @@ export class RecordsManager extends BaseManager {
     return this.provider.writer(this.who(ctx), sourceId);
   }
 
-  /** Replace a patient-entered vital, allergy, medication or condition; the id and the source stay as they are. */
+  /** Replace a patient-entered vital, allergy, medication, condition or immunization; the id and the source stay as they are. */
   async editPatientEntry(ctx: ApiContext, resourceType: string, id: string, body: unknown): Promise<{ resource: Resource; sourceId: string; sortTitle: string; review: string[] }> {
     const userId = this.who(ctx);
     const stored = await this.provider.read(userId, resourceType, id);
@@ -908,6 +908,7 @@ export class RecordsManager extends BaseManager {
       ['AllergyIntolerance', ['allergy', 'allergies']],
       ['MedicationStatement', ['medication', 'medications']],
       ['Condition', ['condition', 'conditions', 'problem', 'problems']],
+      ['Immunization', ['immunization', 'immunizations']],
     ]);
     type EntryResource = {
       id?: string;
@@ -918,13 +919,16 @@ export class RecordsManager extends BaseManager {
       effectiveDateTime?: string;
       recordedDate?: string;
       dateAsserted?: string;
+      occurrenceDateTime?: string;
+      occurrenceString?: string;
+      recorded?: string;
       note?: { text?: string }[];
     };
     const old = stored.resource as unknown as EntryResource;
     const marked = old.meta?.source === PATIENT_ENTRY_SOURCE
       || (old.meta?.tag ?? []).some((t) => t.system === RECORD_ORIGIN && (t.code === PGHD || t.code === 'patient-reported'));
     if (!kinds.has(resourceType) || !marked) {
-      throw new ApiError(409, 'only a vital, allergy, medication or condition you entered can be edited here');
+      throw new ApiError(409, 'only a vital, allergy, medication, condition or immunization you entered can be edited here');
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'a patient entry is required');
     const entry = { ...(body as Record<string, unknown>) };
@@ -941,10 +945,11 @@ export class RecordsManager extends BaseManager {
     const request = entry as PatientEntryRequest;
     if (!request.kind || request.kind.trim() === '') request.kind = kinds.get(resourceType)![0]!;
 
-    const dateField = resourceType === 'Observation' ? 'effectiveDateTime' : resourceType === 'AllergyIntolerance' || resourceType === 'Condition' ? 'recordedDate' : 'dateAsserted';
+    const dateField = resourceType === 'Immunization' ? 'occurrenceDateTime' : resourceType === 'Observation' ? 'effectiveDateTime' : resourceType === 'AllergyIntolerance' || resourceType === 'Condition' ? 'recordedDate' : 'dateAsserted';
     const dateOmitted = request.effective_date_time === undefined || request.effective_date_time === null || request.effective_date_time.trim() === '';
     if (dateOmitted && old[dateField]) request.effective_date_time = old[dateField];
-    const subject = (resourceType === 'AllergyIntolerance' ? old.patient?.reference : old.subject?.reference) ?? '';
+    if (dateOmitted && resourceType === 'Immunization' && !old.occurrenceDateTime && old.occurrenceString) request.effective_date_time = old.occurrenceString;
+    const subject = (resourceType === 'AllergyIntolerance' || resourceType === 'Immunization' ? old.patient?.reference : old.subject?.reference) ?? '';
 
     const now = new Date();
     let built: BuiltRecord;
@@ -969,7 +974,8 @@ export class RecordsManager extends BaseManager {
     }
 
     const resource = built.resource as unknown as EntryResource;
-    if (dateOmitted && !old[dateField]) {
+    if (resourceType === 'Immunization' && old.recorded) resource.recorded = old.recorded;
+    if (dateOmitted && !old[dateField] && resourceType !== 'Immunization') {
       delete resource[dateField];
       const reason = 'this record still has no date; enter the date it refers to';
       built.review.push(reason);
