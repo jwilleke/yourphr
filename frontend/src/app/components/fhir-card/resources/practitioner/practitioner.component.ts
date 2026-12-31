@@ -2,6 +2,7 @@ import {ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output, Chang
 import {FhirCardEditableComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {ImmunizationModel} from '../../../../../lib/models/resources/immunization-model';
 import {TableRowItem} from '../../common/table/table-row-item';
+import {contactRows} from '../../common/table/contact-rows';
 import {Router, RouterModule} from '@angular/router';
 import {PractitionerModel} from '../../../../../lib/models/resources/practitioner-model';
 import {NgbCollapseModule} from "@ng-bootstrap/ng-bootstrap";
@@ -60,35 +61,17 @@ export class PractitionerComponent implements OnInit, FhirCardEditableComponentI
         enabled: true,
       })
     }
-    if(this.displayModel?.address?.length > 0){
-      const address = this.displayModel?.address?.[0]
-      const addressParts = []
-      if(address.line){
-        addressParts.push(address.line.join(' '))
-      }
-      if(address.city){
-        addressParts.push(address.city)
-      }
-      if(address.state){
-        addressParts.push(address.state)
-      }
-      if(address.postalCode){
-        addressParts.push(address.postalCode)
-      }
-
-      this.tableData.push({
-        label: 'Address',
-        data: addressParts.join(", "),
-        enabled: !!addressParts,
-      })
+    for (const qualification of (this.displayModel?.qualificationNames || [])) {
+      this.tableData.push({label: 'Qualification', data: qualification, enabled: true})
     }
-    for(const telecom of (this.displayModel?.telecom || [])){
-      this.tableData.push({
-        label: telecom.system,
-        data: telecom.value,
-        enabled: !!telecom.value,
-      })
+    for (const address of (this.displayModel?.address || [])) {
+      const parts = [...(address?.line || []), address?.city, address?.state, address?.postalCode, address?.country].filter(Boolean)
+      const data = parts.length ? parts.join(', ') : (address?.text || '')
+      if (data) {
+        this.tableData.push({label: 'Address', data, enabled: true})
+      }
     }
+    this.tableData.push(...contactRows(this.displayModel?.telecom))
   }
   markForCheck(){
     this.changeRef.markForCheck()

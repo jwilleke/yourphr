@@ -6,6 +6,7 @@ export class AddressModel {
   state: string
   country: string
   postalCode: string
+  text: string
 
 
   constructor(fhirData: any) {
@@ -16,6 +17,7 @@ export class AddressModel {
     this.line = fhirpath.evaluate(fhirData, "line")
     this.state = fhirpath.evaluate(fhirData, "state").join("")
     this.country = fhirpath.evaluate(fhirData, "country").join("")
+    this.text = typeof fhirData.text === 'string' ? fhirData.text : ""
     this.postalCode = fhirpath.evaluate(fhirData, "postalCode").join("")
   }
 }

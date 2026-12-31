@@ -23,6 +23,7 @@ export class PractitionerModel extends FastenDisplayModel {
   address: AddressModel[]|undefined
   birthdate: string|undefined
   qualification: CodingModel[]|undefined
+  qualificationNames: string[] = []
 
   constructor(fhirResource: any, fhirVersion?: fhirVersions, fastenOptions?: FastenOptions) {
     super(fastenOptions)
@@ -43,10 +44,21 @@ export class PractitionerModel extends FastenDisplayModel {
       relationship: _.get(fhirResource, 'contact[0].relationship[0].text'),
     };
     this.qualification = _.get(fhirResource, 'qualification[0].code.coding');
+    const qualifications = Array.isArray(fhirResource?.qualification) ? fhirResource.qualification : [];
+    for (const q of qualifications) {
+      const codings = Array.isArray(q?.code?.coding) ? q.code.coding : [];
+      const name = [q?.code?.text, ...codings.map((c: any) => c?.display), ...codings.map((c: any) => c?.code)]
+        .find((v: any) => typeof v === 'string' && v.trim());
+      if (name && !this.qualificationNames.includes(name.trim())) {
+        this.qualificationNames.push(name.trim());
+      }
+    }
   };
 
   dstu2DTO(fhirResource:any){
     this.name = [new HumanNameModel(_.get(fhirResource, 'name'))];
+    this.address = _.get(fhirResource, 'address', []).map((address:any): AddressModel => new AddressModel(address));
+    this.telecom = _.get(fhirResource, 'telecom');
   };
 
   stu3DTO(fhirResource:any){
