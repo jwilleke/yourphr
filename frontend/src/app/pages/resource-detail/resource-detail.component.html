@@ -89,6 +89,28 @@
             </dialog>
           </div>
         }
+        @if (relatedGroups.length > 0 || relatedError) {
+          <section class="related-records mt-4" aria-labelledby="related-records-title">
+            <h2 id="related-records-title" class="h5">Related records</h2>
+            @if (relatedError) {
+              <p class="text-muted" role="status">{{relatedError}}</p>
+              <div>
+                <a class="related-record-link" [routerLink]="['/explore', sourceId]">Return to Explore</a>
+                <button type="button" class="btn btn-link related-record-link" (click)="loadRelated()">Try again</button>
+              </div>
+            }
+            @for (group of relatedGroups; track group.label) {
+              <div class="related-records-group">
+                <h3 class="h6">{{group.label}}</h3>
+                <ul class="list-unstyled mb-0">
+                  @for (item of group.records; track item.key) {
+                    <li><a class="related-record-link" [routerLink]="item.link">{{item.title}}</a></li>
+                  }
+                </ul>
+              </div>
+            }
+          </section>
+        }
         <app-raw-resource [raw]="$safeNavigationMigration(resource?.resource_raw)"></app-raw-resource>
         }
       } @else {

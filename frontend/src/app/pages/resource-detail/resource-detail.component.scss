@@ -73,3 +73,23 @@
 .record-edit-status {
   overflow-wrap: anywhere;
 }
+
+.related-records {
+  margin-top: 1.5rem;
+  padding-bottom: env(safe-area-inset-bottom);
+  overflow-wrap: anywhere;
+}
+
+.related-records-group {
+  margin-top: 1rem;
+}
+
+.related-record-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  margin-right: 0.75rem;
+  font-size: 1rem;
+}

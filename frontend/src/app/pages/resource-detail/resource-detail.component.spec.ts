@@ -13,7 +13,8 @@ describe('ResourceDetailComponent', () => {
 
   beforeEach(async () => {
     params = new BehaviorSubject(convertToParamMap({'source_id': 'source-1', 'resource_id': 'implant#placement'}));
-    api = jasmine.createSpyObj('FastenApiService', ['getResourceBySourceId', 'getSource']);
+    api = jasmine.createSpyObj('FastenApiService', ['getResourceBySourceId', 'getSource', 'getResourceGraph']);
+    api.getResourceGraph.and.returnValue(of({results: {}} as never));
     api.getSource.and.returnValue(of({display: 'Added by you'} as never));
     api.getResourceBySourceId.and.callFake((_source, id) => of({
       source_id: 'source-1', source_resource_id: id,

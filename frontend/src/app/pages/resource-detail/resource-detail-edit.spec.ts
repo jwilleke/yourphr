@@ -29,7 +29,8 @@ describe('ResourceDetailComponent editing', () => {
     record = medication('med-1');
     source = {id: 'source-1', display: 'Added by you', platform_type: 'manual'};
     params = new BehaviorSubject(convertToParamMap({source_id: 'source-1', resource_id: 'med-1'}));
-    api = jasmine.createSpyObj('FastenApiService', ['getResourceBySourceId', 'getSource', 'editPatientEntry']);
+    api = jasmine.createSpyObj('FastenApiService', ['getResourceBySourceId', 'getSource', 'editPatientEntry', 'getResourceGraph']);
+    api.getResourceGraph.and.returnValue(of({results: {}} as never));
     api.getSource.and.callFake(() => of(source));
     api.getResourceBySourceId.and.callFake(() => of(record));
     api.editPatientEntry.and.callFake((type, id, payload) => of({
