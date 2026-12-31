@@ -93,7 +93,7 @@ __The rule, adopted for [#252](https://github.com/jwilleke/yourphr/issues/252) (
 - __otherwise `meta.lastUpdated` sent:__ same means unchanged, newer means changed, older is refused as stale.
 - __otherwise__ compare content, with lists of objects compared regardless of order (lists of plain values keep their order), and a generated narrative ignored when the data matches.
 
-Underneath all three: store the provider's `meta.versionId` and `meta.lastUpdated` as it sent them, and keep our own version separately. Until #252 lands we overwrite them on write, which is why the first two rules have nothing to read today.
+Underneath all three: store the provider's `meta.versionId` and `meta.lastUpdated` as it sent them, and keep our own version separately. The provider's values are kept in the separate source_version_id and source_last_updated columns. If both copies carry meta.lastUpdated and the incoming copy is older, it is skipped even when its meta.versionId differs. If the provider sends a different versionId but the content is the same (including lists of objects returned in a different order), the record is also treated as unchanged: the new provider signals are remembered and no history copy is written. Skipped copies are logged and counted as stale in sync and upload reports. When there are no comparable provider signals, changed content is written and a debug message is logged.
 
 A documents-only or claims-only source is itself a __completeness__ fact about that vendor — not a bug in our import. Recording it here stops us re-diagnosing "no encounters showed up" as a defect each time.
 

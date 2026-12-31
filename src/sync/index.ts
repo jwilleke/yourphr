@@ -52,6 +52,8 @@ export interface SyncReport {
   updated: number;
   /** Received, already held, and identical to what is stored, so nothing was written (yourphr#781). */
   unchanged: number;
+  /** Older provider copies refused in favour of the stored record (yourphr#252). */
+  stale?: number;
   /** Same (type, id) appearing more than once within a single sync — a provider-side oddity. */
   duplicatesWithinRun: number;
   byType: Record<string, number>;
@@ -102,7 +104,7 @@ export async function storeEntries(entries: { resource?: Resource }[], writer: R
     }
     seenThisRun.add(key);
 
-    let outcome: 'created' | 'updated' | 'unchanged';
+    let outcome: 'created' | 'updated' | 'unchanged' | 'stale';
     try {
       outcome = await writer.upsert(resource);
     } catch (err) {
@@ -115,7 +117,9 @@ export async function storeEntries(entries: { resource?: Resource }[], writer: R
       }
       throw err;
     }
-    if (outcome === 'unchanged') {
+    if (outcome === 'stale') {
+      report.stale = (report.stale ?? 0) + 1;
+    } else if (outcome === 'unchanged') {
       report.unchanged++;
     } else if (outcome === 'updated') {
       report.updated++;

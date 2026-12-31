@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.5](https://github.com/jwilleke/yourphr/compare/v3.30.4...v3.30.5) (2026-12-31)
+
+__Re-importing an older copy of a health record no longer replaces a newer one.__
+
+### Bug Fixes
+
+- __Older re-imported records are skipped__ ([#252](https://github.com/jwilleke/yourphr/issues/252)): yourPHR keeps the version and timestamp each provider sent and uses them to decide whether a synced or uploaded record changed. An older copy is skipped, logged and reported. Unchanged copies add no history. Patient edits still work as before.
+
 ## [3.30.4](https://github.com/jwilleke/yourphr/compare/v3.30.3...v3.30.4) (2026-12-30)
 
 __The health-records add-on documents which import formats it supports.__
