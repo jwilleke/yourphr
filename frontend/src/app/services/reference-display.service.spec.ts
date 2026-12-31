@@ -25,9 +25,36 @@ describe('referenceLabelFromResource', () => {
   });
   it('never invents a label', () => {
     expect(referenceLabelFromResource({resourceType: 'Patient'})).toBe('');
-    expect(referenceLabelFromResource({resourceType: 'Observation', code: {text: 'x'}})).toBe('');
+    expect(referenceLabelFromResource({resourceType: 'Binary', code: {text: 'x'}})).toBe('');
+    expect(referenceLabelFromResource({resourceType: 'Observation', code: {text: ' ', coding: []}})).toBe('');
     expect(referenceLabelFromResource(null)).toBe('');
   });
+});
+
+describe('referenceLabelFromResource for clinical records', () => {
+  const cases: [any, string][] = [
+    [{resourceType: 'Observation', code: {text: 'Blood glucose', coding: [{display: 'Glucose'}]}}, 'Blood glucose'],
+    [{resourceType: 'Condition', code: {coding: [{code: '1'}, {display: 'Asthma'}]}}, 'Asthma'],
+    [{resourceType: 'DiagnosticReport', code: {text: 'Complete blood count'}}, 'Complete blood count'],
+    [{resourceType: 'Procedure', code: {coding: [{code: '12345'}]}}, '12345'],
+    [{resourceType: 'ServiceRequest', code: {text: 'Chest imaging'}}, 'Chest imaging'],
+    [{resourceType: 'AllergyIntolerance', code: {text: 'Peanut allergy'}}, 'Peanut allergy'],
+    [{resourceType: 'AllergyIntolerance', substance: {text: 'Latex'}}, 'Latex'],
+    [{resourceType: 'Immunization', vaccineCode: {coding: [{display: 'Influenza vaccine'}]}}, 'Influenza vaccine'],
+    [{resourceType: 'Device', deviceName: [{name: 'Home monitor'}], type: {text: 'Device type'}}, 'Home monitor'],
+    [{resourceType: 'Device', type: {text: 'Pulse oximeter'}}, 'Pulse oximeter'],
+    [{resourceType: 'DocumentReference', description: 'Discharge summary', type: {text: 'Summary'}}, 'Discharge summary'],
+    [{resourceType: 'DocumentReference', content: [{attachment: {title: 'Report copy'}}], type: {text: 'Summary'}}, 'Report copy'],
+    [{resourceType: 'DocumentReference', type: {text: 'Summary'}}, 'Summary'],
+    [{resourceType: 'Condition', id: 'unnamed'}, ''],
+    [{resourceType: 'Device'}, ''],
+    [{resourceType: 'DocumentReference', content: [{}]}, ''],
+  ];
+  for (const [resource, expected] of cases) {
+    it('reads ' + resource.resourceType + ' as ' + (expected || 'no name'), () => {
+      expect(referenceLabelFromResource(resource)).toBe(expected);
+    });
+  }
 });
 
 describe('referenceFallbackLabel', () => {
@@ -93,6 +120,20 @@ describe('ReferenceDisplayService', () => {
     expect(api.getResourceBySourceId).toHaveBeenCalledOnceWith('source-1', 'Patient/a_b');
   });
 
+  it('resolves a clinical reference in the same source and keeps missing records missing', () => {
+    api.getResourceBySourceId.and.callFake((source: string, ref: string) =>
+      source === 'source-1' && ref === 'Observation/1'
+        ? of({resource_raw: {resourceType: 'Observation', code: {text: 'Blood glucose'}}} as any)
+        : throwError(() => new Error('404')));
+    const names: string[] = [];
+    service.displayFor('source-1', 'Observation/1').subscribe((n) => names.push(n));
+    service.displayFor('source-2', 'Observation/1').subscribe((n) => names.push(n));
+    expect(names).toEqual(['Blood glucose', '']);
+    let missing: any = 'unset';
+    service.resolve('source-1', 'Observation/2').subscribe((r) => missing = r);
+    expect(missing).toBeNull();
+  });
+
   it('ignores a record of a different type than the reference named', () => {
     api.getResourceBySourceId.and.returnValue(of({resource_raw: {resourceType: 'Practitioner', name: [{text: 'Dr X'}]}} as any));
     let name = 'x';
@@ -101,7 +142,7 @@ describe('ReferenceDisplayService', () => {
   });
 
   it('does not look up anything that is not a relative reference to a resolvable type', () => {
-    service.displayFor('source-1', 'Observation/1').subscribe();
+    service.displayFor('source-1', 'Binary/1').subscribe();
     service.displayFor(undefined, 'Patient/1').subscribe();
     service.displayFor('source-1', '#contained').subscribe();
     expect(api.getResourceBySourceId).not.toHaveBeenCalled();
