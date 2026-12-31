@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.24](https://github.com/jwilleke/yourphr/compare/v3.30.23...v3.30.24) (2026-12-31)
+
+__Medication dispense cards show and link the referenced medication.__
+
+### Features
+
+- __Referenced medications on medication dispense cards__ ([#1291](https://github.com/jwilleke/yourphr/issues/1291), part of [#280](https://github.com/jwilleke/yourphr/issues/280)): the Medication row names the stored medication when the dispense record gives only a reference, keeps recorded medication names, and links to the medication only when it is stored in the same source.
+
 ## [3.30.23](https://github.com/jwilleke/yourphr/compare/v3.30.22...v3.30.23) (2026-12-31)
 
 __Questionnaire answers show and link the records they refer to.__

@@ -9,6 +9,7 @@ import {FastenOptions} from '../fasten/fasten-options';
 export class MedicationDispenseModel extends FastenDisplayModel {
   code: CodableConceptModel | undefined
   medication_title: string|undefined
+  medication_reference: ReferenceModel|undefined
   medication_coding: string|undefined
   type_coding: string|undefined
   has_dosage_instruction: boolean|undefined
@@ -30,6 +31,22 @@ export class MedicationDispenseModel extends FastenDisplayModel {
 
   commonDTO(fhirResource:any){
     this.code = _.get(fhirResource, 'medicationCodeableConcept');
+    const medication = _.get(fhirResource, 'medicationReference');
+    // Inline medication text keeps its existing precedence.
+    if (medication && !_.get(fhirResource, 'medicationCodeableConcept.text')) {
+      const reference = typeof medication.reference === 'string' ? medication.reference : '';
+      let display = typeof medication.display === 'string' ? medication.display : '';
+      if (/^Medication\/[^/#]+$/.test(reference)) {
+        this.medication_reference = {reference, ...(display ? {display} : {})};
+      } else {
+        if (!display && reference.startsWith('#') && Array.isArray(fhirResource?.contained)) {
+          const local = fhirResource.contained.find((r: any) => r?.resourceType === 'Medication' && '#' + r.id === reference);
+          display = _.get(local, 'code.text') || _.get(local, 'code.coding[0].display') || _.get(local, 'code.coding[0].code') || '';
+        }
+        if (!display && reference) { display = 'Medication record'; }
+        this.medication_reference = display ? {reference: '', display} : undefined;
+      }
+    }
     this.type_coding = _.get(fhirResource, 'type.coding.0');
     this.when_prepared = _.get(fhirResource, 'whenPrepared');
     this.when_handed_over = _.get(fhirResource, 'whenHandedOver');
