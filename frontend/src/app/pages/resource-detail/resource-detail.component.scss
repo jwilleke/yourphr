@@ -1,0 +1,38 @@
+.record-delete-actions {
+  margin: 1rem 0;
+}
+
+.record-delete-button {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 1rem;
+}
+
+.record-delete-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-left: 0.25rem;
+}
+
+.record-delete-dialog {
+  width: calc(100% - 2rem);
+  max-width: 30rem;
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  padding: 1.25rem;
+  border: 1px solid #ccc;
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.record-delete-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.record-delete-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}

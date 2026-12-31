@@ -23,6 +23,24 @@
         } @else {
           <p> An error occurred while parsing FHIR resource </p>
         }
+        @if (canDelete) {
+          <div class="record-delete-actions">
+            <button type="button" class="btn btn-outline-danger record-delete-button" aria-haspopup="dialog" [disabled]="deleting" (click)="askDelete(deleteDialog)">Delete record</button>
+            @if (deleteError) {
+              <div class="alert alert-danger mt-2" role="alert">
+                {{deleteError}} <a class="record-delete-link" [routerLink]="['/explore', sourceId]">Return to Explore</a>
+              </div>
+            }
+            <dialog #deleteDialog class="record-delete-dialog" aria-labelledby="delete-record-title" aria-describedby="delete-record-description" (cancel)="cancelDelete($event)">
+              <h2 id="delete-record-title" class="h5">Delete this record?</h2>
+              <p id="delete-record-description">This permanently deletes <strong>{{resourceTitle}}</strong>. You cannot undo this.</p>
+              <div class="record-delete-buttons">
+                <button type="button" class="btn btn-outline-secondary record-delete-button" autofocus [disabled]="deleting" (click)="deleteDialog.close()">Cancel</button>
+                <button type="button" class="btn btn-danger record-delete-button" [disabled]="deleting" (click)="deleteRecord(deleteDialog)">{{deleting ? 'Deleting…' : 'Delete permanently'}}</button>
+              </div>
+            </dialog>
+          </div>
+        }
         <app-raw-resource [raw]="$safeNavigationMigration(resource?.resource_raw)"></app-raw-resource>
         }
       } @else {
