@@ -23,6 +23,29 @@ describe('DocumentFileConverterProvider', () => {
     expect(out.entry[1].resource.content[0].attachment.title).toBe('letter.pdf');
   });
 
+  it('refuses a truncated PDF, including a linearized PDF cut before its final end marker', async () => {
+    const converter = new DocumentFileConverterProvider();
+    const complete = syntheticPdf();
+    const cut = complete.subarray(0, complete.lastIndexOf('%%EOF'));
+    const linearizedCut = Buffer.concat([complete, Buffer.from('2 0 obj << /Type /Page >>\nstream\npartial')]);
+    for (const bytes of [Buffer.from('%PDF-1.7'), cut, linearizedCut]) {
+      expect(converter.canHandle(bytes)).toBe(true);
+      await expect(converter.convert(bytes, 'letter.pdf')).rejects.toThrow('the PDF is incomplete or damaged — copy or download it again');
+    }
+  });
+
+  it('keeps complete linearized, incrementally updated and padded PDFs unchanged', async () => {
+    const converter = new DocumentFileConverterProvider();
+    for (const bytes of [
+      Buffer.concat([syntheticPdf(), Buffer.from('2 0 obj << /Type /Page >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n')]),
+      Buffer.concat([syntheticPdf(), Buffer.from('\r\n  ')]),
+      Buffer.concat([syntheticPdf(), Buffer.alloc(2048)]),
+    ]) {
+      const bundle = JSON.parse((await converter.convert(bytes, 'letter.pdf')).toString('utf8'));
+      expect(Buffer.from(bundle.entry[0].resource.data, 'base64')).toEqual(bytes);
+    }
+  });
+
   it('keeps DICOM recognition and accepts complete synthetic headers across transfer syntaxes', async () => {
     const converter = new DocumentFileConverterProvider();
     const prefix = Buffer.concat([Buffer.alloc(128), Buffer.from('DICM')]);

@@ -782,6 +782,18 @@ describe('SourcesManager — upload (yourphr#736) and C-CDA (yourphr#735)', () =
   });
 
 
+  it('refuses a truncated PDF and names the file before creating a source', async () => {
+    const complete = syntheticPdf();
+    const bytes = complete.subarray(0, complete.lastIndexOf('%%EOF'));
+    for (const upload of [sources.importUpload.bind(sources), sources.startUpload.bind(sources)]) {
+      const err = await upload(alice, { filename: 'letter.pdf', bytes }, NOW).catch((e: ApiError) => e);
+      expect(err).toMatchObject({ status: 400, message: expect.stringContaining('letter.pdf') });
+      expect((err as ApiError).message).toContain('the PDF is incomplete or damaged — copy or download it again');
+    }
+    expect(await sources.list(alice)).toEqual([]);
+    expect(recordsProvider.rows.size).toBe(0);
+  });
+
   it('a PDF is kept as a document: a Binary and a DocumentReference about the account holder, in the one documents source', async () => {
     const out = await sources.importUpload(alice, { filename: 'C:\\scans\\Letter.pdf', bytes: syntheticPdf() }, NOW);
     expect(out.data).toEqual({ format: 'document', received: 2, created: 2, updated: 0, unchanged: 0, collisions: 0, skipped: 0 });

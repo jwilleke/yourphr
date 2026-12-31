@@ -51,6 +51,15 @@ export class DocumentFileConverterProvider extends BaseDocumentConverterProvider
     if (bytes.length > cap) {
       throw new ApiError(413, `${filename || 'the file'} is larger than this instance keeps as a document (${Math.floor(cap / (1024 * 1024))} MB — ${DOCUMENT_MAX_BYTES_KEY})`, { error_code: 'document_too_large' });
     }
+    if (sniffDocument(bytes)?.contentType === 'application/pdf') {
+      // Linearized PDFs have an early end marker too. A later incomplete revision
+      // after the last marker means the copy stopped before the final marker.
+      const end = bytes.lastIndexOf('%%EOF');
+      const tail = end < 0 ? '' : bytes.toString('latin1', end + 5);
+      if (end < 0 || /(?:^|[\r\n])(?:[0-9]+[ \t]+[0-9]+[ \t]+obj\b|xref[ \t]*[\r\n]|trailer[ \t]*<<|startxref[ \t]*[\r\n])/.test(tail)) {
+        throw new UploadFormatError('the PDF is incomplete or damaged — copy or download it again');
+      }
+    }
     return documentBundle(bytes, filename);
   }
 }
