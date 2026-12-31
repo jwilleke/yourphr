@@ -22,8 +22,14 @@
           @if (item.text) {
             <span class="tx-medium">{{ item.text }}</span>
           }
-          @for (answer of item.answers; track answer) {
-            <span class="badge text-bg-light mg-l-10">{{ answer }}</span>
+          @for (answer of item.answers; track $index) {
+            <span class="badge text-bg-light mg-l-10 text-wrap">
+              @if (answerLink(item, $index); as route) {
+                <a [routerLink]="route">{{ answerText(item, $index) }}</a>
+              } @else {
+                {{ answerText(item, $index) }}
+              }
+            </span>
           }
           @if (item.items?.length) {
             <ul class="list-unstyled mg-l-20 mg-t-5">
