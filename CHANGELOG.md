@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.16](https://github.com/jwilleke/yourphr/compare/v3.30.15...v3.30.16) (2026-12-31)
+
+__Record cards show the names of the clinical records they refer to.__
+
+### Features
+
+- __Clinical reference names__ ([#1277](https://github.com/jwilleke/yourphr/issues/1277), part of [#280](https://github.com/jwilleke/yourphr/issues/280)): record cards name stored observations, conditions, reports, procedures, allergies, immunizations, devices and documents when the referring record does not include a display name.
+
 ## [3.30.15](https://github.com/jwilleke/yourphr/compare/v3.30.14...v3.30.15) (2026-12-31)
 
 __Clinician and clinician role cards show the qualifications and contact details that were recorded.__

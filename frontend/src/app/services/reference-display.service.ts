@@ -12,7 +12,7 @@ import {resourceTypeLabel} from '../pipes/resource-type-label.pipe';
 const RELATIVE_REFERENCE = /^([A-Z][A-Za-z]+)\/([^/#]+)$/;
 
 // The types whose records say, in their own fields, what a person would call them.
-const RESOLVABLE_TYPES = ['Patient', 'Practitioner', 'PractitionerRole', 'RelatedPerson', 'Organization', 'Location', 'Encounter', 'Medication'];
+const RESOLVABLE_TYPES = ['Patient', 'Practitioner', 'PractitionerRole', 'RelatedPerson', 'Organization', 'Location', 'Encounter', 'Medication', 'Observation', 'Condition', 'DiagnosticReport', 'Procedure', 'ServiceRequest', 'AllergyIntolerance', 'Immunization', 'Device', 'DocumentReference'];
 
 // Person references show the stored person's name even when the referring record sent an inline
 // display, which can be only a role such as "Physician".
@@ -50,6 +50,22 @@ function humanNameFrom(names: any): string {
   return name ? formatHumanName(name) : '';
 }
 
+/** First non-empty text recorded by one or more FHIR concepts, in priority order. */
+function firstRecordedText(...concepts: any[]): string {
+  for (const concept of concepts) {
+    if (typeof concept === 'string') {
+      if (concept.trim()) { return concept.trim(); }
+      continue;
+    }
+    if (!concept || typeof concept !== 'object') { continue; }
+    const coding = Array.isArray(concept.coding) ? concept.coding : [];
+    const candidates = [concept.text, ...coding.map((c: any) => c?.display), ...coding.map((c: any) => c?.code)];
+    const found = candidates.find((c: any) => typeof c === 'string' && c.trim());
+    if (found) { return found.trim(); }
+  }
+  return '';
+}
+
 /**
  * What a person would call the record a reference points at, read only from that record's own
  * fields — a Patient's or clinician's name, an organization's or place's name, a visit's
@@ -62,12 +78,30 @@ export function referenceLabelFromResource(raw: any): string {
     case 'Practitioner':
     case 'RelatedPerson':
       return humanNameFrom(raw.name);
-    case 'Medication': {
-      const coding = Array.isArray(raw.code?.coding) ? raw.code.coding : [];
-      const candidates = [raw.code?.text, ...coding.map((c: any) => c?.display), ...coding.map((c: any) => c?.code)];
-      const found = candidates.find((c: any) => typeof c === 'string' && c.trim());
-      return found ? found.trim() : '';
-    }
+    case 'Medication':
+    case 'Observation':
+    case 'Condition':
+    case 'DiagnosticReport':
+    case 'Procedure':
+    case 'ServiceRequest':
+      return firstRecordedText(raw.code);
+    case 'AllergyIntolerance':
+      return firstRecordedText(raw.code, raw.substance);
+    case 'Immunization':
+      return firstRecordedText(raw.vaccineCode);
+    case 'Device':
+      return firstRecordedText(
+        raw.displayName,
+        ...(Array.isArray(raw.deviceName) ? raw.deviceName.map((n: any) => n?.name) : []),
+        ...(Array.isArray(raw.name) ? raw.name.map((n: any) => n?.value) : []),
+        raw.type,
+      );
+    case 'DocumentReference':
+      return firstRecordedText(
+        typeof raw.description === 'string' ? raw.description : '',
+        ...(Array.isArray(raw.content) ? raw.content.map((c: any) => typeof c?.attachment?.title === 'string' ? c.attachment.title : '') : []),
+        raw.type,
+      );
     case 'PractitionerRole':
       return typeof raw.practitioner?.display === 'string' ? raw.practitioner.display.trim() : '';
     case 'Organization':
