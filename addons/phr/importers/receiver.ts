@@ -19,7 +19,9 @@
  */
 import type { ActorContext, Decision, IceItem, IceReceiver, OriginalKeep, ReceiveInfo, ReceiveOutcome } from '@jwilleke/ngdpbase-types';
 import type { PhrCaller, PhrManager } from '../managers/PhrManager.js';
+import { StoreError } from '../managers/PhrRecordStore.js';
 import type { HealthRecordsOn } from '../preferences.js';
+import { PHR_WEARABLE_KIND } from '../managers/wearables.js';
 import { PHR_FILE_KIND, type PhrFileData } from './shims.js';
 import { DICOM_TYPE, DOCUMENT_TYPES, PHR_DOCUMENT_KIND, documentReference, isDicom, dicomFilename, type PhrDocumentData } from './documents.js';
 
@@ -72,7 +74,7 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
   return {
     name: 'health-records',
     label: 'Health records',
-    accepts: [PHR_FILE_KIND, PHR_DOCUMENT_KIND],
+    accepts: [PHR_FILE_KIND, PHR_DOCUMENT_KIND, PHR_WEARABLE_KIND],
     // `types` (ngdpbase#2061): core lets exactly these into the user's own
     // vault for a keep at upload; the site-wide upload list stays as it is.
     originals: { allowed: ['none', 'keep'], default: 'keep', types: KEPT_TYPES },
@@ -114,6 +116,17 @@ export function healthRecordsReceiver(deps: ReceiverDeps): IceReceiver {
         file = { resources: [documentReference(item.data as PhrDocumentData, info.original, item)], skippedEntries: 0 };
       }
       try {
+        if (item.kind === PHR_WEARABLE_KIND) {
+          const w = await phr.importWearables(caller, item.data);
+          const s = w.samples;
+          const message = s.created + ' new readings, ' + s.updated + ' updated, ' + s.unchanged + ' unchanged'
+            + (s.skipped ? ', ' + s.skipped + ' skipped' : '');
+          if (w.errors.length > 0 && s.created + s.updated + s.unchanged === 0) {
+            throw new StoreError(400, 'no wearable reading could be read: reading ' + (w.errors[0].index + 1) + ': ' + w.errors[0].reason);
+          }
+          const changed = s.created + s.updated + w.created + w.updated;
+          return changed > 0 ? { status: 'stored', message } : { status: 'duplicate', message };
+        }
         const r = await phr.importFile(caller, file, IMPORT_SOURCE_ID);
         const changed = r.created + r.updated;
         const message = `${r.created} new, ${r.updated} updated, ${r.unchanged} unchanged`

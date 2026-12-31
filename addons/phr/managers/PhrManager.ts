@@ -23,7 +23,9 @@ import type { ActorContext, AddonHost, AuditEvent, Decision, PermissionSubject }
 import { createHash } from 'node:crypto';
 import { PhrRecordStore, StoreError, type OwnerHandle, type StoredRecord } from './PhrRecordStore.js';
 import type { PhrFileData } from '../importers/shims.js';
-import { localiseRecords } from './localIds.js';
+import { localId, localiseRecords } from './localIds.js';
+import { isStoreUnavailable } from '../importers/wearable/samples.js';
+import { prepareWearables, writeWearables, WEARABLE_SOURCE, type WearableBatch } from './wearables.js';
 import type { SearchFilter } from './fhirIndex.js';
 import { NOTE_MAX_CHARS, NOTE_SOURCE, buildNote, isPatientNote, noteAbout, type NoteTarget } from './notes.js';
 import { NOT_RECORD_KINDS, kindName, recordDate, recordName, recordValue, shownAsRecord } from '../display.js';
@@ -38,6 +40,13 @@ export interface FileImportReport {
   skipped: number;
   /** Records the store refused as conflicting with what it holds. */
   conflicts: number;
+}
+
+export interface WearableImportReport extends FileImportReport {
+  /** Raw readings, each its own original. */
+  samples: { created: number; updated: number; unchanged: number; skipped: number };
+  /** Readings that were not valid, by position; never their content. */
+  errors: WearableBatch['errors'];
 }
 
 /**
@@ -473,6 +482,31 @@ export class PhrManager {
       }
     }
     return report;
+  }
+
+  /**
+   * Wearable readings, from an imported file or a direct upload (yourphr#994):
+   * the same normalization and the same door. Raw readings and the Observations
+   * derived from them are written in one transaction, for the caller only.
+   * A storage failure is a 503: nothing was written, and the same upload can be sent again.
+   */
+  async importWearables(caller: PhrCaller, raw: unknown): Promise<WearableImportReport> {
+    // Authorize and audit before telling the caller anything about the batch.
+    return this.access(caller, 'phr-write', { resourceType: 'records-import' }, (h) => {
+      const batch = prepareWearables(raw);
+      try {
+        return h.inTransaction(() => {
+          const origin = 'urn:yourphr:source:' + WEARABLE_SOURCE;
+          const written = writeWearables(h, batch, (id) => h.read('Observation', localId(origin, 'Observation', id))?.resource);
+          const report = this.writeFile(h, { resources: written.resources, skippedEntries: 0 }, WEARABLE_SOURCE);
+          if (report.conflicts > 0) throw new StoreError(409, 'a wearable record conflicts with an existing health record');
+          return { ...report, samples: written.samples, errors: batch.errors };
+        });
+      } catch (err) {
+        if (err instanceof StoreError || !isStoreUnavailable(err)) throw err;
+        throw new StoreError(503, 'the wearable readings could not be saved right now — send the same upload again later');
+      }
+    });
   }
 
   async remove(caller: PhrCaller, resourceType: string, id: string, owner?: string): Promise<boolean> {

@@ -1,12 +1,20 @@
 # Changelog
 
-## [3.30.7](https://github.com/jwilleke/yourphr/compare/v3.30.6...v3.30.7) (2026-12-31)
+## [3.30.8](https://github.com/jwilleke/yourphr/compare/v3.30.7...v3.30.8) (2026-12-31)
 
 __Record cards show the names of stored clinicians and medications.__
 
 ### Features
 
 - __Clinician and medication names from referenced records__ ([#1252](https://github.com/jwilleke/yourphr/issues/1252), part of [#280](https://github.com/jwilleke/yourphr/issues/280)): record cards show the stored practitioner's name, directly or through PractitionerRole, and resolve referenced medications, including in MedicationStatement titles.
+
+## [3.30.7](https://github.com/jwilleke/yourphr/compare/v3.30.6...v3.30.7) (2026-12-31)
+
+__The health-records add-on imports wearable readings.__
+
+### Features
+
+- __Wearable readings in the phr add-on__ ([#994](https://github.com/jwilleke/yourphr/issues/994)): a new import reader takes the JSON readings companion apps send, and direct uploads use the same processing. Raw readings and the daily and spot Observations made from them are stored together in the encrypted health database. The current yourPHR wearable intake shares this normalization code.
 
 ## [3.30.6](https://github.com/jwilleke/yourphr/compare/v3.30.5...v3.30.6) (2026-12-31)
 

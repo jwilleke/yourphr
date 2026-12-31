@@ -8,10 +8,12 @@ on:
   push:
     paths:
       - 'addons/phr/**'
+      - 'src/app/health/**'
       - '.github/workflows/phr-addon-ci.yml'
   pull_request:
     paths:
       - 'addons/phr/**'
+      - 'src/app/health/**'
 
 permissions:
   contents: read
