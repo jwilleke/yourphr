@@ -1,4 +1,6 @@
-import {ChangeDetectorRef, Component, Input, OnInit, ChangeDetectionStrategy} from '@angular/core';
+import {ChangeDetectorRef, Component, DestroyRef, Input, OnInit, ChangeDetectionStrategy, inject} from '@angular/core';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
+import {ReferenceDisplayService} from '../../../../services/reference-display.service';
 import {FhirCardComponentInterface} from '../../fhir-card/fhir-card-component-interface';
 import {TableRowItem, TableRowItemDataType} from '../../common/table/table-row-item';
 import {Router, RouterModule} from '@angular/router';
@@ -26,8 +28,27 @@ export class MedicationStatementComponent implements OnInit, FhirCardComponentIn
   resourceCodeSystem?: string;
 
   tableData: TableRowItem[] = []
+  private resolvedMedication = ''
+  private readonly referenceDisplay = inject(ReferenceDisplayService)
+  private readonly destroyRef = inject(DestroyRef)
+
+  /** The card's own title; when it has none, the name of the Medication it references. */
+  get title(): string | undefined {
+    const display = this.displayModel?.display
+    return (!display || display === 'unknown') && this.resolvedMedication ? this.resolvedMedication : display
+  }
 
   ngOnInit(): void {
+    const model = this.displayModel
+    const reference = model?.medication_reference?.reference
+    if (model && (!model.display || model.display === 'unknown') && reference) {
+      this.referenceDisplay.displayFor(model.source_id, reference)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((name) => {
+          this.resolvedMedication = name
+          this.changeRef.markForCheck()
+        })
+    }
     this.resourceCode = this.displayModel?.medication_codeable_concept?.code
     this.resourceCodeSystem = this.displayModel?.medication_codeable_concept?.system
 
