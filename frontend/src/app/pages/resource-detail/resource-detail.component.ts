@@ -9,6 +9,7 @@ import {FastenDisplayModel} from '../../../lib/models/fasten/fasten-display-mode
 import {Clipboard} from '@angular/cdk/clipboard';
 import {forkJoin, of} from 'rxjs';
 import {catchError, switchMap} from 'rxjs/operators';
+import {relatedRecordGroups, RelatedRecordsGroup} from './related_records';
 
 /**
  * Last breadcrumb label from fields present on the resource only (#448).
@@ -80,6 +81,35 @@ export class ResourceDetailComponent implements OnInit {
   displayModel: FastenDisplayModel = null
 
   constructor(private fastenApi: FastenApiService, private router: Router, private route: ActivatedRoute, private clipboard: Clipboard) {
+  }
+
+  relatedGroups: RelatedRecordsGroup[] = []
+  relatedError = ""
+  private routeGeneration = 0
+
+  loadRelated(): void {
+    const r = this.resource
+    const generation = this.routeGeneration
+    this.relatedGroups = []
+    this.relatedError = ""
+    // Nearly every record points at the patient; never expand a patient or a file.
+    if (!r || !r.source_resource_type || !r.source_resource_id || r.source_resource_type === 'Patient' || r.source_resource_type === 'Binary') return
+    this.fastenApi.getResourceGraph('MedicalHistory', [{
+      source_id: r.source_id,
+      source_resource_type: r.source_resource_type,
+      source_resource_id: r.source_resource_id,
+    }]).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: graph => {
+        if (generation !== this.routeGeneration || !this.resource) return
+        const roots = graph?.results?.[r.source_resource_type] || []
+        const root = roots.find(item => item.source_resource_id === r.source_resource_id)
+        this.relatedGroups = relatedRecordGroups(this.resource, root?.related_resources || [])
+      },
+      error: () => {
+        if (generation !== this.routeGeneration) return
+        this.relatedError = 'Could not load related records. Try again, or return to Explore.'
+      },
+    })
   }
 
   private manualSourceId = ""
@@ -250,6 +280,9 @@ export class ResourceDetailComponent implements OnInit {
         this.loading = true
         this.loadError = ''
         this.resource = null
+        this.routeGeneration++
+        this.relatedGroups = []
+        this.relatedError = ''
         this.manualSourceId = ""
         this.deleteError = ""
         this.resetEdit()
@@ -285,6 +318,7 @@ export class ResourceDetailComponent implements OnInit {
         }
 
         this.resourceTitle = resourceDetailCrumbTitle(resource, this.displayModel)
+        this.loadRelated()
 
         const raw = (resource?.resource_raw || {}) as Record<string, any>
         const subject = raw['subject'] || raw['patient']

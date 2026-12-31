@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.27](https://github.com/jwilleke/yourphr/compare/v3.30.26...v3.30.27) (2026-12-31)
+
+__The record detail page links to related records.__
+
+### Features
+
+- __Related records on the record detail page__ ([#1159](https://github.com/jwilleke/yourphr/issues/1159)): the page groups and links directly related procedures, notes, documents, and other records, including parent and child visits.
+
 ## [3.30.26](https://github.com/jwilleke/yourphr/compare/v3.30.25...v3.30.26) (2026-12-31)
 
 __Truncated PDF uploads are refused with instructions to get another copy.__

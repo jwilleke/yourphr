@@ -24,7 +24,8 @@ describe('ResourceDetailComponent deletion', () => {
     };
     source = {id: 'source-1', display: 'Added by you', platform_type: 'manual'};
     params = new BehaviorSubject(convertToParamMap({source_id: 'source-1', resource_id: 'obs-1'}));
-    api = jasmine.createSpyObj('FastenApiService', ['getResourceBySourceId', 'getSource', 'deleteResourceFhir']);
+    api = jasmine.createSpyObj('FastenApiService', ['getResourceBySourceId', 'getSource', 'deleteResourceFhir', 'getResourceGraph']);
+    api.getResourceGraph.and.returnValue(of({results: {}} as never));
     api.getSource.and.callFake(() => of(source));
     api.getResourceBySourceId.and.callFake(() => of(record));
     api.deleteResourceFhir.and.returnValue(of({success: true}));
