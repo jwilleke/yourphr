@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.19](https://github.com/jwilleke/yourphr/compare/v3.30.18...v3.30.19) (2026-12-31)
+
+__People can delete records they entered from the record detail page.__
+
+### Features
+
+- __Delete a patient-entered record__ ([#1283](https://github.com/jwilleke/yourphr/issues/1283), part of [#307](https://github.com/jwilleke/yourphr/issues/307)): the record detail page offers deletion after confirmation for records the person entered. Records from providers do not offer this action.
+
 ## [3.30.18](https://github.com/jwilleke/yourphr/compare/v3.30.17...v3.30.18) (2026-12-31)
 
 __Visit and immunization cards link to the places where care happened.__
