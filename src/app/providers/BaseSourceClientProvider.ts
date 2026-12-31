@@ -24,6 +24,8 @@ export interface FetchReport {
   updated: number;
   /** Already held and identical, so not written (yourphr#781). Optional: a client may not know. */
   unchanged?: number;
+  /** Older provider copies left out because a newer record is stored (yourphr#252). */
+  stale?: number;
   /** Pages fetched for this type, so a sync can budget across types (yourphr#759). */
   pages?: number;
   /** The per-type page budget ran out before the provider did; what arrived is kept. */

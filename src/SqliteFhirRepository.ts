@@ -35,6 +35,7 @@ import fhirpath from 'fhirpath';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import fhirpathR4Model from 'fhirpath/fhir-context/r4/index.js';
 import { randomUUID } from 'node:crypto';
+import { appLog } from './log/index.js';
 
 let definitionsLoaded = false;
 
@@ -100,6 +101,31 @@ function withoutStamps(r: Resource): Resource {
   const { versionId: _v, lastUpdated: _l, ...meta } = r.meta;
   return Object.keys(meta).length ? { ...r, meta } : (({ meta: _m, ...rest }) => rest as Resource)(r);
 }
+
+/** Compare records without provider version signals; lists of objects may arrive in a different order. */
+function sameProviderContent(a: Resource, b: Resource): boolean {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const items = v.map(walk);
+      if (v.length > 0 && v.every((x) => x !== null && typeof x === 'object' && !Array.isArray(x))) {
+        return items.map((x) => canonical(x)).sort();
+      }
+      return items;
+    }
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    }
+    return v;
+  };
+  const normalize = (r: Resource): string => {
+    const copy = { ...withoutStamps(r) } as unknown as Record<string, unknown>;
+    if ((copy.text as { status?: string } | undefined)?.status === 'generated') delete copy.text;
+    return canonical(walk(copy));
+  };
+  return normalize(a) === normalize(b);
+}
+
+const providerValue = (v: unknown): string | null => typeof v === 'string' && v !== '' ? v : null;
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -242,6 +268,15 @@ export class SqliteFhirRepository extends FhirRepository {
       );
       CREATE INDEX IF NOT EXISTS idx_text_rowids_user ON text_rowids (user_id);
     `);
+    // The provider's own signals, as sent (yourphr#252). content keeps this store's version stamps.
+    const addSignals = this.db.transaction(() => {
+      const columns = this.db.prepare("SELECT name FROM pragma_table_info('resources')").all() as { name: string }[];
+      for (const column of ['source_version_id', 'source_last_updated']) {
+        if (!columns.some((c) => c.name === column)) this.db.exec('ALTER TABLE resources ADD COLUMN ' + column + ' TEXT');
+      }
+    });
+    const existingSignals = this.db.prepare("SELECT name FROM pragma_table_info('resources') WHERE name IN ('source_version_id', 'source_last_updated')").all();
+    if (existingSignals.length < 2) addSignals();
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -424,12 +459,12 @@ export class SqliteFhirRepository extends FhirRepository {
    * byte-identical to the one before it is not a version. `changed` is false when nothing was
    * written; the caller reports it as unchanged rather than updated.
    */
-  async upsertIfChanged<T extends Resource>(resource: T): Promise<{ resource: WithId<T>; changed: boolean }> {
+  async upsertIfChanged<T extends Resource>(resource: T, patientEdit = false): Promise<{ resource: WithId<T>; changed: boolean; stale?: boolean }> {
     if (!resource.id) {
       throw new Error('upsertIfChanged requires an id');
     }
-    const { stored, changed } = this.writeResource(resource as WithId<T>, { skipUnchanged: true });
-    return { resource: stored, changed };
+    const { stored, changed, stale } = this.writeResource(resource as WithId<T>, { skipUnchanged: true, patientEdit });
+    return { resource: stored, changed, ...(stale ? { stale: true } : {}) };
   }
 
   /**
@@ -441,7 +476,7 @@ export class SqliteFhirRepository extends FhirRepository {
    */
   static readonly COLLISION = 'cross-source id collision';
 
-  private writeResource<T extends Resource>(resource: WithId<T>, options: { skipUnchanged?: boolean } = {}): { stored: WithId<T>; changed: boolean } {
+  private writeResource<T extends Resource>(resource: WithId<T>, options: { skipUnchanged?: boolean; patientEdit?: boolean } = {}): { stored: WithId<T>; changed: boolean; stale?: boolean } {
     const versionId = this.generateId();
     const lastUpdated = new Date().toISOString();
     const stored = {
@@ -453,18 +488,64 @@ export class SqliteFhirRepository extends FhirRepository {
     const source = this.sourceId ?? '';
 
     let unchanged: WithId<T> | undefined;
+    let stale = false;
+    let fallbackWrite = false;
+    const incomingVersion = providerValue(resource.meta?.versionId);
+    const incomingUpdated = providerValue(resource.meta?.lastUpdated);
     const tx = this.db.transaction(() => {
       if (options.skipUnchanged) {
         const held = this.db
-          .prepare('SELECT source_id, deleted, content FROM resources WHERE resource_type = ? AND id = ? AND user_id = ?')
-          .get(stored.resourceType, stored.id, this.userId ?? '') as { source_id: string; deleted: number; content: string } | undefined;
-        // Same source, not deleted, same content: nothing to write. A different source falls
-        // through to the collision rule below; a deleted record is being brought back, which is a change.
-        if (held && held.deleted === 0 && held.source_id === source) {
+          .prepare('SELECT source_id, deleted, content, source_version_id, source_last_updated FROM resources WHERE resource_type = ? AND id = ? AND user_id = ?')
+          .get(stored.resourceType, stored.id, this.userId ?? '') as {
+            source_id: string; deleted: number; content: string;
+            source_version_id: string | null; source_last_updated: string | null;
+          } | undefined;
+        // Same source, not deleted: decide with the provider's own version signals (yourphr#252).
+        // A different source falls through to the collision rule below; a deleted record is being
+        // brought back, which is a change.
+        if (held && held.deleted === 0 && held.source_id === source && !options.patientEdit) {
+          const previous = JSON.parse(held.content) as WithId<T>;
+          const oldTime = held.source_last_updated ? Date.parse(held.source_last_updated) : NaN;
+          const newTime = incomingUpdated ? Date.parse(incomingUpdated) : NaN;
+          let same: boolean;
+          let old = false;
+          if (Number.isFinite(oldTime) && Number.isFinite(newTime) && newTime < oldTime) {
+            // An older copy must not replace a newer one, whether or not the provider also sent versionId.
+            same = false;
+            old = true;
+          } else if (incomingVersion && held.source_version_id) {
+            same = incomingVersion === held.source_version_id;
+            // A different provider version with exactly the same data needs no second history copy.
+            if (!same && sameProviderContent(previous, stored)) same = true;
+          } else if (incomingUpdated && held.source_last_updated && Number.isFinite(oldTime) && Number.isFinite(newTime)
+                     && !incomingVersion && !held.source_version_id) {
+            same = newTime === oldTime || sameProviderContent(previous, stored);
+          } else {
+            same = sameProviderContent(previous, stored);
+            if (!same && (!incomingUpdated || !held.source_last_updated)) {
+              fallbackWrite = true;
+            }
+          }
+          if (old) {
+            unchanged = previous;
+            stale = true;
+            return;
+          }
+          if (same) {
+            // Seen again, unchanged: move "last confirmed" (the row's last_updated, which provenance
+            // reads) and remember any provider signals. No new version, no history copy, no re-index.
+            const hasSignal = incomingVersion !== null || incomingUpdated !== null;
+            this.db
+              .prepare('UPDATE resources SET last_updated = ?, source_version_id = ?, source_last_updated = ? WHERE resource_type = ? AND id = ? AND user_id = ?')
+              .run(lastUpdated, hasSignal ? incomingVersion : held.source_version_id,
+                hasSignal ? incomingUpdated : held.source_last_updated,
+                stored.resourceType, stored.id, this.userId ?? '');
+            unchanged = previous;
+            return;
+          }
+        } else if (held && held.deleted === 0 && held.source_id === source && options.patientEdit) {
           const previous = JSON.parse(held.content) as WithId<T>;
           if (sameContent(previous, stored)) {
-            // Seen again, unchanged: move "last confirmed" (the row's last_updated, which provenance
-            // reads) and nothing else. No new version, no history copy, no re-index.
             this.db
               .prepare('UPDATE resources SET last_updated = ? WHERE resource_type = ? AND id = ? AND user_id = ?')
               .run(lastUpdated, stored.resourceType, stored.id, this.userId ?? '');
@@ -489,16 +570,21 @@ export class SqliteFhirRepository extends FhirRepository {
 
       this.db
         .prepare(
-          `INSERT INTO resources (resource_type, id, user_id, source_id, version_id, last_updated, deleted, content)
-           VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+          `INSERT INTO resources (resource_type, id, user_id, source_id, version_id, last_updated, deleted, content, source_version_id, source_last_updated)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
            ON CONFLICT (resource_type, id, user_id) DO UPDATE SET
              source_id = excluded.source_id,
              version_id = excluded.version_id,
              last_updated = excluded.last_updated,
              deleted = 0,
-             content = excluded.content`
+             content = excluded.content,
+             source_version_id = CASE WHEN ? AND resources.source_id = excluded.source_id AND resources.deleted = 0 THEN resources.source_version_id ELSE excluded.source_version_id END,
+             source_last_updated = CASE WHEN ? AND resources.source_id = excluded.source_id AND resources.deleted = 0 THEN resources.source_last_updated ELSE excluded.source_last_updated END`
         )
-        .run(stored.resourceType, stored.id, this.userId ?? '', source, versionId, lastUpdated, content);
+        .run(stored.resourceType, stored.id, this.userId ?? '', source, versionId, lastUpdated, content,
+          options.skipUnchanged && !options.patientEdit ? incomingVersion : null,
+          options.skipUnchanged && !options.patientEdit ? incomingUpdated : null,
+          options.patientEdit ? 1 : 0, options.patientEdit ? 1 : 0);
       this.db
         .prepare(
           `INSERT INTO resource_history (resource_type, id, user_id, version_id, last_updated, content)
@@ -511,6 +597,13 @@ export class SqliteFhirRepository extends FhirRepository {
     });
     tx();
 
+    if (stale && unchanged) {
+      appLog.info('Skipped an older provider copy of ' + resource.resourceType + '; kept the stored record.');
+      return { stored: unchanged, changed: false, stale: true };
+    }
+    if (fallbackWrite) {
+      appLog.debug('Applied a changed ' + resource.resourceType + ' without comparable provider timestamps.');
+    }
     return unchanged ? { stored: unchanged, changed: false } : { stored, changed: true };
   }
 

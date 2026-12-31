@@ -412,8 +412,21 @@ export class SqliteRecordsProvider extends BaseRecordsProvider {
         const previous = repo.sourceId;
         repo.sourceId = sourceId;
         let changed: boolean;
+        let stale: boolean | undefined;
         try {
-          ({ changed } = await repo.upsertIfChanged(resource));
+          ({ changed, stale } = await repo.upsertIfChanged(resource));
+        } finally {
+          repo.sourceId = previous;
+        }
+        return !existed ? 'created' : stale ? 'stale' : changed ? 'updated' : 'unchanged';
+      },
+      upsertPatientEdit: async (resource) => {
+        const existed = await this.read(userId, resource.resourceType, resource.id ?? '');
+        const previous = repo.sourceId;
+        repo.sourceId = sourceId;
+        let changed: boolean;
+        try {
+          ({ changed } = await repo.upsertIfChanged(resource, true));
         } finally {
           repo.sourceId = previous;
         }

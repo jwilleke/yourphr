@@ -189,8 +189,10 @@ export class RecordsManager extends BaseManager {
     const confirmed = { ...resource, meta: { ...(resource.meta ?? {}), ...(kept.length ? { tag: kept } : { tag: undefined }) } };
     // Written back where it already lives. Confirming is not authoring: a record does not change
     // which source it came from because someone agreed with it.
-    const outcome = await this.writer(ctx, stored.sourceId).upsert(confirmed as Resource);
-    return { id: stored.id, outcome };
+    // Confirming is a local change: the stored meta is this server's, not the provider's.
+    const writer = this.writer(ctx, stored.sourceId);
+    const outcome = writer.upsertPatientEdit ? await writer.upsertPatientEdit(confirmed as Resource) : await writer.upsert(confirmed as Resource);
+    return { id: stored.id, outcome: outcome === 'stale' ? 'unchanged' : outcome };
   }
 
   /**
@@ -897,8 +899,10 @@ export class RecordsManager extends BaseManager {
     const held = await this.provider.read(this.who(ctx), type, id);
     const target = held && held.sourceId !== '' && (await sources.isManual(ctx, held.sourceId)) ? held.sourceId : `source-${(await sources.manualSource(ctx)).id}`;
     // What the patient writes is PGHD, and says so wherever the record travels (yourphr#806).
-    const outcome = await this.writer(ctx, target).upsert(withPghdTag(resource as never) as Resource);
-    return { id, outcome };
+    const writer = this.writer(ctx, target);
+    const tagged = withPghdTag(resource as never) as Resource;
+    const outcome = writer.upsertPatientEdit ? await writer.upsertPatientEdit(tagged) : await writer.upsert(tagged);
+    return { id, outcome: outcome === 'stale' ? 'unchanged' : outcome };
   }
 
   /**
@@ -933,7 +937,7 @@ export class RecordsManager extends BaseManager {
     const id = (resource as { id?: unknown }).id;
     if (typeof id !== 'string' || id.trim() === '') throw new ApiError(400, 'the resource needs an id');
     const outcome = await this.writer(ctx, sourceId).upsert(await this.asDeviceReading(ctx, sourceId, resource));
-    return { id, outcome };
+    return { id, outcome: outcome === 'stale' ? 'unchanged' : outcome };
   }
 
   /**

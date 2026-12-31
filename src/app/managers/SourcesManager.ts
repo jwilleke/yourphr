@@ -182,7 +182,8 @@ export function uploadSummary(r: UploadReport): string {
   if (r.updated > 0) parts.push(`Updated ${plural(r.updated, 'record', 'records')} you already had from this file.`);
   if (r.created === 0 && r.updated === 0 && r.unchanged > 0) parts.push(`You already had ${r.unchanged === 1 ? 'the 1 record' : `all ${r.unchanged} records`} in this file; nothing changed.`);
   else if (r.unchanged > 0) parts.push(`${plural(r.unchanged, 'record was', 'records were')} already up to date.`);
-  if (r.created === 0 && r.updated === 0 && r.unchanged === 0) parts.push('Nothing new was added.');
+  if (r.stale) parts.push(r.stale === 1 ? '1 older record was left out because a newer copy is already stored.' : r.stale + ' older records were left out because newer copies are already stored.');
+  if (r.created === 0 && r.updated === 0 && r.unchanged === 0 && !r.stale) parts.push('Nothing new was added.');
   if (r.collisions > 0) parts.push(`${plural(r.collisions, 'record was', 'records were')} left out because another of your connected sources already has ${r.collisions === 1 ? 'it' : 'them'}.`);
   if (r.skipped > 0) parts.push(`${plural(r.skipped, 'part', 'parts')} of the file could not be read and ${r.skipped === 1 ? 'was' : 'were'} skipped.`);
   return parts.join(' ');
@@ -200,6 +201,8 @@ export interface UploadReport {
   collisions: number;
   /** Entries or lines that could not be read. */
   skipped: number;
+  /** Older copies left out because a newer record is already stored. */
+  stale?: number;
 }
 
 /**
@@ -676,7 +679,7 @@ export class SourcesManager extends BaseManager {
     } finally {
       this.options.events?.publish(source.userId, { event_type: 'source_complete', source_id: publicId });
     }
-    const data: UploadReport = { format, received: report.received, created: report.created, updated: report.updated, unchanged: report.unchanged, collisions: report.collisions.length, skipped: report.skipped.length };
+    const data: UploadReport = { ...(report.stale ? { stale: report.stale } : {}), format, received: report.received, created: report.created, updated: report.updated, unchanged: report.unchanged, collisions: report.collisions.length, skipped: report.skipped.length };
     this.log(`upload: source ${source.id} (${data.format}): received ${data.received}, created ${data.created}, updated ${data.updated}, unchanged ${data.unchanged}, collisions ${data.collisions}, skipped ${data.skipped}`);
     return { job, data };
   }
@@ -1214,6 +1217,7 @@ export class SourcesManager extends BaseManager {
       let created = 0;
       let updated = 0;
       let unchanged = 0;
+      let stale = 0;
       // Each type is fetched on its own (yourphr#753, Go parity). A real server refuses some types
       // routinely — Epic answers 403 for a type the app was not granted and 400 for a search it
       // will not run without a category — and one refusal used to abandon every type after it,
@@ -1248,7 +1252,7 @@ export class SourcesManager extends BaseManager {
           const references = await this.referencePass(ctx, source, accessToken, writer);
           const job = await this.recordJob(ctx, source, now, {
             received: all.received, created: all.created, updated: all.updated, unchanged: all.unchanged,
-            detail: [`fetched through Patient/$everything${all.truncated ? ' — stopped at the page cap, this provider has more than the budget allows' : ''}`, documents, references].filter(Boolean).join('; '),
+            detail: [`fetched through Patient/$everything${all.truncated ? ' — stopped at the page cap, this provider has more than the budget allows' : ''}`, documents, references, all.stale ? 'skipped ' + all.stale + ' older record(s); kept newer stored copies' : ''].filter(Boolean).join('; '),
           });
           return job;
         } catch (err) {
@@ -1270,6 +1274,7 @@ export class SourcesManager extends BaseManager {
           created += r.created;
           updated += r.updated;
           unchanged += r.unchanged ?? 0;
+          stale += r.stale ?? 0;
           pagesLeft -= r.pages ?? 0;
           if (r.truncated) notes.push(`${resourceType}: stopped at the page cap — this provider has more than the budget allows`);
           if (r.detail) notes.push(`${resourceType}: ${r.detail}`);
@@ -1284,6 +1289,7 @@ export class SourcesManager extends BaseManager {
         }
       }
       if (notFetched.length) notes.push(`the page budget ran out: ${notFetched.join(', ')} not fetched this cycle`);
+      if (stale > 0) notes.push('skipped ' + stale + ' older record(s); kept newer stored copies');
       const ok = !fatal && (succeeded > 0 || types.length === 0);
       // The documents behind the records just stored (yourphr#776). Skipped when the token was
       // refused — every request would be — and never part of whether the sync succeeded.

@@ -31,7 +31,9 @@ export interface RecordsWriter {
    * Upsert one resource for the bound account and source. Throws on a cross-source id collision.
    * 'unchanged' when the stored copy already says the same thing and nothing was written (yourphr#781).
    */
-  upsert(resource: Resource): Promise<'created' | 'updated' | 'unchanged'>;
+  upsert(resource: Resource): Promise<'created' | 'updated' | 'unchanged' | 'stale'>;
+  /** Save the patient's own edit without applying provider version signals. */
+  upsertPatientEdit?(resource: Resource): Promise<'created' | 'updated' | 'unchanged'>;
   exists(resourceType: string, id: string): Promise<boolean>;
   /**
    * Who holds a record, as this writer sees it (yourphr#776): `here` — under the source it is bound
