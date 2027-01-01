@@ -203,6 +203,9 @@ export function titleFor(resource: any): string {
     const relationship = resource.relationship?.text || resource.relationship?.coding?.[0]?.display || '';
     if (names !== '') return relationship !== '' ? names + ' (' + relationship + ')' : names;
   }
+  if (resource?.resourceType === 'Goal') {
+    return resource.description?.text || resource.description?.coding?.[0]?.display || '';
+  }
   if (resource?.resourceType === 'AllergyIntolerance') {
     const substance = resource.code?.text || resource.code?.coding?.[0]?.display || '';
     if (substance !== '') return `Allergy to ${substance}`;
@@ -224,6 +227,7 @@ export function titleFor(resource: any): string {
 }
 
 export function dateFor(resource: any): string | null {
+  if (resource?.resourceType === 'Goal') return resource.startDate || null;
   if (resource?.resourceType === 'FamilyMemberHistory' && resource.condition?.[0]?.onsetPeriod?.start) {
     return resource.condition[0].onsetPeriod.start;
   }

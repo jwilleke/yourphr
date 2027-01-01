@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.37](https://github.com/jwilleke/yourphr/compare/v3.30.36...v3.30.37) (2027-01-01)
+
+__People can record, correct and delete their own goals.__
+
+### Features
+
+- __Patient-reported goals__ ([#1269](https://github.com/jwilleke/yourphr/issues/1269), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores a goal as a FHIR R4 `Goal` expressed by the person. It keeps what the person wrote, waits for their review, and leaves provider records unchanged.
+
 ## [3.30.36](https://github.com/jwilleke/yourphr/compare/v3.30.35...v3.30.36) (2027-01-01)
 
 __People can record, correct and delete their own symptoms and lifestyle facts.__
