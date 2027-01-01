@@ -38,7 +38,8 @@ import {RecordsManager} from './app/managers/RecordsManager.js';
 import {SimpleRateLimiter} from './http/rate-limit.js';
 import {clientIp} from './framework/managers/SessionsManager.js';
 import {SqliteRecordsProvider} from './app/providers/SqliteRecordsProvider.js';
-import {PatientEntryError, buildPatientRecord, type PatientEntryRequest} from './patient-entry/index.js';
+import {PATIENT_ENTRY_SOURCE, PatientEntryError, buildPatientRecord, type PatientEntryRequest} from './patient-entry/index.js';
+import {isDocumentKind} from './patient-entry/document.js';
 import {backgroundJobShape} from './framework/managers/JobsManager.js';
 import {renderIpsHtml} from './ips/render.js';
 import {toWireMedication} from './medication/index.js';
@@ -206,6 +207,9 @@ export function titleFor(resource: any): string {
   if (resource?.resourceType === 'Coverage') {
     return resource.payor?.[0]?.display || resource.class?.[0]?.name || '';
   }
+  if (resource?.resourceType === 'DocumentReference' && resource.meta?.source === PATIENT_ENTRY_SOURCE) {
+    return resource.type?.text || '';
+  }
   if (resource?.resourceType === 'Goal') {
     return resource.description?.text || resource.description?.coding?.[0]?.display || '';
   }
@@ -230,6 +234,9 @@ export function titleFor(resource: any): string {
 }
 
 export function dateFor(resource: any): string | null {
+  if (resource?.resourceType === 'DocumentReference' && resource.meta?.source === PATIENT_ENTRY_SOURCE) {
+    return resource.context?.period?.start || resource.date || null;
+  }
   if (resource?.resourceType === 'Goal') return resource.startDate || null;
   if (resource?.resourceType === 'FamilyMemberHistory' && resource.condition?.[0]?.onsetPeriod?.start) {
     return resource.condition[0].onsetPeriod.start;
@@ -2092,9 +2099,14 @@ export function createYourPhrServer(options: ServerOptions) {
         // because a device id that is not theirs is a client mistake and must not become a record.
         const entry = body as PatientEntryRequest;
         const device = await engine.managers.records.deviceReference(ctx, entry.device ?? '', entry.device_name ?? '');
+        const now = new Date();
         let built;
         try {
-          built = buildPatientRecord(entry, new Date(), {subject: self.reference, device});
+          built = buildPatientRecord(entry, now, {subject: self.reference, device});
+          if (isDocumentKind(entry.kind) && entry.document !== undefined && entry.document !== null && entry.document !== '') {
+            const document = await engine.managers.records.patientDocument(ctx, entry.document);
+            built = buildPatientRecord(entry, now, {subject: self.reference, device, ...(document ? {document} : {})});
+          }
         } catch (err) {
           // The only refusal left: nothing was said at all.
           if (err instanceof PatientEntryError) {
