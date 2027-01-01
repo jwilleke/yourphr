@@ -34,7 +34,7 @@ describe('reading one file from a records download', () => {
     const files = {
       'Export/fhir/everything.json': JSON.stringify(bundle(patient, glucose(112))),
       'Export/fhir/Observation.ndjson': `${JSON.stringify(glucose(98))}\n\n`,
-      'Export/ccr/visit.xml': '<ContinuityOfCareRecord/>',
+      'Export/ccr/visit.xml': '<ContinuityOfCareRecord xmlns="urn:astm-org:CCR"><Body/></ContinuityOfCareRecord>',
       'Export/scans/letter.pdf': '%PDF-1.4',
       'Export/broken.json': '{ not json'
     };
@@ -42,7 +42,7 @@ describe('reading one file from a records download', () => {
     expect(read.map((f) => [f.path, f.kind])).toEqual([
       ['Export/fhir/everything.json', 'fhir'],
       ['Export/fhir/Observation.ndjson', 'fhir'],
-      ['Export/ccr/visit.xml', 'unsupported'],
+      ['Export/ccr/visit.xml', 'fhir'],
       ['Export/scans/letter.pdf', 'unsupported'],
       ['Export/broken.json', 'unreadable']
     ]);
@@ -59,7 +59,8 @@ describe('reading one file from a records download', () => {
     expect(shimFor(fileItem('a.json', bundle(patient)))?.name).toBe('fhir');
     expect(shimFor(fileItem('a.ndjson', `${JSON.stringify(glucose(1))}\n`))?.name).toBe('fhir');
     expect(shimFor(fileItem('a.json', { not: 'fhir' }))).toBeUndefined();
-    expect(shimFor(fileItem('visit.xml', '<ContinuityOfCareRecord/>'))).toBeUndefined();
+    expect(shimFor(fileItem('visit.xml', '<ContinuityOfCareRecord/>'))?.name).toBe('ccda');
+    expect(shimFor(fileItem('other.xml', '<Other/>'))).toBeUndefined();
     expect(shimFor(fileItem('letter.pdf', '%PDF-1.4'))).toBeUndefined();
   });
 });
@@ -80,7 +81,7 @@ describe('importing a file through PhrManager', () => {
 
   const download = (value: number, extra: Record<string, string> = {}) => ({
     'fhir/everything.json': JSON.stringify(bundle(patient, glucose(value))),
-    'ccr/visit.xml': '<ContinuityOfCareRecord/>',
+    'other/visit.xml': '<Other/>',
     ...extra
   });
 

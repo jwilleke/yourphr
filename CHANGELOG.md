@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.41](https://github.com/jwilleke/yourphr/compare/v3.30.40...v3.30.41) (2027-01-01)
+
+__The phr add-on imports older CCR (Continuity of Care Record) documents.__
+
+### Features
+
+- __CCR import__ ([#941](https://github.com/jwilleke/yourphr/issues/941), part of [#935](https://github.com/jwilleke/yourphr/issues/935)): the phr add-on converts CCR problems, medications, allergies, results, immunizations and procedures into FHIR records and keeps the original file as a DocumentReference. Codes and free-text dates are kept as stated.
+
 ## [3.30.40](https://github.com/jwilleke/yourphr/compare/v3.30.39...v3.30.40) (2027-01-01)
 
 __Damaged files uploaded on their own or imported into the phr records folder are flagged.__

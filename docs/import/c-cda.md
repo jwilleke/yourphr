@@ -70,6 +70,10 @@ YourPHR posts the raw document to the converter (the open-source [Metriport fhir
 - Uploads for the same patient go into the same source, so a re-upload updates records in place. A record another connected source already holds under the same id is left out and counted, never merged. The page says how many.
 - YourPHR can reach the converter's address and nothing else through this path. It follows no redirects, and the address never appears in the patient's browser ([`src/http/internal-service.ts`](../../src/http/internal-service.ts)).
 
+## Older CCR documents
+
+The phr add-on also reads the older CCR format (ASTM E2369). See [Importing CCR](./ccr.md).
+
 ## Troubleshooting
 
 | Message | Meaning |

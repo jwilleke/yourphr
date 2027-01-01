@@ -7,11 +7,12 @@ The phr add-on registers these readers with ngdpbase's import engine. The engine
 | FHIR JSON: one resource or a Bundle | `.json` | `phr.fhir` | Each FHIR resource, with references inside a Bundle rewritten to the stored records |
 | FHIR NDJSON: one resource or Bundle per line | `.ndjson` | `phr.fhir` | Each FHIR resource |
 | C-CDA (XML) | `.xml` | `phr.ccda` | The document converted to FHIR resources: patient, conditions, medications, allergies, immunizations, observations and others |
+| CCR (Continuity of Care Record, XML) | `.xml` | `phr.ccda` | Problems, medications, allergies, results, immunizations and procedures as the same FHIR resources as C-CDA, and a DocumentReference holding the original file ([CCR import](../../docs/import/ccr.md)) |
 | Documents and images: PDF, PNG, JPEG, GIF, WebP, DICOM | `.pdf`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.dcm`, `.dicom` | `phr.document` | A DocumentReference to the original file kept in the user's encrypted PHR vault. A DICOM file can also have no extension. |
 
 | Wearable readings: a JSON object with a `samples` list, as the yourPHR companion apps send it | `.json` | `phr.wearables` | Raw readings, and daily, sleep and spot Observations. HealthKit and Health Connect readings are mapped to LOINC and UCUM |
 
-CCR XML, CSV, plain text and generic JSON or XML are not converted to health records. A DICOM directory index (`DICOMDIR`) and imaging CD viewer files are not stored as images.
+CSV, plain text and generic JSON or XML are not converted to health records. A DICOM directory index (`DICOMDIR`) and imaging CD viewer files are not stored as images.
 
 ## What happens to records
 
@@ -24,7 +25,7 @@ CCR XML, CSV, plain text and generic JSON or XML are not converted to health rec
 
 ## Damaged files
 
-The readers for FHIR, C-CDA and documents refuse to create health records from a file that contains only or almost only zero bytes, or from an incomplete PDF or DICOM file. The import result names the file and the reason; copy or download the file again and import it again. DICOM images are checked by their structure, because a dark image can be mostly zero pixels. The import engine keeps originals before it reads a file, according to the person's choice; a kept original does not become a health record when the reader refuses it. Restoring a previously deleted document keeps that document as it was. Files that no phr reader recognises are still listed by the import engine as unreadable.
+The readers for FHIR, C-CDA, CCR and documents refuse to create health records from a file that contains only or almost only zero bytes, or from an incomplete PDF or DICOM file. The import result names the file and the reason; copy or download the file again and import it again. DICOM images are checked by their structure, because a dark image can be mostly zero pixels. The import engine keeps originals before it reads a file, according to the person's choice; a kept original does not become a health record when the reader refuses it. Restoring a previously deleted document keeps that document as it was. Files that no phr reader recognises are still listed by the import engine as unreadable.
 
 ## Removing and restoring documents
 

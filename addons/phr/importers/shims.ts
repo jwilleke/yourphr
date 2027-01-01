@@ -74,16 +74,19 @@ export function fhirShim(): IceShim {
   };
 }
 
-/** `phr.ccda`: a C-CDA document (Medplum's reader). CCR is yourphr#941. */
+/** `phr.ccda`: a C-CDA document (Medplum's reader) or a CCR document (./ccr.ts). */
 export function ccdaShim(): IceShim {
   return {
     name: 'ccda',
-    label: 'C-CDA documents (XML)',
+    label: 'C-CDA and CCR documents (XML)',
     direction: 'in',
     accepts: {
       extensions: ['.xml'],
       mediaTypes: ['application/xml', 'text/xml', 'application/hl7-cda+xml'],
-      canRead: (input) => xmlKind(head(input)) === 'ccda'
+      canRead: (input) => {
+        const kind = xmlKind(head(input));
+        return kind === 'ccda' || kind === 'ccr';
+      }
     },
     produces: PHR_FILE_KIND,
     receivers: [PHR_RECEIVER],

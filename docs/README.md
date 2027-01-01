@@ -13,6 +13,7 @@ Start with the section that fits what you're doing.
 | [Patient-facing UX principles](./guides/patient-ux-principles.md) | How patient-facing views should present records: clarity, context and control, without changing the facts or the raw FHIR |
 | [Connected devices](./devices/README.md) | Mobile device apps, and patient-entered implants |
 | [Importing C-CDA](./import/c-cda.md) | Uploading health summaries downloaded from a patient portal |
+| [Importing CCR](./import/ccr.md) | Importing older Continuity of Care Record XML documents with the phr add-on |
 
 ## Getting your records from providers
 
