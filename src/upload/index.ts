@@ -17,12 +17,15 @@
  * what comes back is a Bundle, which lands here like any other.
  */
 import { createHash } from 'node:crypto';
+import type { DamagedFile } from './integrity.js';
 import type { Resource } from '@medplum/fhirtypes';
 
 export interface ParsedUpload {
   resources: Resource[];
   /** Lines or entries that could not be read. Reported, never dropped without a word. */
   skipped: { reason: string; detail: string }[];
+  /** Files inside an archive that look damaged and should be copied again (yourphr#1300). */
+  damagedFiles?: DamagedFile[];
 }
 
 /** An upload this module cannot read at all — the whole file, not one entry. */
