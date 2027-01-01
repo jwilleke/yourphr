@@ -1,3 +1,4 @@
+import type { Goal, Provenance } from '@medplum/fhirtypes';
 import type { Encounter } from '@medplum/fhirtypes';
 import { VISIT_ORIGINAL_DATE } from '../patient-entry/visit.js';
 import type { Observation } from '@medplum/fhirtypes';
@@ -331,6 +332,122 @@ describe('editing and deleting patient-entered records through the routes', () =
     }
   });
 
+
+  it('creates, reviews, edits and deletes a patient-reported goal without touching a provider goal', async () => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    const provider = await stores.sources.add(ctx, { userId: 'alice', display: 'Synthetic clinic', fhirBaseUrl: 'https://clinic.example.test/fhir', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: 'fasten', environment: '' });
+    await stores.records.writer(ctx, 'source-' + provider.id).upsert({
+      resourceType: 'Goal', id: 'provider-goal', lifecycleStatus: 'active', description: { text: 'Synthetic daily walk' },
+      subject: { display: 'Synthetic patient' }, startDate: '2026-09-20',
+    });
+    const providerBefore = await stores.recordsProvider.read('alice', 'Goal', 'provider-goal');
+    const chart = async () => (await stores.engine.managers.records.list(ctx, 'Goal')).map((r) => r['source_resource_id']);
+
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'goal', name: '' })).status).toBe(400);
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'goal', name: 3 })).status).toBe(400);
+    const created = await call('POST', '/api/secure/resource/patient-entry', {
+      kind: 'goal', name: 'Synthetic daily walk', effective_date_time: '2026-09-20',
+      subject: { reference: 'Patient/someone-else' }, expressedBy: { reference: 'Patient/someone-else' },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(created.body.data.resource_type).toBe('Goal');
+    const id: string = created.body.data.source_resource_id;
+    const self = await stores.engine.managers.records.selfPatient(ctx);
+    const read = async () => {
+      const stored = await stores.recordsProvider.read('alice', 'Goal', id);
+      expect(stored?.sourceId).toBe(created.body.data.source_id);
+      expect(stored?.sourceId).not.toBe('source-' + provider.id);
+      expect(stored?.resource).toMatchObject({
+        resourceType: 'Goal', id, subject: { reference: self.reference }, expressedBy: { reference: self.reference },
+        meta: { source: PATIENT_ENTRY_SOURCE },
+      });
+      expect(tags(stored!.resource).filter((t) => t === PGHD)).toHaveLength(1);
+      return stored!.resource as unknown as Goal;
+    };
+    const provenance = async () => (await stores.recordsProvider.list('alice', { resourceType: 'Provenance' }))
+      .map((held) => held.resource as Provenance)
+      .filter((p) => p.target.some((t) => t.reference === 'Goal/' + id));
+
+    const first = await read();
+    expect(first).toMatchObject({ description: { text: 'Synthetic daily walk' }, startDate: '2026-09-20' });
+    expect(first.lifecycleStatus).toBeUndefined();
+    expect(created.body.data.needs_review.length).toBeGreaterThan(1);
+    expect(tags(first)).toContain(NEEDS_REVIEW);
+    expect(await chart()).toEqual(['provider-goal']);
+    const pending = (await stores.records.awaitingReview(ctx)).find((x) => x.source_resource_id === id);
+    expect(pending?.reasons).toEqual(created.body.data.needs_review);
+    expect(pending?.title).toBe('Synthetic daily walk');
+    expect(pending?.date).toBe('2026-09-20');
+
+    expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    expect(tags(await read())).not.toContain(NEEDS_REVIEW);
+    expect(await chart()).toContain(id);
+
+    const path = '/api/secure/resource/patient-entry/Goal/' + id;
+    const edited = await call('PUT', path, {
+      name: 'Synthetic longer walk', status: 'active', expressedBy: { reference: 'Patient/someone-else' },
+    });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    const after = await read();
+    expect(after).toMatchObject({ lifecycleStatus: 'active', description: { text: 'Synthetic longer walk' }, startDate: '2026-09-20' });
+    expect(after).not.toHaveProperty('_lifecycleStatus');
+    expect(tags(after)).toContain(NEEDS_REVIEW);
+    expect(await chart()).toEqual(['provider-goal']);
+    const history = await provenance();
+    expect(history.map((p) => p.activity?.coding?.[0]?.code).sort()).toEqual(expect.arrayContaining(['CREATE', 'UPDATE']));
+
+    const redated = await call('PUT', path, { name: 'Synthetic longer walk', status: 'completed', effective_date_time: '2026-10' });
+    expect(redated.status, JSON.stringify(redated.body)).toBe(200);
+    expect(await read()).toMatchObject({ lifecycleStatus: 'completed', startDate: '2026-10' });
+
+    const before = await stores.recordsProvider.read('alice', 'Goal', id);
+    expect((await call('PUT', path, { name: '' })).status).toBe(400);
+    expect((await call('PUT', path, { name: 'Synthetic longer walk', effective_date_time: 3 })).status).toBe(400);
+    expect((await call('PUT', path, { kind: 'allergy', name: 'Synthetic pollen' })).status).toBe(409);
+    expect((await call('PUT', path, { name: 'Changed' }, 'bob')).status).toBe(404);
+    expect((await call('DELETE', '/api/secure/resource/fhir/Goal/' + id, undefined, 'bob')).status).toBe(404);
+    expect(await stores.recordsProvider.read('alice', 'Goal', id)).toEqual(before);
+
+    expect((await call('PUT', '/api/secure/resource/patient-entry/Goal/provider-goal', { kind: 'goal', name: 'Changed' })).status).toBe(409);
+    expect((await call('DELETE', '/api/secure/resource/fhir/Goal/provider-goal')).status).toBe(409);
+    expect((await call('DELETE', '/api/secure/resource/fhir/Goal/' + id)).status).toBe(200);
+    expect(await stores.recordsProvider.read('alice', 'Goal', id)).toBeUndefined();
+    expect(await provenance()).toEqual([]);
+    expect(await stores.recordsProvider.read('alice', 'Goal', 'provider-goal')).toEqual(providerBefore);
+  });
+
+  it('keeps an absent or unreadable goal start date through an edit', async () => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    for (const date of [undefined, 'in the spring', '2026-02-30']) {
+      const created = await call('POST', '/api/secure/resource/patient-entry', {
+        kind: 'goal', name: 'Synthetic goal', status: 'active',
+        ...(date ? { effective_date_time: date } : {}),
+      });
+      expect(created.status, JSON.stringify(created.body)).toBe(200);
+      const id: string = created.body.data.source_resource_id;
+      const edited = await call('PUT', '/api/secure/resource/patient-entry/Goal/' + id, {
+        name: 'Synthetic corrected goal', status: 'active',
+      });
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+      const resource = edited.body.data.resource as Goal;
+      expect(resource.startDate).toBeUndefined();
+      if (date) {
+        expect(resource.startCodeableConcept).toEqual({ text: date });
+        expect(edited.body.data.needs_review).toHaveLength(2);
+      } else {
+        expect(resource.startCodeableConcept).toBeUndefined();
+        expect(edited.body.data.needs_review).toHaveLength(1);
+      }
+      const pending = (await stores.records.awaitingReview(ctx)).find((x) => x.source_resource_id === id);
+      expect(pending?.reasons).toEqual(edited.body.data.needs_review);
+
+      const dated = await call('PUT', '/api/secure/resource/patient-entry/Goal/' + id, {
+        name: 'Synthetic corrected goal', status: 'active', effective_date_time: '2026-09-21',
+      });
+      expect(dated.body.data.resource.startDate).toBe('2026-09-21');
+      expect(dated.body.data.resource).not.toHaveProperty('startCodeableConcept');
+    }
+  });
 
   it('creates, reviews, edits and deletes a patient-reported procedure without touching a provider procedure', async () => {
     const ctx = ApiContext.system('test', 'alice', stores.engine);

@@ -923,6 +923,7 @@ export class RecordsManager extends BaseManager {
       ['Immunization', ['immunization', 'immunizations']],
       ['Procedure', ['procedure', 'procedures']],
       ['FamilyMemberHistory', ['family-history', 'family_history', 'familymemberhistory']],
+      ['Goal', ['goal', 'goals']],
       ['Encounter', ['visit', 'visits', 'encounter']],
     ]);
     type EntryResource = {
@@ -934,6 +935,8 @@ export class RecordsManager extends BaseManager {
       effectiveDateTime?: string;
       recordedDate?: string;
       dateAsserted?: string;
+      startDate?: string;
+      startCodeableConcept?: { text?: string };
       occurrenceDateTime?: string;
       occurrenceString?: string;
       recorded?: string;
@@ -952,7 +955,7 @@ export class RecordsManager extends BaseManager {
     const marked = old.meta?.source === PATIENT_ENTRY_SOURCE
       || (old.meta?.tag ?? []).some((t) => t.system === RECORD_ORIGIN && (t.code === PGHD || t.code === 'patient-reported'));
     if (!kinds.has(resourceType) || !marked) {
-      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization, procedure, family history or visit you entered can be edited here');
+      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization, procedure, family history, visit or goal you entered can be edited here');
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'a patient entry is required');
     const entry = { ...(body as Record<string, unknown>) };
@@ -999,6 +1002,10 @@ export class RecordsManager extends BaseManager {
         request.relationship = old.relationship.text;
       }
     }
+    if (resourceType === 'Goal' && dateOmitted) {
+      const previous = old.startDate ?? old.startCodeableConcept?.text;
+      if (previous) request.effective_date_time = previous;
+    }
     const now = new Date();
     let built: BuiltRecord;
     try {
@@ -1034,7 +1041,7 @@ export class RecordsManager extends BaseManager {
         }
       }
     }
-    if (!lab && dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory' && resourceType !== 'Encounter') {
+    if (!lab && dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory' && resourceType !== 'Encounter' && resourceType !== 'Goal') {
       delete resource[dateField];
       const reason = 'this record still has no date; enter the date it refers to';
       built.review.push(reason);
