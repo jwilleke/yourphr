@@ -69,6 +69,8 @@
 .phr-accent-medications { --a: var(--phr-medications); --a-bg: var(--phr-medications-bg); }
 .phr-accent-allergies { --a: var(--phr-allergies); --a-bg: var(--phr-allergies-bg); }
 .phr-accent-immunizations { --a: var(--phr-immunizations); --a-bg: var(--phr-immunizations-bg); }
+.phr-accent-procedures { --a: var(--phr-newest); --a-bg: var(--phr-newest-bg); }
+.phr-accent-documents { --a: var(--phr-medications); --a-bg: var(--phr-medications-bg); }
 .phr-accent-other { --a: var(--phr-other); --a-bg: var(--phr-other-bg); }
 .phr-accent-newest { --a: var(--phr-newest); --a-bg: var(--phr-newest-bg); }
 .phr-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }

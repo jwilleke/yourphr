@@ -158,7 +158,20 @@ describe('widgets through the one door', () => {
     // A "no known allergy" statement is not counted as an allergy.
     expect(text).toContain('Allergies 0 active 1 record in all');
     expect(text).toContain('Immunizations 1 given 1 record in all');
+    // Procedures and Documents show their total, not an active count.
+    expect(text).toContain('Procedures 1 procedure');
+    expect(text).not.toContain('Procedures 0 active');
+    expect(text).toContain('Documents 0 documents');
+    expect(html).toContain('href="/view/my-health-records?section=procedures"');
     expect(html).toContain('href="/view/my-health-records?section=concerns&amp;status=active"');
+  });
+
+  it('glance: a kept document counts toward the Documents total', async () => {
+    const doc = { resourceType: 'DocumentReference', id: 'doc-glance', status: 'current', type: { text: 'Example letter' }, date: '2024-05-05' };
+    await phr.write(caller('alice'), doc, 'synthetic');
+    const text = visibleText(await run(glance(), alice));
+    expect(text).toContain('Documents 1 document');
+    expect(text).not.toContain('Documents 0 active');
   });
 
   it('newest records: grouped by month, undated last, record links to the dashboard page', async () => {

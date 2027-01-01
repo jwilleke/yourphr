@@ -50,8 +50,8 @@ export const SECTIONS: readonly SectionInfo[] = [
   { id: 'labs', label: 'Lab Results', question: 'What did my tests show?', one: 'lab result', many: 'lab results', built: false },
   { id: 'immunizations', label: 'Immunizations', question: 'Which vaccines have I had?', one: 'vaccination', many: 'vaccinations', built: true },
   { id: 'visits', label: 'Visits & Notes', question: 'When did I see someone?', one: 'visit', many: 'visits', built: false },
-  { id: 'procedures', label: 'Procedures', question: 'What was done to me?', one: 'procedure', many: 'procedures', built: false },
-  { id: 'documents', label: 'Documents', question: 'What papers do I have?', one: 'document', many: 'documents', built: false },
+  { id: 'procedures', label: 'Procedures', question: 'What was done to me?', one: 'procedure', many: 'procedures', built: true },
+  { id: 'documents', label: 'Documents', question: 'What papers do I have?', one: 'document', many: 'documents', built: true },
   { id: 'practitioners', label: 'Practitioners', question: 'Who looks after me?', one: 'care provider', many: 'care providers', built: false },
   { id: 'other', label: 'Everything else', question: 'What else is in my records?', one: 'other record', many: 'other records', built: true }
 ];
@@ -64,10 +64,12 @@ export function sectionInfo(id: string): SectionInfo | undefined {
 }
 
 /** Bump when placement() changes: rows placed by an older version are placed again at start. */
-export const PHR_SECTION_VERSION = 1;
+export const PHR_SECTION_VERSION = 2;
 
 /** Kinds that are not records of their own (a user's notes, Provenance): in no section. Kept in step with display.ts. */
 const UNPLACED = new Set(['Communication', 'Provenance']);
+
+const DOCUMENT_KINDS = new Set(['DocumentReference', 'Composition', 'Media', 'Binary']);
 
 const MEDICATION_KINDS = new Set(['MedicationRequest', 'MedicationStatement', 'MedicationDispense', 'MedicationAdministration', 'Medication']);
 
@@ -221,6 +223,8 @@ export function sectionOf(resource: Json): SectionId | null {
   if (MEDICATION_KINDS.has(type)) return 'medications';
   if (type === 'AllergyIntolerance') return 'allergies';
   if (type === 'Immunization') return 'immunizations';
+  if (type === 'Procedure') return 'procedures';
+  if (DOCUMENT_KINDS.has(type)) return 'documents';
   return 'other';
 }
 
@@ -424,6 +428,28 @@ function conditionDetail(r: Raw): string | undefined {
 }
 
 /** What a row says: the record's name, phr's words for its state and date. */
+function procedureStatus(r: Raw): string | undefined {
+  const s = str(r.status).toLowerCase();
+  if (!s) return undefined;
+  const words: Record<string, string> = {
+    preparation: 'being prepared', 'in-progress': 'in progress', 'not-done': 'not done',
+    'on-hold': 'on hold', stopped: 'stopped', completed: 'completed',
+    'entered-in-error': 'withdrawn by your provider', unknown: 'status not stated'
+  };
+  return words[s] ?? s;
+}
+
+function documentStatus(r: Raw): string | undefined {
+  const s = str(r.status).toLowerCase();
+  if (!s) return undefined;
+  const words: Record<string, string> = {
+    current: 'current', superseded: 'replaced by a newer document',
+    'entered-in-error': 'withdrawn by your provider', preliminary: 'preliminary',
+    final: 'final', amended: 'amended'
+  };
+  return words[s] ?? s;
+}
+
 export function rowWords(resource: Json): RowWords {
   const r = resource as Raw;
   const type = str(r.resourceType);
@@ -434,6 +460,7 @@ export function rowWords(resource: Json): RowWords {
   else if (type === 'AllergyIntolerance') detail = allergyDetail(r);
   else if (type === 'Immunization') detail = immunizationDetail(r);
   else if (type === 'DocumentReference') detail = documentDetail(r);
+  else if (type === 'Procedure') detail = join(procedureStatus(r) ?? 'status not stated', recordDate(resource) ?? 'date not stated');
   else {
     detail = join(kindName(type, 1), recordValue(resource), recordDate(resource) ?? 'date not stated');
   }
@@ -511,7 +538,22 @@ export function detailFields(resource: Json): { label: string; value: string }[]
     add('Lot number', r.lotNumber);
     add('Expires', r.expirationDate);
     add('Dose', r.doseQuantity?.value !== undefined ? `${String(r.doseQuantity.value)} ${str(r.doseQuantity.unit)}` : '');
+  } else if (type === 'Procedure') {
+    add('Status', procedureStatus(r) ?? 'Not stated');
+    add('Why this status', conceptText(r.statusReason));
+    const period = asObj(r.performedPeriod);
+    if (period) {
+      add('Started', period.start);
+      add('Ended', period.end);
+    } else {
+      add('Date', str(r.performedDateTime) || str(r.performedString));
+    }
+    add('Why', (Array.isArray(r.reasonCode) ? r.reasonCode as unknown[] : []).map(conceptText).filter(Boolean).join(', '));
+    add('Body site', (Array.isArray(r.bodySite) ? r.bodySite as unknown[] : []).map(conceptText).filter(Boolean).join(', '));
+    add('Outcome', conceptText(r.outcome));
+    add('Performed by', (Array.isArray(r.performer) ? r.performer as Raw[] : []).map((p) => str(asObj(asObj(p)?.actor)?.display).trim()).filter(Boolean).join(', '));
   } else if (type === 'DocumentReference') {
+    add('Status', documentStatus(r));
     add('What it is', conceptText(r.type) || r.description);
     // The description too, when the type said what it is and the description says more.
     if (conceptText(r.type) && str(r.description).trim() !== '') add('Description', r.description);
@@ -523,7 +565,9 @@ export function detailFields(resource: Json): { label: string; value: string }[]
     add('File created', a?.creation);
     add('Care period started', asObj(asObj(r.context)?.period)?.start);
   } else {
+    if (DOCUMENT_KINDS.has(type)) add('Status', documentStatus(r));
     add('Date', recordDate(resource));
+    if (type === 'Binary') add('File type', r.contentType);
   }
   return out;
 }
@@ -668,6 +712,23 @@ export function recordStatus(resource: Json): RecordStatus {
   if (type === 'Immunization') {
     if (immunizationNotGiven(r)) return status('other', 'negative', 'Not given');
     return str(r.status).toLowerCase() === 'completed' ? status('finished', 'finished', 'Given') : unstated;
+  }
+  if (type === 'Procedure') {
+    const s = str(r.status).toLowerCase();
+    const word = procedureStatus(r);
+    if (!word || s === 'unknown') return unstated;
+    if (s === 'in-progress') return status('active', 'active', capital(word));
+    if (s === 'completed' || s === 'stopped') return status('finished', 'finished', capital(word));
+    if (s === 'not-done') return status('other', 'negative', capital(word));
+    return status('other', 'other', capital(word));
+  }
+  if (DOCUMENT_KINDS.has(type)) {
+    const s = str(r.status).toLowerCase();
+    const word = documentStatus(r);
+    if (!word || s === 'unknown') return unstated;
+    if (s === 'superseded') return status('finished', 'finished', capital(word));
+    if (s === 'current' || s === 'final' || s === 'amended') return status('active', 'active', capital(word));
+    return status('other', 'other', capital(word));
   }
   return unstated;
 }

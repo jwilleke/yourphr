@@ -84,6 +84,13 @@ export function createPhrGlancePlugin(phrRecords: Records, healthRecordsOn: Heal
 }
 
 function glanceTile(s: WidgetSection, esc: Esc): string {
+  // Procedures and documents are mostly past events and files: show their total.
+  if (s.id === 'procedures' || s.id === 'documents') {
+    const info = sectionInfo(s.id)!;
+    const style = SECTION_STYLE[s.id] ?? SECTION_STYLE.other!;
+    const count = s.count === 1 ? '1 ' + info.one : s.count.toLocaleString('en-US') + ' ' + info.many;
+    return '<li class="phr-glance-tile phr-accent-' + s.id + '"><a class="phr-glance-link" href="' + dashboardLink({ section: s.id }) + '">' + iconTile(style) + '<span class="phr-glance-label">' + esc(info.label) + '</span><span class="phr-glance-main">' + esc(count) + '</span></a></li>';
+  }
   const info = sectionInfo(s.id)!;
   const style = SECTION_STYLE[s.id] ?? SECTION_STYLE.other!;
   const b = bucketCounts(s.rows, viewOf);

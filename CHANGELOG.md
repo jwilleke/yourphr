@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.35](https://github.com/jwilleke/yourphr/compare/v3.30.34...v3.30.35) (2027-01-01)
+
+__The phr add-on health dashboard has Procedures and Documents sections.__
+
+### Features
+
+- __Procedures and documents on the phr dashboard__ ([#1310](https://github.com/jwilleke/yourphr/issues/1310), part of [#1095](https://github.com/jwilleke/yourphr/issues/1095)): procedures show their stated status, dates and details, and documents keep their file actions. Previously stored records move to these sections when the add-on starts, without changing the records themselves.
+
 ## [3.30.34](https://github.com/jwilleke/yourphr/compare/v3.30.33...v3.30.34) (2027-01-01)
 
 __People can record, correct and delete their own visits.__

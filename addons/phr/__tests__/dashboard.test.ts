@@ -14,7 +14,7 @@ import { createPhrRecordsPlugin } from '../plugins/PhrRecordsPlugin.js';
 import { healthRecordsOnFor } from '../preferences.js';
 import { documentReference } from '../importers/documents.js';
 import {
-  BUILT_SECTIONS, PHR_SECTION_VERSION, SECTIONS, detailFields, conditionTier, placement, rowWords, sectionOf, sourceWords, uploadedFileUrl
+  BUILT_SECTIONS, PHR_SECTION_VERSION, SECTIONS, detailFields, conditionTier, placement, recordStatus, rowWords, sectionOf, sourceWords, uploadedFileUrl
 } from '../sections.js';
 
 const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
@@ -74,7 +74,7 @@ const ALL = [fmhHealth, fmhHealthNoCode, fmhPersonal, fmhConflict, selfReported,
 describe('sections: where each record goes (pure)', () => {
   it('lists the sections in the live order, Vitals as its own section (Q2), Everything else last', () => {
     expect(SECTIONS.map((s) => s.label)).toEqual(['Medical Concerns', 'Patient Profile', 'Medications', 'Allergies', 'Vitals', 'Lab Results', 'Immunizations', 'Visits & Notes', 'Procedures', 'Documents', 'Practitioners', 'Everything else']);
-    expect(BUILT_SECTIONS.map((s) => s.id)).toEqual(['concerns', 'medications', 'allergies', 'immunizations', 'other']);
+    expect(BUILT_SECTIONS.map((s) => s.id)).toEqual(['concerns', 'medications', 'allergies', 'immunizations', 'procedures', 'documents', 'other']);
   });
 
   it('places the four slice-1 kinds and sends every other record to Everything else', () => {
@@ -87,7 +87,9 @@ describe('sections: where each record goes (pure)', () => {
     expect(sectionOf(noKnown)).toBe('allergies');
     expect(sectionOf(flu)).toBe('immunizations');
     expect(sectionOf(fmhHealth)).toBe('concerns');
-    for (const r of [lab, coverage, codeOnly, nothing, uploadedPdf]) expect(sectionOf(r)).toBe('other');
+    for (const r of [lab, coverage, nothing]) expect(sectionOf(r)).toBe('other');
+    expect(sectionOf(codeOnly)).toBe('procedures');
+    expect(sectionOf(uploadedPdf)).toBe('documents');
     expect(sectionOf({ resourceType: 'Communication', id: 'n' })).toBeNull();
     expect(sectionOf({ resourceType: 'Provenance', id: 'p' })).toBeNull();
   });
@@ -197,7 +199,7 @@ describe('the dashboard through the one door', () => {
     expect(d.recordTotal).toBe(ALL.length);
     expect(d.placedTotal).toBe(ALL.length);
     const counts = Object.fromEntries(d.sections.map((s) => [s.id, s.count]));
-    expect(counts).toEqual({ concerns: 7, medications: 3, allergies: 2, immunizations: 2, other: 7 });
+    expect(counts).toEqual({ concerns: 7, medications: 3, allergies: 2, immunizations: 2, procedures: 1, documents: 1, other: 5 });
     const listed = d.sections.flatMap((s) => s.rows.map((r) => `${r.resourceType}/${r.id}`));
     expect(listed.length).toBe(ALL.length);
     expect(new Set(listed).size).toBe(ALL.length);
@@ -262,7 +264,7 @@ describe('the dashboard through the one door', () => {
 
   it('shows plain words on every row, never a code, a FHIR kind name or an id', async () => {
     await writeAll(ALL);
-    for (const section of ['concerns', 'medications', 'allergies', 'immunizations', 'other']) {
+    for (const section of ['concerns', 'medications', 'allergies', 'immunizations', 'procedures', 'documents', 'other']) {
       const shown = visibleText(await view(alice, { section }));
       for (const code of ['E11.9', '38341003', '6b1e-uuid', '314076', '91936005', '716186003', '73761001', '0000-0']) expect(shown).not.toContain(code);
       for (const kind of ['MedicationRequest', 'AllergyIntolerance', 'Immunization', 'Observation', 'Condition', 'DocumentReference']) expect(shown).not.toMatch(new RegExp(`\\b${kind}\\b`));
@@ -330,7 +332,7 @@ describe('the dashboard through the one door', () => {
     await writeAll([uploadedPdf, lab]);
     const ref = `DocumentReference/${String(uploadedPdf.id)}`;
     const dash = await view(alice);
-    const other = sectionHtml(dash, 'other');
+    const other = sectionHtml(dash, 'documents');
     expect(other).toContain('href="/api/phr/files/att-0123abcd"');
     expect(other).toContain('>Open file</a>');
     expect(other).toContain(`href="?record=${encodeURIComponent(ref)}&amp;view=technical">Show raw data</a>`);
@@ -342,7 +344,7 @@ describe('the dashboard through the one door', () => {
     expect(found).toContain('Show raw data');
     // Only the kept file gets "Open file"; every row gets "Show raw data".
     expect((other.match(/>Open file</g) ?? []).length).toBe(1);
-    expect((other.match(/>Show raw data</g) ?? []).length).toBe(2);
+    expect((other.match(/>Show raw data</g) ?? []).length).toBe(1);
     const detail = await view(alice, { record: ref });
     expect(detail).toContain('>Open file</a>');
     expect(visibleText(detail)).toContain('PDF document: sample-report.pdf');
@@ -435,7 +437,7 @@ describe('the dashboard through the one door', () => {
   it('gives every card a 28px icon tile and every row a 16px icon, all hidden from screen readers and each beside a word', async () => {
     await writeAll(ALL);
     const dash = await view(alice);
-    for (const id of ['concerns', 'medications', 'allergies', 'immunizations', 'other']) {
+    for (const id of ['concerns', 'medications', 'allergies', 'immunizations', 'procedures', 'documents', 'other']) {
       const s = sectionHtml(dash, id);
       expect(s).toMatch(/<span class="phr-icon-tile" aria-hidden="true"><i class="fas fa-[a-z-]+"><\/i><\/span><h2 class="phr-card-title"/);
     }
@@ -638,6 +640,62 @@ describe('the dashboard through the one door', () => {
     expect(html).toContain('Showing 230 of 230');
   });
 
+  it('shows procedures with the status and dates the record states, withdrawing only entered-in-error ones', async () => {
+    const done = {
+      resourceType: 'Procedure', id: 'proc-done', status: 'completed', code: { text: 'Colonoscopy' },
+      performedDateTime: '2022-08-30', reasonCode: [{ text: 'Screening' }], bodySite: [{ text: 'Colon' }],
+      outcome: { text: 'No finding' }, performer: [{ actor: { display: 'Example Clinician' } }]
+    };
+    const negative = { resourceType: 'Procedure', id: 'proc-no', status: 'not-done', code: { text: 'Knee surgery' }, statusReason: { text: 'Patient declined' }, performedPeriod: { start: '2023-01-01', end: '2023-01-02' } };
+    const withdrawn = { resourceType: 'Procedure', id: 'proc-error', status: 'entered-in-error', code: { text: 'Incorrect procedure' }, performedDateTime: '2024-01-01' };
+    const blank = { resourceType: 'Procedure', id: 'proc-blank', code: { text: 'Example procedure' } };
+    expect(placement(done)).toEqual({ section: 'procedures', rank: 2, date: '2022-08-30' });
+    expect(rowWords(done)).toEqual({ title: 'Colonoscopy', titleFrom: 'stated', detail: 'completed, 2022-08-30' });
+    expect(detailFields(done)).toEqual([
+      { label: 'Status', value: 'completed' }, { label: 'Date', value: '2022-08-30' },
+      { label: 'Why', value: 'Screening' }, { label: 'Body site', value: 'Colon' },
+      { label: 'Outcome', value: 'No finding' }, { label: 'Performed by', value: 'Example Clinician' }
+    ]);
+    expect(recordStatus(negative)).toMatchObject({ bucket: 'other', shape: 'negative', label: 'Not done' });
+    expect(detailFields(negative)).toContainEqual({ label: 'Why this status', value: 'Patient declined' });
+    expect(detailFields(negative)).toContainEqual({ label: 'Started', value: '2023-01-01' });
+    expect(rowWords(blank).detail).toBe('status not stated, date not stated');
+    expect(recordStatus(blank).label).toBe('Not stated');
+    expect(rowWords(withdrawn).group).toBe('withdrawn');
+
+    await writeAll([done, negative, withdrawn, blank]);
+    const page = await view(alice, { section: 'procedures' });
+    expect(visibleText(page)).toContain('Colonoscopy');
+    expect(visibleText(page)).toContain('Not done');
+    expect(await view(bob, { section: 'procedures' })).not.toContain('Colonoscopy');
+    const detail = visibleText(await view(alice, { record: 'Procedure/proc-done' }));
+    expect(detail).toContain('Example Clinician');
+  });
+
+  it('lists every document kind under Documents and leaves other kinds in Everything else', async () => {
+    const docs = [
+      uploadedPdf,
+      { resourceType: 'Composition', id: 'comp-1', status: 'final', title: 'Summary of care', date: '2024-01-15' },
+      { resourceType: 'Media', id: 'media-1', status: 'completed', type: { text: 'Example image' } },
+      { resourceType: 'Binary', id: 'binary-1', contentType: 'application/pdf' },
+      { resourceType: 'DocumentReference', id: 'doc-old', status: 'superseded', description: 'Older report', date: '2020-01-01' }
+    ] as Record<string, unknown>[];
+    for (const d of docs) expect(sectionOf(d)).toBe('documents');
+    expect(sectionOf(coverage)).toBe('other');
+    expect(sectionOf({ resourceType: 'Communication' })).toBeNull();
+    expect(detailFields(docs[4]!)).toContainEqual({ label: 'Status', value: 'replaced by a newer document' });
+    expect(detailFields(docs[1]!)).toContainEqual({ label: 'Status', value: 'final' });
+    expect(detailFields(docs[3]!)).toContainEqual({ label: 'File type', value: 'application/pdf' });
+    await writeAll([...docs, coverage]);
+    const d = await phr.dashboard(caller('alice'), { perSection: 50 });
+    expect(d.sections.find((x) => x.id === 'documents')?.count).toBe(docs.length);
+    expect(d.sections.find((x) => x.id === 'other')?.count).toBe(1);
+    expect(d.placedTotal).toBe(d.recordTotal);
+    const html = visibleText(sectionHtml(await view(alice), 'documents'));
+    expect(html).toContain('Summary of care');
+    expect(html).toContain('Older report');
+  });
+
 });
 
 describe('placing records already stored (migration and refill)', () => {
@@ -794,6 +852,30 @@ describe('review of PR #1169: explicit negatives keep their meaning (row text an
     for (const url of ['/attachments/.', '/attachments/..', '/attachments/...', '/attachments/%2e%2e', '/attachments/.%2E']) expect(uploadedFileUrl(doc(url))).toBeUndefined();
     for (const url of ['/attachments/att-0123abcd', '/attachments/a..b', '/attachments/.hidden']) expect(uploadedFileUrl(doc(url))).toBe(url);
   });
+  it('moves previously stored procedures and documents out of Everything else without changing their content', () => {
+    const db = openAddonTestDatabase<Db & { close(): void }>('phr', { migrations: PHR_MIGRATIONS, ledgerTable: PHR_LEDGER_TABLE }, { slug: 'phr', defaults });
+    try {
+      const store = new PhrRecordStore(db);
+      const comp = { resourceType: 'Composition', id: 'comp-old', status: 'final', title: 'Summary', date: '2021-01-01' };
+      store.forOwner('urn:test:alice').put(codeOnly, 'synthetic');
+      store.forOwner('urn:test:alice').put(comp, 'synthetic');
+      store.forOwner('urn:test:bob').put(coverage, 'synthetic');
+      db.prepare("UPDATE phr_resources SET section = 'other', section_version = 1").run();
+      const content = () => db.prepare('SELECT owner, id, content FROM phr_resources ORDER BY owner, id').all();
+      const initial = content();
+      expect(store.refillSections(1)).toBe(3);
+      expect(db.prepare('SELECT resource_type, section FROM phr_resources ORDER BY resource_type').all()).toEqual([
+        { resource_type: 'Composition', section: 'documents' },
+        { resource_type: 'Coverage', section: 'other' },
+        { resource_type: 'Procedure', section: 'procedures' }
+      ]);
+      expect(content()).toEqual(initial);
+      expect(store.refillSections()).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
 });
 
 describe('review of PR #1169: refillSections and a corrupt row', () => {
