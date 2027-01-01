@@ -77,6 +77,7 @@ import { ATTACHMENT_OWNER_TYPES, FhirHttpError, REFERENCED_TYPES, attachmentRefs
 import { resourceTypesFromScopes } from '../../migrate/index.js';
 import { UploadFormatError, isCdaDocument, parseFhirUpload, patientOf, type ParsedUpload } from '../../upload/index.js';
 import { isZip, readZip } from '../../upload/zip.js';
+import { archiveFileProblem, damagedFilesMessage, type DamagedFile } from '../../upload/integrity.js';
 import type { Resource } from '@medplum/fhirtypes';
 
 declare module '../../framework/Engine.js' {
@@ -185,7 +186,10 @@ export function uploadSummary(r: UploadReport): string {
   if (r.stale) parts.push(r.stale === 1 ? '1 older record was left out because a newer copy is already stored.' : r.stale + ' older records were left out because newer copies are already stored.');
   if (r.created === 0 && r.updated === 0 && r.unchanged === 0 && !r.stale) parts.push('Nothing new was added.');
   if (r.collisions > 0) parts.push(`${plural(r.collisions, 'record was', 'records were')} left out because another of your connected sources already has ${r.collisions === 1 ? 'it' : 'them'}.`);
-  if (r.skipped > 0) parts.push(`${plural(r.skipped, 'part', 'parts')} of the file could not be read and ${r.skipped === 1 ? 'was' : 'were'} skipped.`);
+  const damaged = r.damagedFiles ?? [];
+  const skipped = Math.max(0, r.skipped - damaged.length);
+  if (skipped > 0) parts.push(`${plural(skipped, 'part', 'parts')} of the file could not be read and ${skipped === 1 ? 'was' : 'were'} skipped.`);
+  if (damaged.length > 0) parts.push(damagedFilesMessage(damaged));
   return parts.join(' ');
 }
 
@@ -203,6 +207,8 @@ export interface UploadReport {
   skipped: number;
   /** Older copies left out because a newer record is already stored. */
   stale?: number;
+  /** Files in an archive that look damaged, each with the reason. Copy these again (yourphr#1300). */
+  damagedFiles?: DamagedFile[];
 }
 
 /**
@@ -605,14 +611,14 @@ export class SourcesManager extends BaseManager {
     const prepared = await this.prepareUpload(ctx, upload, now);
     const name = prepared.filename || 'your file';
     void this.storeUpload(ctx, prepared, now).then(
-      ({ job, data }) => this.notifyUpload(ctx, job.outcome === 'success' ? 'success' : 'error', job.outcome === 'success' ? `${name} imported` : `Importing ${name} did not finish`,
-        job.outcome === 'success' ? uploadSummary(data) : `The import stopped part-way: ${job.error}. Upload the file again to finish; records already imported are kept.`),
+      ({ job, data }) => this.notifyUpload(ctx, job.outcome === 'success' ? (data.damagedFiles?.length ? 'warning' : 'success') : 'error', job.outcome === 'success' ? `${name} imported` : `Importing ${name} did not finish`,
+        job.outcome === 'success' ? uploadSummary(data) : `The import stopped part-way: ${job.error}. Upload the file again to finish; records already imported are kept.` + (prepared.parsed.damagedFiles?.length ? ' ' + damagedFilesMessage(prepared.parsed.damagedFiles) : '')),
       (err: Error) => { this.log(`upload: ${name} failed: ${err.message}`); return this.notifyUpload(ctx, 'error', `Importing ${name} did not finish`, `The import stopped: ${err.message}. Upload the file again to finish.`); },
     );
     return { source: sourceShape(prepared.source, undefined) };
   }
 
-  private async notifyUpload(ctx: ApiContext, level: 'success' | 'error', title: string, message: string): Promise<void> {
+  private async notifyUpload(ctx: ApiContext, level: 'success' | 'warning' | 'error', title: string, message: string): Promise<void> {
     if (!this.engine.has('notifications')) return;
     await this.engine.managers.notifications.createNotification({ type: 'system', level, targetUsers: [ctx.username], link: '/sources', title, message })
       .catch((err: Error) => this.log(`upload: notice not sent: ${err.message}`));
@@ -644,7 +650,7 @@ export class SourcesManager extends BaseManager {
       if (err instanceof UploadFormatError) throw new ApiError(400, `${filename || 'the file'} could not be imported: ${err.message}`, { error_code: 'upload_unreadable' });
       throw err;
     }
-    if (parsed.resources.length === 0) throw new ApiError(400, `${filename || 'the file'} holds no FHIR records`, { error_code: 'upload_empty' });
+    if (parsed.resources.length === 0) throw new ApiError(400, parsed.damagedFiles?.length ? (filename || 'the file') + ' could not be imported. ' + damagedFilesMessage(parsed.damagedFiles) : `${filename || 'the file'} holds no FHIR records`, { error_code: 'upload_empty' });
 
     if (format === DOCUMENT_FORMAT) {
       // A PDF, scan or image names no patient. It is the account holder's own (yourphr#737): the
@@ -679,7 +685,7 @@ export class SourcesManager extends BaseManager {
     } finally {
       this.options.events?.publish(source.userId, { event_type: 'source_complete', source_id: publicId });
     }
-    const data: UploadReport = { ...(report.stale ? { stale: report.stale } : {}), format, received: report.received, created: report.created, updated: report.updated, unchanged: report.unchanged, collisions: report.collisions.length, skipped: report.skipped.length };
+    const data: UploadReport = { ...(report.stale ? { stale: report.stale } : {}), format, received: report.received, created: report.created, updated: report.updated, unchanged: report.unchanged, collisions: report.collisions.length, skipped: report.skipped.length, ...(parsed.damagedFiles?.length ? { damagedFiles: parsed.damagedFiles } : {}) };
     this.log(`upload: source ${source.id} (${data.format}): received ${data.received}, created ${data.created}, updated ${data.updated}, unchanged ${data.unchanged}, collisions ${data.collisions}, skipped ${data.skipped}`);
     return { job, data };
   }
@@ -700,6 +706,12 @@ export class SourcesManager extends BaseManager {
     for (const entry of readZip(bytes, { maxTotalBytes: maxUnpackedBytes })) {
       const base = (entry.name.split('/').pop() ?? '').toLowerCase();
       if (base === '' || base.startsWith('.') || entry.name.startsWith('__MACOSX/')) continue;
+      const problem = archiveFileProblem(entry.name, entry.bytes);
+      if (problem) {
+        (out.damagedFiles ??= []).push({ filename: entry.name, reason: problem });
+        out.skipped.push({ reason: problem, detail: entry.name });
+        continue;
+      }
       let fhir: Buffer;
       // XML only when its root IS a ClinicalDocument: the viewer's stylesheet merely mentions one.
       const xml = entry.bytes.subarray(0, 64).toString('utf8').replace(/^\uFEFF/, '').trimStart().startsWith('<');
@@ -720,6 +732,7 @@ export class SourcesManager extends BaseManager {
         out.skipped.push({ reason: err.message, detail: entry.name });
       }
     }
+    if (documents === 0 && out.damagedFiles?.length) throw new UploadFormatError('the zip holds no health records this can read. ' + damagedFilesMessage(out.damagedFiles));
     if (documents === 0) throw new UploadFormatError('the zip holds no health records this can read — it should contain the C-CDA (.xml) or FHIR (.json) files your portal exported');
     const byKey = new Map<string, Resource>();
     const unkeyed: Resource[] = [];
