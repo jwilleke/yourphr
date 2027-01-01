@@ -15,7 +15,7 @@
 import { ApiError } from '../../framework/ApiContext.js';
 import { UploadFormatError } from '../../upload/index.js';
 import { documentBundle, sniffDocument } from '../../upload/documents.js';
-import { isIncompletePdf } from '../../upload/integrity.js';
+import { archiveFileProblem, isIncompletePdf } from '../../upload/integrity.js';
 import { BaseDocumentConverterProvider, type ConverterStatus } from './BaseDocumentConverterProvider.js';
 
 export const DOCUMENT_FORMAT_ID = 'document';
@@ -56,6 +56,11 @@ export class DocumentFileConverterProvider extends BaseDocumentConverterProvider
       if (isIncompletePdf(bytes)) {
         throw new UploadFormatError('the PDF is incomplete or damaged — copy or download it again');
       }
+    }
+    // Type comes from content. A complete PDF may have trailing zero padding; its end marker is checked above.
+    if (sniffDocument(bytes)?.contentType !== 'application/pdf') {
+      const problem = archiveFileProblem('', bytes);
+      if (problem) throw new UploadFormatError(problem + ' — copy or download it again');
     }
     return documentBundle(bytes, filename);
   }

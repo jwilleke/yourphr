@@ -22,7 +22,7 @@ const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json'
 const user = (username: string): ActorContext => ({ username, roles: ['reader'], isAuthenticated: true } as unknown as ActorContext);
 const caller = (username = 'alice'): PhrCaller => ({ subject: user(username), ipAddress: undefined, enforceDeny: async () => { throw new Error('refused'); } });
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
-const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n% synthetic delete test\n'), Buffer.alloc(64, 0x20)]);
+const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n% synthetic delete test\n'), Buffer.alloc(58, 0x20), Buffer.from('\n%%EOF')]);
 const file: IceItem = { kind: 'file', name: 'scan.pdf', bytes: PDF, mediaType: 'application/pdf' };
 const DOC = localId('urn:yourphr:source:folder', 'DocumentReference', `upload-doc-${sha256(PDF).slice(0, 40)}`);
 const local = (type: string, id: string, source = 'folder') => localId(`urn:yourphr:source:${source}`, type, id);

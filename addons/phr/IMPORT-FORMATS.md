@@ -22,6 +22,10 @@ CCR XML, CSV, plain text and generic JSON or XML are not converted to health rec
 - Original files are kept in the user's encrypted PHR vault by default; the user can choose not to keep them. A document needs its original, so it is refused when originals are not kept.
 - The receiver reports how many records are new, updated, unchanged, skipped or in conflict. Errors for unreadable files do not quote the file's content.
 
+## Damaged files
+
+The readers for FHIR, C-CDA and documents refuse to create health records from a file that contains only or almost only zero bytes, or from an incomplete PDF or DICOM file. The import result names the file and the reason; copy or download the file again and import it again. DICOM images are checked by their structure, because a dark image can be mostly zero pixels. The import engine keeps originals before it reads a file, according to the person's choice; a kept original does not become a health record when the reader refuses it. Restoring a previously deleted document keeps that document as it was. Files that no phr reader recognises are still listed by the import engine as unreadable.
+
 ## Removing and restoring documents
 
 The owner can choose __Remove document__ on a document's page in My Health Records ([#1168](https://github.com/jwilleke/yourphr/issues/1168)). The action needs the `phr-delete` permission and is recorded in the health-record audit log.

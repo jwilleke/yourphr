@@ -13,6 +13,7 @@
 import { createHash } from 'node:crypto';
 import { readCcda, xmlKind } from './ccda.js';
 import { isCdViewerJunk, isDicomDir } from './dicomCd.js';
+import { zeroFilledProblem } from './integrity.js';
 
 export type FolderFile =
   | { path: string; sha256: string; kind: 'fhir'; resources: Record<string, unknown>[]; skippedEntries: number; note?: string;
@@ -44,6 +45,8 @@ const ext = (path: string): string => (path.match(/\.([a-z0-9]+)$/i)?.[1] ?? '')
 /** Read one file's bytes into what it holds. */
 export function readFolderFile(path: string, bytes: Uint8Array): FolderFile {
   const sha256 = fingerprint(bytes);
+  const zero = zeroFilledProblem(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), undefined);
+  if (zero) return { path, sha256, kind: 'unreadable', reason: zero + ' — copy or download it again' };
   if (isCdViewerJunk(path)) return { path, sha256, kind: 'unsupported', reason: 'imaging CD viewer file (skipped)' };
   if (isDicomDir(path)) return { path, sha256, kind: 'unsupported', reason: 'DICOMDIR index metadata (not a standalone image)' };
   const e = ext(path);

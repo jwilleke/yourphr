@@ -29,6 +29,7 @@
 import { createHash } from 'node:crypto';
 import type { IceItem, IceShim, KeptOriginal } from '@jwilleke/ngdpbase-types';
 import { PHR_RECEIVER } from './shims.js';
+import { dicomProblem, isIncompletePdf, zeroFilledProblem } from './integrity.js';
 import { isCdViewerJunk, isDicomDir, dicomFilename, normalizeDicomFilename, type NamedFile } from './dicomCd.js';
 export { isCdViewerJunk, isDicomDir, dicomFilename, normalizeDicomFilename };
 export type { NamedFile, ArchiveView } from './dicomCd.js';
@@ -113,13 +114,26 @@ export function documentShim(): IceShim {
       const kind = documentKind(input);
       if (!kind) throw new Error('not a PDF, image or DICOM file');
       const bytes = input.bytes ?? Buffer.alloc(0);
+      const restore = tools?.options?.phrRestoreDocument;
+      // Restoring gives the person back a document they already had, unchanged.
+      if (!(typeof restore === 'string' && restore)) {
+        let problem: string | undefined;
+        if (kind.contentType === DICOM_TYPE) problem = dicomProblem(bytes);
+        else if (kind.contentType === 'application/pdf') {
+          // As for a direct upload, a complete PDF may have trailing zero padding.
+          problem = isIncompletePdf(bytes) ? 'the PDF is incomplete or damaged' : undefined;
+        } else problem = zeroFilledProblem(bytes, kind.contentType);
+        if (problem) {
+          const name = input.name.replace(/[\u0000-\u001f\u007f]/g, '');
+          throw new Error(name + ': ' + problem + '. Copy or download it again, then import it again.');
+        }
+      }
       const data: PhrDocumentData = {
         contentType: kind.contentType,
         label: kind.label,
         size: bytes.length,
         sha1: createHash('sha1').update(bytes).digest('base64')
       };
-      const restore = tools?.options?.phrRestoreDocument;
       if (typeof restore === 'string' && restore) data.restoreDocument = restore;
       // The archive view travels with the item, so the receiver can tell slices
       // with the same basename in different folders apart (./dicomCd.ts).
