@@ -6,12 +6,14 @@
  * (./shims.ts) call this for each file, and PhrManager.importFile writes it.
  *
  * Read now: FHIR JSON (one resource, or a Bundle of them), FHIR NDJSON (one
- * resource per line) and C-CDA XML documents (./ccda.ts). Everything else
- * (CCR XML, PDFs, images, DICOM) is listed as not yet supported, by file, so
+ * resource per line), C-CDA XML documents (./ccda.ts) and CCR XML documents
+ * (./ccr.ts). Everything else
+ * (PDFs, images, DICOM) is listed as not yet supported, by file, so
  * nothing is silently dropped. Later slices add those.
  * */
 import { createHash } from 'node:crypto';
 import { readCcda, xmlKind } from './ccda.js';
+import { decodeCcr, readCcr } from './ccr.js';
 import { isCdViewerJunk, isDicomDir } from './dicomCd.js';
 import { zeroFilledProblem } from './integrity.js';
 
@@ -80,7 +82,7 @@ export function readFolderFile(path: string, bytes: Uint8Array): FolderFile {
   }
 }
 
-/** An XML file: a C-CDA document is read; anything else is named for what it is. */
+/** An XML file: C-CDA and CCR documents are read; anything else is named for what it is. */
 function readXmlFile(path: string, sha256: string, bytes: Uint8Array): FolderFile {
   const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
   switch (xmlKind(text)) {
@@ -89,7 +91,11 @@ function readXmlFile(path: string, sha256: string, bytes: Uint8Array): FolderFil
       if (!got.ok) return { path, sha256, kind: 'unreadable', reason: got.reason };
       return { path, sha256, kind: 'fhir', resources: got.resources, skippedEntries: 0, ...(got.partial ? { note: got.partial } : {}) };
     }
-    case 'ccr': return { path, sha256, kind: 'unsupported', reason: 'CCR: not read yet' };
+    case 'ccr': {
+      const got = readCcr(decodeCcr(bytes), bytes, path);
+      if (!got.ok) return { path, sha256, kind: 'unreadable', reason: got.reason };
+      return { path, sha256, kind: 'fhir', resources: got.resources, skippedEntries: 0, ...(got.partial ? { note: got.partial } : {}) };
+    }
     case 'xdm-metadata': return { path, sha256, kind: 'unsupported', reason: 'the download\'s packing list (XDM metadata), not a record' };
     case 'html': return { path, sha256, kind: 'unsupported', reason: 'a web page saved as .xml (a printable copy), not a record document' };
     default: return { path, sha256, kind: 'unsupported', reason: 'XML, but not a C-CDA document' };

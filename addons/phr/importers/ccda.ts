@@ -52,7 +52,7 @@ export type CcdaResult =
   | { ok: true; resources: Record<string, unknown>[]; partial?: string; skipped?: SkippedTemplate[]; diagnostics?: CcdaDiagnostic[] }
   | { ok: false; reason: string };
 
-/** What kind of XML this is, from its root element. Only a C-CDA is read; CCR is yourphr#941. */
+/** What kind of XML this is, from its root element. C-CDA and CCR documents are read. */
 export function xmlKind(text: string): 'ccda' | 'ccr' | 'xdm-metadata' | 'html' | 'other' {
   // Step over the prolog (a byte-order mark, the declaration, comments, a DOCTYPE) to the first element.
   const prolog = /^(?:\uFEFF|\s+|<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>)+/;

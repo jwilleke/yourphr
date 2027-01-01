@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A synthetic CCR document: every person, identifier and value is made up. -->
+<ContinuityOfCareRecord xmlns="urn:astm-org:CCR">
+  <CCRDocumentObjectID>SYN-CCR-1</CCRDocumentObjectID>
+  <Version>V1.0</Version>
+  <DateTime><ExactDateTime>2024-01-15T10:30:00-05:00</ExactDateTime></DateTime>
+  <Patient><ActorID>patient-1</ActorID></Patient>
+  <Body>
+    <Problems>
+      <Problem>
+        <CCRDataObjectID>problem-1</CCRDataObjectID>
+        <DateTime><Type><Text>Onset</Text></Type><ExactDateTime>2015-06-10</ExactDateTime></DateTime>
+        <Description><Text>Essential hypertension</Text><Code><Value>59621000</Value><CodingSystem>SNOMED CT</CodingSystem></Code></Description>
+        <Status><Text>Active</Text></Status>
+      </Problem>
+      <Problem>
+        <CCRDataObjectID>problem-2</CCRDataObjectID>
+        <DateTime><ApproximateDateTime><Text>summer 2012</Text></ApproximateDateTime></DateTime>
+        <Description><Text>Synthetic childhood condition</Text></Description>
+      </Problem>
+    </Problems>
+    <Medications>
+      <Medication>
+        <CCRDataObjectID>med-1</CCRDataObjectID>
+        <DateTime><DateTimeRange><BeginRange><ExactDateTime>2020-02-01</ExactDateTime></BeginRange><EndRange><ExactDateTime>2020-03-01</ExactDateTime></EndRange></DateTimeRange></DateTime>
+        <Status><Text>Completed</Text></Status>
+        <Product><ProductName><Text>lisinopril 10 MG Oral Tablet</Text><Code><Value>314076</Value><CodingSystem>RxNorm</CodingSystem></Code></ProductName></Product>
+        <Directions><Direction><Description><Text>Take one tablet daily</Text></Description><Dose><Value>1</Value></Dose><Route><Text>Oral</Text></Route></Direction></Directions>
+        <PatientInstructions><Instruction><Text>Take with water</Text></Instruction></PatientInstructions>
+      </Medication>
+    </Medications>
+    <Alerts>
+      <Alert>
+        <CCRDataObjectID>allergy-1</CCRDataObjectID>
+        <DateTime><ExactDateTime>2010-03-01</ExactDateTime></DateTime>
+        <Type><Text>Allergy</Text></Type>
+        <Description><Text>Penicillin</Text><Code><Value>LOCAL-7</Value></Code></Description>
+        <Status><Text>Active</Text></Status>
+        <Reaction><Description><Text>Hives</Text></Description><Severity><Text>Moderate</Text></Severity></Reaction>
+      </Alert>
+    </Alerts>
+    <Results>
+      <Result>
+        <CCRDataObjectID>panel-1</CCRDataObjectID>
+        <DateTime><ExactDateTime>2024-01-10T08:30:00-05:00</ExactDateTime></DateTime>
+        <Description><Text>Synthetic laboratory panel</Text></Description>
+        <Status><Text>Final</Text></Status>
+        <Test>
+          <CCRDataObjectID>result-1</CCRDataObjectID>
+          <Description><Text>Hemoglobin A1c</Text><Code><Value>4548-4</Value><CodingSystem>LOINC</CodingSystem></Code></Description>
+          <TestResult><Value>5.6</Value><Units><Unit>%</Unit></Units></TestResult>
+          <NormalResult><Normal><Value>4.0-5.6</Value><Units><Unit>%</Unit></Units></Normal></NormalResult>
+          <Flag><Text>Normal</Text></Flag>
+        </Test>
+        <Test>
+          <CCRDataObjectID>result-2</CCRDataObjectID>
+          <DateTime><ApproximateDateTime><Text>January 2024</Text></ApproximateDateTime></DateTime>
+          <Description><Text>Synthetic screening test</Text></Description>
+          <TestResult><Description><Text>Negative</Text></Description></TestResult>
+        </Test>
+      </Result>
+    </Results>
+    <Immunizations>
+      <Immunization>
+        <CCRDataObjectID>imm-1</CCRDataObjectID>
+        <DateTime><ExactDateTime>2023-10-01T09:15:00</ExactDateTime></DateTime>
+        <Product><ProductName><Text>Influenza vaccine</Text><Code><Value>150</Value><CodingSystem>CVX</CodingSystem></Code></ProductName></Product>
+        <Status><Text>Completed</Text></Status>
+      </Immunization>
+      <Immunization>
+        <CCRDataObjectID>imm-2</CCRDataObjectID>
+        <DateTime><ApproximateDateTime><Text>as a child</Text></ApproximateDateTime></DateTime>
+        <Product><ProductName><Text>Synthetic vaccine</Text></ProductName></Product>
+      </Immunization>
+    </Immunizations>
+    <Procedures>
+      <Procedure>
+        <CCRDataObjectID>procedure-1</CCRDataObjectID>
+        <DateTime><ExactDateTime>2018-05-20</ExactDateTime></DateTime>
+        <Description><Text>Synthetic procedure</Text><Code><Value>P-01</Value><CodingSystem>Synthetic local system</CodingSystem></Code></Description>
+        <Site><Text>Left knee</Text></Site>
+        <Status><Text>Completed</Text></Status>
+      </Procedure>
+    </Procedures>
+  </Body>
+  <Actors>
+    <Actor>
+      <ActorObjectID>patient-1</ActorObjectID>
+      <Person>
+        <Name><CurrentName><Given>Alex</Given><Family>Synthetic</Family></CurrentName></Name>
+        <DateOfBirth><ExactDateTime>1970-01-01</ExactDateTime></DateOfBirth>
+        <Gender><Text>Female</Text></Gender>
+      </Person>
+      <IDs><Type><Text>Patient ID</Text></Type><ID>SYN-CCR-0001</ID></IDs>
+    </Actor>
+  </Actors>
+</ContinuityOfCareRecord>

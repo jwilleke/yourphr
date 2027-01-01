@@ -156,7 +156,6 @@ describe('phr import format matrix', () => {
   });
 
   it.each([
-    ['ccr.xml', '<ContinuityOfCareRecord xmlns="urn:astm-org:CCR"/>', 'CCR: not read yet'],
     ['export.csv', 'date,steps\n2024-01-01,1000', '.csv: not read yet'],
     ['bluebutton.txt', 'Synthetic text report', 'text (e.g. Blue Button): not read yet']
   ])('%s is not taken by an import shim', async (name, content, reason) => {
