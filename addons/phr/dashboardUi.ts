@@ -34,6 +34,7 @@ export const SECTION_STYLE: Partial<Record<SectionId, SectionStyle>> = {
   medications: { icon: 'fas fa-pills', badge: 'Medication' },
   allergies: { icon: 'fas fa-triangle-exclamation', badge: 'Allergy' },
   immunizations: { icon: 'fas fa-syringe', badge: 'Vaccine' },
+  procedures: { icon: 'fas fa-user-doctor', badge: 'Procedure' },
   documents: { icon: 'fas fa-file-medical', badge: 'Document' },
   other: { icon: 'fas fa-folder-open', badge: 'Record' }
 };
