@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.38](https://github.com/jwilleke/yourphr/compare/v3.30.37...v3.30.38) (2027-01-01)
+
+__People can record, correct and delete their own insurance.__
+
+### Features
+
+- __Patient-reported insurance__ ([#1270](https://github.com/jwilleke/yourphr/issues/1270), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores insurance as a FHIR R4 `Coverage` whose beneficiary is the person. It keeps the insurer, member ID and policy holder as written, never treats the policy holder as the reporter, waits for the person's review, and leaves provider records unchanged.
+
 ## [3.30.37](https://github.com/jwilleke/yourphr/compare/v3.30.36...v3.30.37) (2027-01-01)
 
 __People can record, correct and delete their own goals.__

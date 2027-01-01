@@ -203,6 +203,9 @@ export function titleFor(resource: any): string {
     const relationship = resource.relationship?.text || resource.relationship?.coding?.[0]?.display || '';
     if (names !== '') return relationship !== '' ? names + ' (' + relationship + ')' : names;
   }
+  if (resource?.resourceType === 'Coverage') {
+    return resource.payor?.[0]?.display || resource.class?.[0]?.name || '';
+  }
   if (resource?.resourceType === 'Goal') {
     return resource.description?.text || resource.description?.coding?.[0]?.display || '';
   }

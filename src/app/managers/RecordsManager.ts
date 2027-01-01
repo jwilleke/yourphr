@@ -176,7 +176,7 @@ export class RecordsManager extends BaseManager {
         reasons: [
           ...((row.resource as { note?: { text?: string }[] }).note ?? []).map((n) => n.text ?? ''),
           ...((row.resource as { extension?: { url: string; valueString?: string }[] }).extension ?? [])
-            .filter((e) => row.resourceType === 'Encounter' && e.url === VISIT_REVIEW_REASON)
+            .filter((e) => (row.resourceType === 'Encounter' || row.resourceType === 'Coverage') && e.url === VISIT_REVIEW_REASON)
             .map((e) => e.valueString ?? ''),
         ].filter(Boolean),
       });
@@ -926,6 +926,7 @@ export class RecordsManager extends BaseManager {
       ['FamilyMemberHistory', ['family-history', 'family_history', 'familymemberhistory']],
       ['Goal', ['goal', 'goals']],
       ['Encounter', ['visit', 'visits', 'encounter']],
+      ['Coverage', ['insurance', 'coverage']],
     ]);
     type EntryResource = {
       id?: string;
@@ -951,12 +952,15 @@ export class RecordsManager extends BaseManager {
       class?: { display?: string };
       participant?: { individual?: { display?: string } }[];
       extension?: { url: string; valueString?: string }[];
+      beneficiary?: { reference?: string };
+      subscriberId?: string;
+      subscriber?: { display?: string };
     };
     const old = stored.resource as unknown as EntryResource;
     const marked = old.meta?.source === PATIENT_ENTRY_SOURCE
       || (old.meta?.tag ?? []).some((t) => t.system === RECORD_ORIGIN && (t.code === PGHD || t.code === 'patient-reported'));
     if (!kinds.has(resourceType) || !marked) {
-      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization, procedure, family history, visit or goal you entered can be edited here');
+      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization, procedure, family history, visit, goal or insurance you entered can be edited here');
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'a patient entry is required');
     const entry = { ...(body as Record<string, unknown>) };
@@ -997,7 +1001,14 @@ export class RecordsManager extends BaseManager {
       const previousPerson = old.participant?.[0]?.individual?.display;
       if (entry['performer'] === undefined && previousPerson) request.performer = previousPerson;
     }
-    const subject = (resourceType === 'AllergyIntolerance' || resourceType === 'Immunization' || resourceType === 'FamilyMemberHistory' ? old.patient?.reference : old.subject?.reference) ?? '';
+    if (resourceType === 'Coverage') {
+      const previousDate = old.period?.start
+        ?? old.extension?.find((e) => e.url === VISIT_ORIGINAL_DATE)?.valueString;
+      if (dateOmitted && previousDate) request.effective_date_time = previousDate;
+      if (entry['member_id'] === undefined && old.subscriberId) request.member_id = old.subscriberId;
+      if (entry['policy_holder'] === undefined && old.subscriber?.display) request.policy_holder = old.subscriber.display;
+    }
+    const subject = (resourceType === 'AllergyIntolerance' || resourceType === 'Immunization' || resourceType === 'FamilyMemberHistory' ? old.patient?.reference : resourceType === 'Coverage' ? old.beneficiary?.reference : old.subject?.reference) ?? '';
 
     if (resourceType === 'FamilyMemberHistory') {
       const previous = old.condition?.[0];
@@ -1047,7 +1058,7 @@ export class RecordsManager extends BaseManager {
         }
       }
     }
-    if (!lab && !reported && dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory' && resourceType !== 'Encounter' && resourceType !== 'Goal') {
+    if (!lab && !reported && dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory' && resourceType !== 'Encounter' && resourceType !== 'Goal' && resourceType !== 'Coverage') {
       delete resource[dateField];
       const reason = 'this record still has no date; enter the date it refers to';
       built.review.push(reason);
