@@ -18,12 +18,13 @@
  */
 import { BaseManager, type BackupData } from '../../framework/BaseManager.js';
 import type { Engine } from '../../framework/Engine.js';
-import { ApiError, type ApiContext } from '../../framework/ApiContext.js';
+import { ApiContext, ApiError } from '../../framework/ApiContext.js';
 import { validateUrl, type EgressPolicy } from '../../http/index.js';
 import { type BaseCatalogProvider, type CatalogEntry, type CatalogFields, type ProviderEnvironment } from '../providers/BaseCatalogProvider.js';
 import { type BaseSourceClientProvider, SourceClientError } from '../providers/BaseSourceClientProvider.js';
+import { storedSecretVariable } from '../../framework/ConfigurationManager.js';
 import { catalogEntryShape, connectableShape, connectionPolicy, normalizeConsentPolicy, normalizePreConnectProfile, normalizeTokenAuthMethod } from '../../catalog/index.js';
-import { publicJwks, type ClientKey, type JwkSet } from '../../sources/client-key.js';
+import { clientKeyFor, publicJwks, type ClientKey, type JwkSet } from '../../sources/client-key.js';
 import { LOGIN_WAIT_SECONDS, POLL_URL_KEY, PUBLIC_URL_KEY, RELAY_POLL_SECONDS, type RelayHealth, type RelayProvider } from '../providers/RelayProvider.js';
 import { resourceTypesFromScopes } from '../../migrate/index.js';
 import { encodeCapability, narrowTypes } from '../../sources/capability.js';
@@ -141,7 +142,7 @@ export class CatalogManager extends BaseManager {
   /** A write over what is stored (or nothing): the write-only secret rule and Go's normalisations. */
   private merge(write: CatalogWrite, existing?: CatalogEntry, existingSecret = ''): CatalogFields {
     const tokenAuthMethod = write.tokenAuthMethod === undefined ? existing?.tokenAuthMethod ?? '' : normalizeTokenAuthMethod(write.tokenAuthMethod);
-    if (tokenAuthMethod === null) throw new ApiError(400, `token_endpoint_auth_method "${write.tokenAuthMethod}" is not one of private_key_jwt, client_secret_basic, none`);
+    if (tokenAuthMethod === null) throw new ApiError(400, `token_endpoint_auth_method "${write.tokenAuthMethod}" is not one of private_key_jwt, client_secret_basic, client_secret_required, none`);
     return {
       display: write.display,
       environment: write.environment,
@@ -203,13 +204,13 @@ export class CatalogManager extends BaseManager {
   }
 
   async list(ctx: ApiContext): Promise<Record<string, unknown>[]> {
-    return (await this.entries(ctx)).map(catalogEntryShape);
+    return Promise.all((await this.entries(ctx)).map((e) => this.adminShape(e)));
   }
 
   async get(ctx: ApiContext, publicId: string): Promise<Record<string, unknown> | undefined> {
     this.manage(ctx);
     const e = await this.entryById(publicId);
-    return e ? catalogEntryShape(e) : undefined;
+    return e ? this.adminShape(e) : undefined;
   }
 
   /** An entry as a write — the harnesses' and seeds' door; the body mapping is `create`'s. */
@@ -217,14 +218,16 @@ export class CatalogManager extends BaseManager {
     this.manage(ctx);
     const fields = this.merge(write);
     this.checkUrls(fields);
-    return this.provider.create(fields);
+    const created = await this.provider.create(fields);
+    await this.refreshClientSecretNotices();
+    return created;
   }
 
   async create(ctx: ApiContext, body: Record<string, unknown>): Promise<Record<string, unknown>> {
     this.manage(ctx);
     const write = CatalogManager.writeFromBody(body);
     if (!write.display || !write.fhirBaseUrl || !write.clientId) throw new ApiError(400, 'display, api_endpoint_base_url, and client_id are required');
-    return catalogEntryShape(await this.createEntry(ctx, write));
+    return this.adminShape(await this.createEntry(ctx, write));
   }
 
   async updateEntry(ctx: ApiContext, id: number, write: CatalogWrite): Promise<CatalogEntry | undefined> {
@@ -233,7 +236,9 @@ export class CatalogManager extends BaseManager {
     if (!existing) return undefined;
     const fields = this.merge(write, existing, await this.provider.clientSecretFor(id));
     this.checkUrls(fields);
-    return this.provider.update(id, fields);
+    const updated = await this.provider.update(id, fields);
+    await this.refreshClientSecretNotices();
+    return updated;
   }
 
   async update(ctx: ApiContext, publicId: string, body: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
@@ -241,14 +246,17 @@ export class CatalogManager extends BaseManager {
     const e = await this.entryById(publicId);
     if (!e) return undefined;
     const updated = await this.updateEntry(ctx, e.id, CatalogManager.writeFromBody(body, e));
-    return updated ? catalogEntryShape(updated) : undefined;
+    return updated ? this.adminShape(updated) : undefined;
   }
 
   /** Removes the entry. Already-connected sources are unaffected — they carry their own credentials. */
   async remove(ctx: ApiContext, publicId: string): Promise<boolean> {
     this.manage(ctx);
     const e = await this.entryById(publicId);
-    return e ? this.provider.remove(e.id) : false;
+    if (!e) return false;
+    const removed = await this.provider.remove(e.id);
+    await this.refreshClientSecretNotices();
+    return removed;
   }
 
   /** The secret, for the admin's eyes in a harness only; the exchange reads it below the door. */
@@ -278,7 +286,7 @@ export class CatalogManager extends BaseManager {
     const base = (u: string): string => u.trim().replace(/\/+$/, '').toLowerCase();
     const entry = (await this.provider.list()).find((e) => e.clientId === source.clientId && base(e.fhirBaseUrl) === base(source.fhirBaseUrl));
     if (!entry) return { clientSecret: '', tokenAuthMethod: '', environment: '' };
-    return { clientSecret: await this.provider.clientSecretFor(entry.id), tokenAuthMethod: entry.tokenAuthMethod ?? '', environment: entry.environment };
+    return { clientSecret: await this.resolvedSecret(entry), tokenAuthMethod: entry.tokenAuthMethod ?? '', environment: entry.environment };
   }
 
   /**
@@ -305,6 +313,112 @@ export class CatalogManager extends BaseManager {
   relayResolved(): Record<string, unknown> {
     if (!this.options.relay) return { callback_url: '', configured: false, ready: false, public_url: '', poll_url: '', secret: '' };
     return this.options.relay.resolved() as unknown as Record<string, unknown>;
+  }
+
+  // --- client secrets from the environment (yourphr#871) ---------------------------------------
+
+  private secretProblem(e: CatalogEntry, stored: string): { resolved: string; problem: string | null } {
+    if (e.tokenAuthMethod === 'private_key_jwt') {
+      const key = clientKeyFor(e.environment, { production: this.options.clientKey, nonProduction: this.options.nonProdClientKey });
+      return { resolved: '', problem: key ? null : `${e.display} has no signing key configured. Set YOURPHR_SMART_PRIVATE_KEY or YOURPHR_SMART_PRIVATE_KEY_FILE on the server and restart it, or change Client authentication in Admin → Provider Catalog.` };
+    }
+    const variable = storedSecretVariable(stored);
+    if (variable !== undefined) {
+      let resolved = '';
+      try {
+        if (!this.engine.has('configuration')) throw new Error('configuration unavailable');
+        resolved = this.engine.managers.configuration.resolveStoredSecret(stored, `provider ${e.display}`);
+      } catch {
+        resolved = '';
+      }
+      return resolved !== '' ? { resolved, problem: null } : {
+        resolved: '',
+        problem: `${e.display} needs the environment variable ${variable} for its client secret, but ${variable} is not set or is empty. Ask an administrator to set ${variable} in the server's .env file or Kubernetes Secret and restart the server, or update the provider in Admin → Provider Catalog.`,
+      };
+    }
+    const resolved = stored.startsWith('$$') && this.engine.has('configuration')
+      ? this.engine.managers.configuration.resolveStoredSecret(stored, `provider ${e.display}`)
+      : stored;
+    if (resolved === '' && e.tokenAuthMethod === 'client_secret_required') {
+      return { resolved: '', problem: `${e.display} requires a client secret, but none is stored. Ask an administrator to enter an environment reference such as $YOURPHR_PROVIDER_CLIENT_SECRET, or paste the secret, in Admin → Provider Catalog.` };
+    }
+    return { resolved, problem: null };
+  }
+
+  private async resolvedSecret(e: CatalogEntry): Promise<string> {
+    if (e.tokenAuthMethod === 'private_key_jwt') return '';
+    const { resolved, problem } = this.secretProblem(e, await this.provider.clientSecretFor(e.id));
+    if (problem !== null) throw new ApiError(503, problem, { error_code: 'client_secret_unavailable' });
+    return resolved;
+  }
+
+  /** Admin view only: where the secret comes from and whether it is available, never its value. */
+  private async adminShape(e: CatalogEntry): Promise<Record<string, unknown>> {
+    const stored = await this.provider.clientSecretFor(e.id);
+    const variable = storedSecretVariable(stored);
+    let status: Record<string, unknown>;
+    if (variable !== undefined) {
+      let set = false;
+      try {
+        set = this.engine.has('configuration') && this.engine.managers.configuration.resolveStoredSecret(stored, `provider ${e.display}`) !== '';
+      } catch {
+        set = false;
+      }
+      status = { source: 'environment', variable, set };
+    } else {
+      status = { source: stored === '' ? 'none' : 'stored' };
+    }
+    return { ...catalogEntryShape(e), client_secret_status: status };
+  }
+
+  private secretNoticeQueue: Promise<unknown> = Promise.resolve();
+
+  /** Startup logs these warnings; the admin dashboard's Notifications panel shows the current ones. */
+  noticeClientSecrets(startup = false): Promise<{ display: string; message: string }[]> {
+    const next = this.secretNoticeQueue.then(() => this.syncClientSecretNotices(startup));
+    this.secretNoticeQueue = next.catch(() => undefined);
+    return next;
+  }
+
+  async refreshClientSecretNotices(): Promise<void> {
+    if (!this.engine.has('notifications')) return;
+    try {
+      await this.noticeClientSecrets();
+    } catch (err) {
+      this.options.log?.(`catalog: could not update client secret notifications: ${(err as Error).message}`);
+    }
+  }
+
+  private async syncClientSecretNotices(startup: boolean): Promise<{ display: string; message: string }[]> {
+    const found: { id: number; display: string; message: string }[] = [];
+    for (const e of await this.provider.list()) {
+      if (!e.enabled) continue;
+      const { problem } = this.secretProblem(e, await this.provider.clientSecretFor(e.id));
+      if (problem !== null) found.push({ id: e.id, display: e.display, message: problem });
+    }
+    if (startup) for (const f of found) this.options.log?.(`catalog: ${f.message} (yourphr#871)`);
+    if (this.engine.has('notifications') && this.engine.has('users')) {
+      const notifications = this.engine.managers.notifications;
+      const prefix = 'catalog.client-secret.';
+      const admins = found.length > 0
+        ? await this.engine.managers.users.holders(ApiContext.system('provider catalog check: who holds admin', 'catalog', this.engine), 'admin')
+        : [];
+      const wanted = new Map(admins.length > 0 ? found.map((f) => [prefix + f.id, f] as const) : []);
+      const standing = notifications.getAllNotifications(true).filter((n) => n.key?.startsWith(prefix));
+      for (const n of standing) {
+        if (!wanted.has(n.key!)) await notifications.resolve(n.key!);
+      }
+      for (const [key, f] of wanted) {
+        const title = f.display + ' has no usable client credential';
+        const current = standing.find((n) => n.key === key);
+        if (current && current.title === title && current.message === f.message && current.targetUsers.join('\n') === admins.join('\n')) continue;
+        await notifications.createNotification({
+          key, type: 'system', level: 'warning', targetUsers: admins, link: '/admin/provider-catalog',
+          title, message: f.message,
+        });
+      }
+    }
+    return found.map(({ display, message }) => ({ display, message }));
   }
 
   // --- relay readiness (yourphr#870) ------------------------------------------------------------
@@ -403,7 +517,7 @@ export class CatalogManager extends BaseManager {
   }
 
   private async smartApp(e: CatalogEntry) {
-    return { fhirBaseUrl: e.fhirBaseUrl, clientId: e.clientId, clientSecret: await this.provider.clientSecretFor(e.id), tokenAuthMethod: e.tokenAuthMethod ?? '', environment: e.environment, scopes: e.scopes.split(/\s+/).filter(Boolean), authorizeUrlOverride: e.authorizeUrlOverride };
+    return { fhirBaseUrl: e.fhirBaseUrl, clientId: e.clientId, clientSecret: await this.resolvedSecret(e), tokenAuthMethod: e.tokenAuthMethod ?? '', environment: e.environment, scopes: e.scopes.split(/\s+/).filter(Boolean), authorizeUrlOverride: e.authorizeUrlOverride };
   }
 
   private asApiError(err: unknown): ApiError {
@@ -485,6 +599,8 @@ export class CatalogManager extends BaseManager {
     // No code in the request: the provider redirected the patient's browser to the RELAY, so the
     // code is waiting there under the state. Poll it home (yourphr#700).
     if (code === '') {
+      // Check the credential before taking the code from the relay.
+      await this.resolvedSecret(e);
       if (!this.options.relay) throw new ApiError(501, 'no SMART relay is configured — the callback page must send the authorization code');
       code = await this.options.relay.fetchCode(str('state'));
     }

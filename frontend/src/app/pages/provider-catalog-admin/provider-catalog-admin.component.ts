@@ -41,6 +41,18 @@ export class ProviderCatalogAdminComponent implements OnInit {
     return this.form.token_endpoint_auth_method === 'private_key_jwt';
   }
 
+  get clientSecretStatus(): string {
+    if (!this.editingId) return 'No secret stored';
+    const entry = this.entries.find(e => e.id === this.editingId) ?? this.editingEntry;
+    if (!entry) return 'No secret stored';
+    const status = entry.client_secret_status;
+    if (status?.source === 'environment') return 'From the environment: $' + status.variable + (status.set ? ' (set)' : ' (not set)');
+    if (status?.source === 'stored' || (!status && entry.has_client_secret)) return 'Secret stored';
+    return 'No secret stored';
+  }
+
+  private editingEntry: ProviderCatalogEntry | null = null;
+
   constructor(private fastenApi: FastenApiService) {}
 
   ngOnInit(): void {
@@ -87,6 +99,7 @@ export class ProviderCatalogAdminComponent implements OnInit {
 
   editEntry(entry: ProviderCatalogEntry): void {
     this.editingId = entry.id || null;
+    this.editingEntry = entry;
     // client_secret is intentionally blank — it is never returned; leaving it empty preserves the stored one.
     this.form = {
       display: entry.display,
@@ -96,7 +109,7 @@ export class ProviderCatalogAdminComponent implements OnInit {
       client_id: entry.client_id,
       client_secret: '',
       // 'none' and 'client_secret_basic' are the same rule on the server (secret if stored), shown as one choice.
-      token_endpoint_auth_method: entry.token_endpoint_auth_method === 'private_key_jwt' ? 'private_key_jwt' : 'client_secret_basic',
+      token_endpoint_auth_method: entry.token_endpoint_auth_method === 'private_key_jwt' || entry.token_endpoint_auth_method === 'client_secret_required' ? entry.token_endpoint_auth_method : 'client_secret_basic',
       platform_type: entry.platform_type || 'ehr',
       brand_logo_url: entry.brand_logo_url || '',
       enabled: entry.enabled,

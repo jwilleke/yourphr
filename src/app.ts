@@ -758,6 +758,7 @@ export async function openStores(dataDir: string, env: Record<string, string | u
   // yourphr#870: a catalog of SMART providers with no relay to complete a connect — said at boot,
   // not discovered when a patient presses Connect. The server's boot only; CLI tools stay quiet.
   if (options.startup) await catalog.noticeRelayReadiness();
+  if (options.startup) await catalog.noticeClientSecrets(true);
   // yourphr#869: with maintenance off, no stored maintenance notice may stand — they say what was
   // true when written, and an "on" one left behind told every member the system was down.
   if (!config.getBool(MAINTENANCE_ENABLED_KEY) && engine.has('notifications')) await engine.managers.notifications.clearMaintenanceNotices();
@@ -810,6 +811,8 @@ export async function assembleApp(dataDir: string, options: { seeds?: CatalogWri
   if (options.seeds) {
     await catalog.seed(options.seeds);
   }
+  // The first administrator and optional seeds arrive after the initial startup check.
+  await catalog.refreshClientSecretNotices();
 
   // The worker: the Sources manager's pass, on the configured interval.
   const timer = options.workerIntervalMs

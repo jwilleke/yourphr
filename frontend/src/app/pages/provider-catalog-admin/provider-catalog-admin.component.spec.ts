@@ -86,4 +86,33 @@ describe('ProviderCatalogAdminComponent', () => {
     component.form.environment = 'production';
     expect(component.jwksUrl.endsWith('/.well-known/jwks.json')).toBeTrue();
   });
+  it('shows where the client secret comes from and keeps a required-secret setting when editing', () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne((r) => r.url.endsWith('/secure/provider-catalog')).flush({ success: true, data: [] });
+    const base = { id: '1', display: 'Test Hospital', api_endpoint_base_url: 'https://fhir.example.org/r4', scopes: 's', client_id: 'cid', enabled: true };
+    const status = () => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="client-secret-status"]')?.textContent?.trim();
+    const render = () => { fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); };
+
+    component.newEntry();
+    render();
+    expect(status()).toBe('No secret stored');
+
+    component.editEntry({ ...base, has_client_secret: false, client_secret_status: { source: 'none' }, token_endpoint_auth_method: 'client_secret_required' });
+    render();
+    expect(status()).toBe('No secret stored');
+    expect(component.form.token_endpoint_auth_method).toBe('client_secret_required');
+
+    component.editEntry({ ...base, has_client_secret: true, client_secret_status: { source: 'stored' } });
+    render();
+    expect(status()).toBe('Secret stored');
+
+    component.editEntry({ ...base, has_client_secret: true, client_secret_status: { source: 'environment', variable: 'YOURPHR_TEST_CLIENT_SECRET', set: true } });
+    render();
+    expect(status()).toBe('From the environment: $YOURPHR_TEST_CLIENT_SECRET (set)');
+    expect(component.form.client_secret).toBe('');
+
+    component.editEntry({ ...base, has_client_secret: true, client_secret_status: { source: 'environment', variable: 'YOURPHR_TEST_CLIENT_SECRET', set: false } });
+    render();
+    expect(status()).toBe('From the environment: $YOURPHR_TEST_CLIENT_SECRET (not set)');
+  });
 });

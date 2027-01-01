@@ -29,7 +29,7 @@ export function normalizeConsentPolicy(v: string | undefined): string {
  */
 export function normalizeTokenAuthMethod(v: string | undefined): string | null {
   const s = (v ?? '').trim().toLowerCase();
-  if (s === 'private_key_jwt') return 'private_key_jwt';
+  if (s === 'private_key_jwt' || s === 'client_secret_required') return s;
   return s === '' || s === 'client_secret_basic' || s === 'none' ? '' : null;
 }
 
@@ -89,7 +89,7 @@ export function catalogEntryShape(entry: CatalogEntry): Record<string, unknown> 
     client_id: entry.clientId,
     has_client_secret: entry.hasClientSecret,
     // What the token request will actually do (yourphr#1050) — never the key, which is not here.
-    token_endpoint_auth_method: entry.tokenAuthMethod === 'private_key_jwt' ? 'private_key_jwt' : entry.hasClientSecret ? 'client_secret_basic' : 'none',
+    token_endpoint_auth_method: entry.tokenAuthMethod === 'private_key_jwt' || entry.tokenAuthMethod === 'client_secret_required' ? entry.tokenAuthMethod : entry.hasClientSecret ? 'client_secret_basic' : 'none',
     authorize_url_override: entry.authorizeUrlOverride,
     consent_policy: entry.consentPolicy || 'required',
     pre_connect_profile: entry.preConnectProfile || 'auto',
