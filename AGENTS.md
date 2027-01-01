@@ -151,6 +151,9 @@ __Before any work on the TypeScript stack, read [`architecture-principles-typesc
 
 ## Project Context
 
+Standing decisions: [docs/standing-decisions.md](docs/standing-decisions.md). Product and deployment decisions, each with its date.
+
+
 Repo-specific brief for agents. The kit-managed protocol is __above__ `KIT:END`; everything below is owned by this repo and is the single source of truth for product context. Claude Code loads [`CLAUDE.md`](CLAUDE.md), which is a short pointer here.
 
 ### What this is
