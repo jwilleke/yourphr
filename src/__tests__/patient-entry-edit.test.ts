@@ -1,4 +1,5 @@
 import type { Encounter } from '@medplum/fhirtypes';
+import { LAB_ENTRY_TAG } from '../patient-entry/lab.js';
 import { VISIT_ORIGINAL_DATE } from '../patient-entry/visit.js';
 import type { Observation } from '@medplum/fhirtypes';
 import { EventEmitter } from 'node:events';
@@ -746,6 +747,128 @@ describe('editing and deleting patient-entered records through the routes', () =
       });
       expect(dated.body.data.resource.period).toEqual({ start: '2026-09-21' });
       expect(JSON.stringify(dated.body.data.resource)).not.toContain(VISIT_ORIGINAL_DATE);
+    }
+  });
+
+  it.each([
+    { kind: 'symptom', category: 'survey', name: 'Synthetic headache', other: 'lifestyle' },
+    { kind: 'lifestyle', category: 'social-history', name: 'Synthetic smoking', other: 'symptom' },
+  ])('creates, reviews, edits and deletes a patient-reported $kind without touching a provider record', async (c) => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    const provider = await stores.sources.add(ctx, { userId: 'alice', display: 'Synthetic clinic', fhirBaseUrl: 'https://clinic.example.test/fhir', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: 'fasten', environment: '' });
+    const providerCategory = [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: c.category }] }];
+    await stores.records.writer(ctx, 'source-' + provider.id).upsert({
+      resourceType: 'Observation', id: 'provider-observation', status: 'final', subject: { display: 'Synthetic patient' },
+      category: providerCategory, code: { text: c.name }, valueString: 'Provider words',
+    });
+    // Even copied patient-reported marks do not make a provider's record editable.
+    await stores.records.writer(ctx, 'source-' + provider.id).upsert({
+      resourceType: 'Observation', id: 'provider-marked', status: 'final',
+      meta: { source: PATIENT_ENTRY_SOURCE, tag: [{ system: RECORD_ORIGIN, code: PGHD }] },
+      category: providerCategory, code: { text: c.name },
+    });
+    const providerBefore = await stores.recordsProvider.read('alice', 'Observation', 'provider-observation');
+    const providerMarkedBefore = await stores.recordsProvider.read('alice', 'Observation', 'provider-marked');
+    const chart = async () => (await stores.engine.managers.records.list(ctx, 'Observation')).map((r) => r['source_resource_id']);
+
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: c.kind, name: c.name }, '')).status).toBe(401);
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: c.kind, name: '' })).status).toBe(400);
+    const created = await call('POST', '/api/secure/resource/patient-entry', {
+      kind: c.kind, name: c.name,
+      subject: { reference: 'Patient/someone-else' }, performer: [{ reference: 'Practitioner/synthetic' }],
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(created.body.data.resource_type).toBe('Observation');
+    const id: string = created.body.data.source_resource_id;
+    const self = await stores.engine.managers.records.selfPatient(ctx);
+    const marked = async () => {
+      const stored = await stores.recordsProvider.read('alice', 'Observation', id);
+      expect(stored?.sourceId).toBe(created.body.data.source_id);
+      expect(stored?.sourceId).not.toBe('source-' + provider.id);
+      expect(stored?.resource).toMatchObject({
+        resourceType: 'Observation', id, status: 'final',
+        category: [{ coding: [{ code: c.category }] }],
+        subject: { reference: self.reference }, performer: [{ reference: self.reference }],
+        meta: { source: PATIENT_ENTRY_SOURCE },
+      });
+      expect(tags(stored!.resource).filter((t) => t === PGHD)).toHaveLength(1);
+      expect(stored!.resource.meta?.tag?.filter((t) => t.system === LAB_ENTRY_TAG.system && t.code === c.kind)).toHaveLength(1);
+      return stored!.resource as Observation;
+    };
+
+    const initialChart = await chart();
+    expect(initialChart).toContain('provider-observation');
+    expect(initialChart).not.toContain(id);
+    expect(created.body.data.needs_review).toHaveLength(2);
+    expect(tags(await marked())).toContain(NEEDS_REVIEW);
+    const waiting = (await stores.records.awaitingReview(ctx)).find((x) => x.source_resource_id === id);
+    expect(waiting?.reasons).toEqual(created.body.data.needs_review);
+
+    expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    expect(tags(await marked())).not.toContain(NEEDS_REVIEW);
+    expect(await chart()).toContain(id);
+
+    const path = '/api/secure/resource/patient-entry/Observation/' + id;
+    const edited = await call('PUT', path, {
+      name: c.name, value_text: 'Only sometimes', effective_date_time: '2026-09-20',
+      performer: [{ reference: 'Practitioner/synthetic' }],
+    });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(await marked()).toMatchObject({ code: { text: c.name }, valueString: 'Only sometimes', effectiveDateTime: '2026-09-20' });
+    expect(edited.body.data.needs_review).toHaveLength(1);
+    expect(tags(await marked())).toContain(NEEDS_REVIEW);
+    expect(await chart()).not.toContain(id);
+
+    const numeric = await call('PUT', path, { kind: c.kind, name: c.name, value: 2, unit: 'times' });
+    expect(numeric.status, JSON.stringify(numeric.body)).toBe(200);
+    expect(await marked()).toMatchObject({ valueQuantity: { value: 2, unit: 'times' }, effectiveDateTime: '2026-09-20' });
+    expect(await marked()).not.toHaveProperty('valueString');
+
+    const before = await stores.recordsProvider.read('alice', 'Observation', id);
+    expect((await call('PUT', path, { name: '' })).status).toBe(400);
+    expect((await call('PUT', path, { name: c.name, value_text: 3 })).status).toBe(400);
+    for (const kind of [c.other, 'lab', 'vital', 'allergy']) {
+      expect((await call('PUT', path, { kind, name: c.name, value: 1 })).status).toBe(409);
+    }
+    expect((await call('PUT', path, { kind: c.kind, name: 'Changed' }, 'bob')).status).toBe(404);
+    expect((await call('DELETE', '/api/secure/resource/fhir/Observation/' + id, undefined, 'bob')).status).toBe(404);
+    expect(await stores.recordsProvider.read('alice', 'Observation', id)).toEqual(before);
+
+    for (const providerId of ['provider-observation', 'provider-marked']) {
+      expect((await call('PUT', '/api/secure/resource/patient-entry/Observation/' + providerId, { kind: c.kind, name: 'Changed' })).status).toBe(409);
+      expect((await call('DELETE', '/api/secure/resource/fhir/Observation/' + providerId)).status).toBe(409);
+    }
+    for (const first of [
+      { kind: 'lab', name: 'Synthetic lab', value: 1 },
+      { kind: 'vital', vital: 'weight', value: 70, unit: 'kg' },
+    ]) {
+      const existing = await call('POST', '/api/secure/resource/patient-entry', first);
+      expect(existing.status, JSON.stringify(existing.body)).toBe(200);
+      expect((await call('PUT', '/api/secure/resource/patient-entry/Observation/' + existing.body.data.source_resource_id, { kind: c.kind, name: c.name })).status).toBe(409);
+    }
+
+    expect((await call('DELETE', '/api/secure/resource/fhir/Observation/' + id)).status).toBe(200);
+    expect(await stores.recordsProvider.read('alice', 'Observation', id)).toBeUndefined();
+    expect(await stores.recordsProvider.read('alice', 'Observation', 'provider-observation')).toEqual(providerBefore);
+    expect(await stores.recordsProvider.read('alice', 'Observation', 'provider-marked')).toEqual(providerMarkedBefore);
+  });
+
+  it.each(['symptom', 'lifestyle'])('keeps missing and unreadable %s dates when the entry is edited without a date', async (kind) => {
+    for (const date of [undefined, 'last spring']) {
+      const created = await call('POST', '/api/secure/resource/patient-entry', { kind, name: 'Synthetic entry', ...(date ? { effective_date_time: date } : {}) });
+      expect(created.status, JSON.stringify(created.body)).toBe(200);
+      const path = '/api/secure/resource/patient-entry/Observation/' + created.body.data.source_resource_id;
+      for (let i = 0; i < 2; i++) {
+        const edited = await call('PUT', path, { name: 'Synthetic corrected entry' + i });
+        expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+        expect(edited.body.data.resource).not.toHaveProperty('effectiveDateTime');
+        expect(edited.body.data.needs_review).toHaveLength(2);
+        if (date) expect(edited.body.data.needs_review.join(' ')).toContain(date);
+      }
+      const dated = await call('PUT', path, { name: 'Synthetic corrected entry', effective_date_time: '2025-01-02' });
+      expect(dated.status).toBe(200);
+      expect(dated.body.data.resource.effectiveDateTime).toBe('2025-01-02');
+      expect(dated.body.data.needs_review).toHaveLength(1);
     }
   });
 });

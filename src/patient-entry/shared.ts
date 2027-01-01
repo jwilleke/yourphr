@@ -23,7 +23,7 @@ export interface PatientEntryRequest {
   systolic?: number;
   diastolic?: number;
   unit?: string;
-  /** Lab result: a result the person wrote in words, such as Negative, or a comparison such as <5. */
+  /** Lab result, symptom or lifestyle fact: a value the person wrote in words, such as Negative, mild or former smoker. */
   value_text?: string;
   /** Medication: whether they are taking it. Condition: its clinical status. Immunization: whether it was given. Absent means they did not say. */
   status?: string;
@@ -142,6 +142,18 @@ export function stamp(resource: Resource, review: string[]): void {
     r.meta.tag = [...(r.meta.tag ?? []), { system: RECORD_ORIGIN, code: NEEDS_REVIEW, display: 'Needs review' }];
     r.note = [...(r.note ?? []), ...review.map((text) => ({ text }))];
   }
+}
+
+const FHIR_DATE = /^\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01])(?:T(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00)))?)?)?$/;
+
+export function isFhirDate(value: string): boolean {
+  if (!FHIR_DATE.test(value) || value.startsWith('0000')) return false;
+  if (value.length >= 10) {
+    const day = value.slice(0, 10);
+    const parsed = new Date(day + 'T00:00:00Z');
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return false;
+  }
+  return true;
 }
 
 /**
