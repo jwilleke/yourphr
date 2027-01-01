@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.39](https://github.com/jwilleke/yourphr/compare/v3.30.38...v3.30.39) (2027-01-01)
+
+__People can record, correct and delete entries about their own documents.__
+
+### Features
+
+- __Patient-reported documents__ ([#1271](https://github.com/jwilleke/yourphr/issues/1271), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores an uploaded document as a FHIR R4 `DocumentReference` authored by the person who uploaded it, keeping any original author named in the document. It points at the existing file, waits for the person's review, and leaves provider records unchanged.
+
 ## [3.30.38](https://github.com/jwilleke/yourphr/compare/v3.30.37...v3.30.38) (2027-01-01)
 
 __People can record, correct and delete their own insurance.__
