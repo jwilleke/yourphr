@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.31](https://github.com/jwilleke/yourphr/compare/v3.30.30...v3.30.31) (2027-01-01)
+
+__People can record, correct and delete their own family history.__
+
+### Features
+
+- __Patient-reported family history__ ([#1265](https://github.com/jwilleke/yourphr/issues/1265), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores a family history entry as a FHIR R4 `FamilyMemberHistory`. It keeps the condition and the relationship in the person's own words, waits for their review, and leaves provider records unchanged.
+
 ## [3.30.30](https://github.com/jwilleke/yourphr/compare/v3.30.29...v3.30.30) (2027-01-01)
 
 __Provider client secrets can come from the instance's environment.__

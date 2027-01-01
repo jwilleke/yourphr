@@ -915,6 +915,7 @@ export class RecordsManager extends BaseManager {
       ['Condition', ['condition', 'conditions', 'problem', 'problems']],
       ['Immunization', ['immunization', 'immunizations']],
       ['Procedure', ['procedure', 'procedures']],
+      ['FamilyMemberHistory', ['family-history', 'family_history', 'familymemberhistory']],
     ]);
     type EntryResource = {
       id?: string;
@@ -931,13 +932,15 @@ export class RecordsManager extends BaseManager {
       performedDateTime?: string;
       performedString?: string;
       performer?: { actor?: { display?: string } }[];
+      relationship?: { text?: string };
+      condition?: { onsetPeriod?: { start?: string }; onsetString?: string }[];
       note?: { text?: string }[];
     };
     const old = stored.resource as unknown as EntryResource;
     const marked = old.meta?.source === PATIENT_ENTRY_SOURCE
       || (old.meta?.tag ?? []).some((t) => t.system === RECORD_ORIGIN && (t.code === PGHD || t.code === 'patient-reported'));
     if (!kinds.has(resourceType) || !marked) {
-      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization or procedure you entered can be edited here');
+      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization, procedure or family history you entered can be edited here');
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'a patient entry is required');
     const entry = { ...(body as Record<string, unknown>) };
@@ -962,8 +965,16 @@ export class RecordsManager extends BaseManager {
       if (dateOmitted && !old.performedDateTime && old.performedString) request.effective_date_time = old.performedString;
       if (entry['performer'] === undefined && old.performer?.[0]?.actor?.display) request.performer = old.performer[0].actor.display;
     }
-    const subject = (resourceType === 'AllergyIntolerance' || resourceType === 'Immunization' ? old.patient?.reference : old.subject?.reference) ?? '';
+    const subject = (resourceType === 'AllergyIntolerance' || resourceType === 'Immunization' || resourceType === 'FamilyMemberHistory' ? old.patient?.reference : old.subject?.reference) ?? '';
 
+    if (resourceType === 'FamilyMemberHistory') {
+      const previous = old.condition?.[0];
+      const onset = previous?.onsetPeriod?.start ?? previous?.onsetString;
+      if (dateOmitted && onset) request.effective_date_time = onset;
+      if ((entry['relationship'] === undefined || entry['relationship'] === null) && old.relationship?.text) {
+        request.relationship = old.relationship.text;
+      }
+    }
     const now = new Date();
     let built: BuiltRecord;
     try {
@@ -988,7 +999,7 @@ export class RecordsManager extends BaseManager {
 
     const resource = built.resource as unknown as EntryResource;
     if (resourceType === 'Immunization' && old.recorded) resource.recorded = old.recorded;
-    if (dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure') {
+    if (dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory') {
       delete resource[dateField];
       const reason = 'this record still has no date; enter the date it refers to';
       built.review.push(reason);

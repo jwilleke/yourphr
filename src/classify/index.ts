@@ -132,6 +132,17 @@ export function classify(resource: Resource): Classified | undefined {
         category: '',
         date: datePart(r['occurrenceDateTime']),
       };
+    case 'FamilyMemberHistory': {
+      const conditions: Raw[] = Array.isArray(r['condition']) ? r['condition'] : [];
+      const names = conditions.map((c) => conceptText(c['code'])).filter((c) => c !== '').join(', ') || 'Family history';
+      const relationship = conceptText(r['relationship']);
+      return {
+        ...base,
+        title: relationship !== '' ? names + ' (' + relationship + ')' : names,
+        category: 'Family history',
+        date: datePart(conditions[0]?.['onsetPeriod']?.start ?? r['date']),
+      };
+    }
     case 'Procedure':
       return {
         ...base,

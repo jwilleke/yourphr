@@ -197,6 +197,12 @@ export function titleFor(resource: any): string {
   // "penicillin" on its own does not say what the record is about, and a list mixes record types
   // (yourphr#262, #763). The substance is still the record's own word for it — nothing is added
   // here that the record does not state.
+  if (resource?.resourceType === 'FamilyMemberHistory') {
+    const conditions: any[] = Array.isArray(resource.condition) ? resource.condition : [];
+    const names = conditions.map((c) => c?.code?.text || c?.code?.coding?.[0]?.display || '').filter(Boolean).join(', ');
+    const relationship = resource.relationship?.text || resource.relationship?.coding?.[0]?.display || '';
+    if (names !== '') return relationship !== '' ? names + ' (' + relationship + ')' : names;
+  }
   if (resource?.resourceType === 'AllergyIntolerance') {
     const substance = resource.code?.text || resource.code?.coding?.[0]?.display || '';
     if (substance !== '') return `Allergy to ${substance}`;
@@ -218,6 +224,9 @@ export function titleFor(resource: any): string {
 }
 
 export function dateFor(resource: any): string | null {
+  if (resource?.resourceType === 'FamilyMemberHistory' && resource.condition?.[0]?.onsetPeriod?.start) {
+    return resource.condition[0].onsetPeriod.start;
+  }
   return (
     resource.effectiveDateTime ||
     resource.effectivePeriod?.start ||
