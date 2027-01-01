@@ -30,6 +30,8 @@ export interface ProviderCatalogEntry {
   scopes: string;
   client_id: string;
   has_client_secret?: boolean;
+  /** Where the client secret comes from and whether it is available. Never the secret itself. */
+  client_secret_status?: {source: 'none' | 'stored'} | {source: 'environment'; variable: string; set: boolean};
   /**
    * How the token request authenticates (#1050): private_key_jwt (the instance's SMART client key,
    * published at /.well-known/jwks.json), client_secret_basic (the stored secret), or none (public

@@ -65,6 +65,11 @@ function editDistance(a: string, b: string): number {
   return previous[b.length] as number;
 }
 
+/** The variable named by a whole-value $VAR reference, or undefined for any other value. */
+export function storedSecretVariable(value: string): string | undefined {
+  return /^\$([A-Z_][A-Z0-9_]*)$/.exec(value)?.[1];
+}
+
 export class ConfigurationManager extends BaseManager {
   readonly name = 'configuration' as const;
 
@@ -226,6 +231,16 @@ export class ConfigurationManager extends BaseManager {
         return found;
       });
     }
+    return value;
+  }
+
+  /**
+   * A secret held outside the configuration file, such as a provider catalog client secret
+   * (yourphr#871). Whole-value references and the $$ escape follow the configuration rules.
+   * Other pasted secrets stay literal, including any embedded ${...} text.
+   */
+  resolveStoredSecret(value: string, key: string): string {
+    if (value.startsWith('$$') || storedSecretVariable(value) !== undefined) return String(this.resolveEnvRef(value, key));
     return value;
   }
 

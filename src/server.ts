@@ -843,6 +843,7 @@ export function createYourPhrServer(options: ServerOptions) {
       // Notifications (yourphr#793): the caller's own — targeted at them or at everyone, not
       // dismissed by them — and dismissing one, which hides it from the caller only.
       if (auth && engine.has('notifications') && url.pathname === '/api/secure/notifications' && req.method === 'GET') {
+        if (engine.has('catalog') && ctx.can('admin-system')) await engine.managers.catalog.refreshClientSecretNotices();
         send(res, 200, {success: true, data: engine.managers.notifications.getUserNotifications(ctx.username).map((n) => ({
           id: n.id, type: n.type, title: n.title, message: n.message, level: n.level, created_at: n.createdAt.toISOString(), expires_at: n.expiresAt ? n.expiresAt.toISOString() : null,
           ...(n.link ? {link: n.link} : {}),

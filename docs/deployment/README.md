@@ -237,6 +237,16 @@ Rules that follow, for every implementation:
 
 `config.yaml` was removed in [#470](https://github.com/jwilleke/yourphr/issues/470) — it was a committed file baked into the image, shadowed by a ConfigMap in the reference deployment, and the binary read it implicitly from its working directory. See [`docs/architecture/configuration-system.md`](../architecture/configuration-system.md).
 
+### Provider client secrets from the environment
+
+On __Admin → Provider Catalog__, enter an environment reference such as `$YOURPHR_EPIC_SANDBOX_CLIENT_SECRET` in __Client Secret__ ([#871](https://github.com/jwilleke/yourphr/issues/871)). The catalog stores only the reference. Supply the secret itself as described in [How values reach each implementation](#how-values-reach-each-implementation): `.env` on bare metal or Docker, or a Kubernetes Secret injected with `envFrom:`. Point only to variables that hold provider client secrets, because yourPHR sends that value to the provider when connecting and when refreshing tokens.
+
+Variable names use uppercase letters, digits and underscores, and cannot start with a digit. If the variable is unset or empty, connecting and refreshing stop with an error naming it, and the startup log and the admin dashboard's __Notifications__ panel warn administrators.
+
+Pasting the secret itself still works. If a pasted secret is itself an environment reference or starts with two dollar signs, prefix it with an extra `$`: `$$YOURPHR_EXAMPLE` sends `$YOURPHR_EXAMPLE` unchanged. The form shows __No secret stored__, __Secret stored__, or __From the environment: $VAR__ with its availability, and never shows the secret value.
+
+Previously, an entry without a secret was indistinguishable from a public client. To be warned when a confidential provider has no secret at all, set __Client authentication__ to __Client secret required (confidential provider)__. Public clients are not flagged. Entries using __private_key_jwt__ continue to use the instance's [SMART client key](smart-client-key.md), and administrators are warned if that key is missing.
+
 ### The `YOURPHR_*` env mapping
 
 Any config key can be set as an env var: prefix __`YOURPHR_`__, uppercase the key, and turn every `.` and `-` into `_`.

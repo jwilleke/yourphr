@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.30](https://github.com/jwilleke/yourphr/compare/v3.30.29...v3.30.30) (2027-01-01)
+
+__Provider client secrets can come from the instance's environment.__
+
+### Features
+
+- __Environment references for provider client secrets__ ([#871](https://github.com/jwilleke/yourphr/issues/871)): a Provider Catalog entry can name an environment variable, and the catalog form shows whether a secret is stored and where it comes from. The startup log and admin dashboard warn when a confidential provider has no usable credential.
+
 ## [3.30.29](https://github.com/jwilleke/yourphr/compare/v3.30.28...v3.30.29) (2027-01-01)
 
 __Damaged files inside an uploaded zip are listed for the person to copy again.__
