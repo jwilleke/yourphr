@@ -10,14 +10,14 @@ This page records product decisions for yourPHR. Rules about how work is planned
 
 ## Clinical data
 
-- A user should generally be able to make any clinical entry, and each such entry is marked with the FHIR-consistent term, patient-reported. Decided by jwilleke on 2026-12-31 ([#305](https://github.com/jwilleke/yourphr/issues/305)).
+- A user should generally be able to make any clinical entry, and each such entry is marked with the FHIR-consistent term, patient-reported. Decided by jwilleke on 2026-12-31 ([#1261](https://github.com/jwilleke/yourphr/issues/1261); originally [#305](https://github.com/jwilleke/yourphr/issues/305)).
 - Patient-facing views translate clinical data into plain-language meaning, visual context and trends, unified timelines, and what is active now or what changed, rather than raw chart dumps. They never embellish or diminish the clinical facts, and the raw provider FHIR data stays intact and accessible as provided. Decided by jwilleke on 2026-12-11.
 - Clinical cards keep the FHIR the provider sent as the source of truth. Show factual patient-friendly fields, and do not invent meaning from vendor side fields. Dates default to ISO form, with a date-format preference on the account profile. Decided by jwilleke on 2026-11-29.
 - Personal and social information is clinical social-determinants data from providers, not patient-editable personal statements. Follow the US Core SDOH guidance and the LOINC SDOH panel. The only patient-entered content allowed is comments. Show Active or Resolved only when the source says resolved or gives an end date. Show SNOMED, ICD-10 or LOINC codes, and a dash when there are none. Decided by jwilleke on 2026-12-06 ([#1113](https://github.com/jwilleke/yourphr/issues/1113)).
 - Use proper FHIR coding for all medications. Decided by jwilleke, recorded 2026-11-22.
 - Incomplete or unparsed clinical source data, such as systolic-only blood pressure, a weight with no value, the wrong kind, or unparsed dates, is quarantined for review and must not invent or auto-promote clinical facts. Recorded 2026-11-23.
 - For inbound FHIR copies, assign a new yourPHR-owned resource id and never reuse the source id. Track merges with Provenance: the target is the new id and the entity is the original. Recorded 2026-11-23.
-- Stored files, such as PDFs and DICOM, are kept once in the records store, not copied again into the history table. The document's details, such as title, date and author, still keep full history. This applies to both sync and uploads. Decided by jwilleke on 2026-12-07 ([#737](https://github.com/jwilleke/yourphr/issues/737)).
+- Stored files, such as PDFs and DICOM, are kept once in the records store, not copied again into the history table. The document's details, such as title, date and author, still keep full history. This applies to both sync and uploads. Decided by jwilleke on 2026-12-07 ([FHIR records developer guide](guides/fhir-records-developer-guide.md#documents-behind-the-records)).
 
 ## Data sources and export
 
