@@ -23,7 +23,7 @@ The patient's details become a Patient. A DocumentReference keeps the original X
 
 ## Parts that are not converted
 
-Other CCR sections, such as SocialHistory or VitalSigns, and alerts that are not allergies stay available in the original document. The import result names the sections that were not converted and counts their entries, without quoting the file's content.
+An alert without a type is imported as an allergy only when it has an Agent element. Other CCR sections, such as SocialHistory or VitalSigns, and alerts that are not allergies stay available in the original document. The import result names the sections that were not converted and counts their entries, without quoting the file's content.
 
 Malformed XML and files with a document type declaration are refused. Download the records again from your provider and import the new file.
 

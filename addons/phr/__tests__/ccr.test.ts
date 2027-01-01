@@ -133,6 +133,20 @@ describe('reading a CCR document', () => {
     expect(alert.partial).toContain('Alerts other than allergies: 1');
   });
 
+  it('skips an untyped alert that has no agent', () => {
+    const got = ok(wrap('<Alerts><Alert><Description><Text>Fall risk</Text></Description></Alert></Alerts>'));
+    expect(byType(got.resources, 'AllergyIntolerance')).toHaveLength(0);
+    expect(got.partial).toContain('Alerts other than allergies: 1');
+  });
+
+  it('imports an untyped alert that has an agent as an allergy', () => {
+    const got = ok(wrap('<Alerts><Alert><Description><Text>Penicillin</Text></Description><Agent><Product><ProductName><Text>Penicillin</Text></ProductName></Product></Agent></Alert></Alerts>'));
+    expect(byType(got.resources, 'AllergyIntolerance')).toMatchObject([
+      { resourceType: 'AllergyIntolerance', code: { text: 'Penicillin' } }
+    ]);
+    expect(got.partial).toBeUndefined();
+  });
+
   it.each([
     '<ContinuityOfCareRecord xmlns="urn:astm-org:CCR"><Body>Alex Synthetic</Body>',
     '<ContinuityOfCareRecord><Body>Alex Synthetic</Problems></Body></ContinuityOfCareRecord>',

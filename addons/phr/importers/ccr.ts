@@ -695,6 +695,11 @@ function convert(root: X, xml: string, bytes: Uint8Array, filename?: string): Cc
           const typeText = (type?.text ?? '').toLowerCase();
           const allergy = /allerg/.test(typeText);
           const intolerance = /intoleran/.test(typeText);
+          // An untyped alert is an allergy only when it names an agent; otherwise it may be any warning.
+          if (!type && !one(e, 'Agent')) {
+            skip('Alerts other than allergies');
+            continue;
+          }
           if (type && !allergy && !intolerance && !/adverse/.test(typeText)) {
             skip('Alerts other than allergies');
             continue;
