@@ -33,6 +33,10 @@ export interface PatientEntryRequest {
   performer?: string;
   /** Visit: the kind of encounter, in the person's words, for example ambulatory or virtual. */
   encounter_class?: string;
+  /** Insurance: the member ID on the card, exactly as the person wrote it. */
+  member_id?: string;
+  /** Insurance: the name of the policy holder, who may be someone other than the person. */
+  policy_holder?: string;
   implant_status?: string;
   implant_device_identifier?: string;
   implant_distinct_identifier?: string;
