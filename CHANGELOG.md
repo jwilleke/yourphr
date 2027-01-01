@@ -1,12 +1,20 @@
 # Changelog
 
-## [3.30.39](https://github.com/jwilleke/yourphr/compare/v3.30.38...v3.30.39) (2027-01-01)
+## [3.30.40](https://github.com/jwilleke/yourphr/compare/v3.30.39...v3.30.40) (2027-01-01)
 
 __Damaged files uploaded on their own or imported into the phr records folder are flagged.__
 
 ### Features
 
 - __Import integrity checks__ ([#1070](https://github.com/jwilleke/yourphr/issues/1070), part of [#935](https://github.com/jwilleke/yourphr/issues/935)): direct uploads and the phr add-on's records folder check for zero-filled files and incomplete documents before creating records. The message names the file and the reason and asks for another copy. Existing stored records are unchanged.
+
+## [3.30.39](https://github.com/jwilleke/yourphr/compare/v3.30.38...v3.30.39) (2027-01-01)
+
+__People can record, correct and delete entries about their own documents.__
+
+### Features
+
+- __Patient-reported documents__ ([#1271](https://github.com/jwilleke/yourphr/issues/1271), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores an uploaded document as a FHIR R4 `DocumentReference` authored by the person who uploaded it, keeping any original author named in the document. It points at the existing file, waits for the person's review, and leaves provider records unchanged.
 
 ## [3.30.38](https://github.com/jwilleke/yourphr/compare/v3.30.37...v3.30.38) (2027-01-01)
 

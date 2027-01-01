@@ -1,3 +1,5 @@
+import type { DocumentReference } from '@medplum/fhirtypes';
+import { VISIT_REVIEW_REASON } from '../patient-entry/visit.js';
 import type { Coverage, Goal, Provenance } from '@medplum/fhirtypes';
 import type { Encounter } from '@medplum/fhirtypes';
 import { LAB_ENTRY_TAG } from '../patient-entry/lab.js';
@@ -333,6 +335,158 @@ describe('editing and deleting patient-entered records through the routes', () =
     }
   });
 
+
+  it('creates, reviews, edits and deletes a patient-reported document without touching a provider document', async () => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    const provider = await stores.sources.add(ctx, { userId: 'alice', display: 'Synthetic clinic', fhirBaseUrl: 'https://clinic.example.test/fhir', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: 'fasten', environment: '' });
+    await stores.records.writer(ctx, 'source-' + provider.id).upsert({
+      resourceType: 'DocumentReference', id: 'provider-document', status: 'current', type: { text: 'Synthetic discharge letter' },
+      author: [{ display: 'Synthetic clinician' }],
+      content: [{ attachment: { contentType: 'application/pdf', url: 'Binary/provider-file', title: 'Synthetic provider.pdf' } }],
+    });
+    const providerBefore = await stores.recordsProvider.read('alice', 'DocumentReference', 'provider-document');
+
+    const uploads = await stores.sources.add(ctx, { userId: 'alice', display: 'Uploaded documents', fhirBaseUrl: '', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: MANUAL_PLATFORM_TYPE, environment: '' });
+    const upload = stores.records.writer(ctx, 'source-' + uploads.id);
+    await upload.upsert({ resourceType: 'Binary', id: 'uploaded-file', contentType: 'application/pdf', data: Buffer.from('%PDF-synthetic').toString('base64') });
+    const attachment = { contentType: 'application/pdf', url: 'Binary/uploaded-file', title: 'Synthetic.pdf' };
+    await upload.upsert({
+      resourceType: 'DocumentReference', id: 'uploaded-document', status: 'current', type: { text: 'PDF document' },
+      author: [{ reference: 'Practitioner/synthetic', display: 'Synthetic clinician' }],
+      content: [{ attachment }],
+    });
+    await upload.upsert({
+      resourceType: 'DocumentReference', id: 'second-document', status: 'current',
+      author: [{ display: 'Synthetic second clinician' }],
+      content: [{ attachment }],
+    });
+    const bob = ApiContext.system('test', 'bob', stores.engine);
+    const bobSource = await stores.engine.managers.sources.manualSource(bob);
+    await stores.records.writer(bob, 'source-' + bobSource.id).upsert({
+      resourceType: 'DocumentReference', id: 'bob-document', status: 'current', content: [{ attachment: { contentType: 'text/plain', title: 'Synthetic private' } }],
+    });
+    const uploadBefore = await stores.recordsProvider.read('alice', 'DocumentReference', 'uploaded-document');
+    const fileBefore = await stores.recordsProvider.read('alice', 'Binary', 'uploaded-file');
+    const chart = async () => (await stores.engine.managers.records.list(ctx, 'DocumentReference')).map((r) => r['source_resource_id']);
+
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'document', name: '' })).status).toBe(400);
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'document', name: 3 })).status).toBe(400);
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'document', name: 'Synthetic', document: 'bob-document' })).status).toBe(400);
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'document', name: 'Synthetic', document: 'missing-document' })).status).toBe(400);
+
+    const created = await call('POST', '/api/secure/resource/patient-entry', {
+      kind: 'document', name: 'Synthetic discharge letter', document: 'uploaded-document',
+      original_author: 'Synthetic named author', effective_date_time: '2026-09-20',
+      subject: { reference: 'Patient/someone-else' }, author: [{ reference: 'Patient/someone-else' }],
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(created.body.data.resource_type).toBe('DocumentReference');
+    const id: string = created.body.data.source_resource_id;
+    const self = await stores.engine.managers.records.selfPatient(ctx);
+    const read = async () => {
+      const stored = await stores.recordsProvider.read('alice', 'DocumentReference', id);
+      expect(stored?.sourceId).toBe(created.body.data.source_id);
+      expect(stored?.sourceId).not.toBe('source-' + provider.id);
+      expect(stored?.resource).toMatchObject({
+        resourceType: 'DocumentReference', id, subject: { reference: self.reference },
+        meta: { source: PATIENT_ENTRY_SOURCE },
+      });
+      expect((stored!.resource as DocumentReference).author?.[0]).toEqual({ reference: self.reference });
+      expect(stored!.resource).not.toHaveProperty('note');
+      expect(tags(stored!.resource).filter((t) => t === PGHD)).toHaveLength(1);
+      return stored!.resource as DocumentReference;
+    };
+    const provenance = async () => (await stores.recordsProvider.list('alice', { resourceType: 'Provenance' }))
+      .map((held) => held.resource as Provenance)
+      .filter((p) => p.target.some((t) => t.reference === 'DocumentReference/' + id));
+
+    const first = await read();
+    expect(first).toMatchObject({ type: { text: 'Synthetic discharge letter' }, content: [{ attachment }], context: { period: { start: '2026-09-20' } } });
+    expect(first.author?.map((a) => a.display)).toEqual([undefined, 'Synthetic clinician', 'Synthetic named author']);
+    expect(created.body.data.needs_review.length).toBeGreaterThan(1);
+    expect(tags(first)).toContain(NEEDS_REVIEW);
+    expect((first.extension ?? []).filter((e) => e.url === VISIT_REVIEW_REASON).map((e) => e.valueString)).toEqual(created.body.data.needs_review);
+    expect(await chart()).not.toContain(id);
+    const pending = (await stores.records.awaitingReview(ctx)).find((x) => x.source_resource_id === id);
+    expect(pending?.reasons).toEqual(created.body.data.needs_review);
+    expect(pending?.title).toBe('Synthetic discharge letter');
+    expect(pending?.date).toBe('2026-09-20');
+
+    expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    expect(tags(await read())).not.toContain(NEEDS_REVIEW);
+    expect(await chart()).toContain(id);
+
+    const path = '/api/secure/resource/patient-entry/DocumentReference/' + id;
+    const edited = await call('PUT', path, {
+      name: 'Synthetic corrected letter', status: 'current', author: [{ reference: 'Patient/someone-else' }],
+    });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    const after = await read();
+    expect(after).toMatchObject({ status: 'current', type: { text: 'Synthetic corrected letter' }, content: [{ attachment }], context: { period: { start: '2026-09-20' } } });
+    expect(after.author?.map((a) => a.display)).toEqual([undefined, 'Synthetic clinician', 'Synthetic named author']);
+    expect(after).not.toHaveProperty('_status');
+    expect(tags(after)).toContain(NEEDS_REVIEW);
+    expect(await chart()).not.toContain(id);
+    const history = await provenance();
+    expect(history.map((p) => p.activity?.coding?.[0]?.code).sort()).toEqual(expect.arrayContaining(['CREATE', 'UPDATE']));
+
+    const changed = await call('PUT', path, { name: 'Synthetic corrected letter', status: 'superseded', document: 'second-document', original_author: '', effective_date_time: '2026-10' });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    const second = await read();
+    expect(second).toMatchObject({ status: 'superseded', context: { related: [{ reference: 'DocumentReference/second-document' }], period: { start: '2026-10' } } });
+    expect(second.author?.map((a) => a.display)).toEqual([undefined, 'Synthetic second clinician']);
+
+    const before = await stores.recordsProvider.read('alice', 'DocumentReference', id);
+    expect((await call('PUT', path, { name: '' })).status).toBe(400);
+    expect((await call('PUT', path, { name: 'Synthetic corrected letter', effective_date_time: 3 })).status).toBe(400);
+    expect((await call('PUT', path, { name: 'Synthetic corrected letter', document: 'bob-document' })).status).toBe(400);
+    expect((await call('PUT', path, { name: 'Synthetic corrected letter', document: id })).status).toBe(400);
+    expect((await call('PUT', path, { kind: 'allergy', name: 'Synthetic pollen' })).status).toBe(409);
+    expect((await call('PUT', path, { name: 'Changed' }, 'bob')).status).toBe(404);
+    expect((await call('DELETE', '/api/secure/resource/fhir/DocumentReference/' + id, undefined, 'bob')).status).toBe(404);
+    expect(await stores.recordsProvider.read('alice', 'DocumentReference', id)).toEqual(before);
+
+    expect((await call('PUT', '/api/secure/resource/patient-entry/DocumentReference/provider-document', { kind: 'document', name: 'Changed' })).status).toBe(409);
+    expect((await call('DELETE', '/api/secure/resource/fhir/DocumentReference/provider-document')).status).toBe(409);
+    expect((await call('PUT', '/api/secure/resource/patient-entry/DocumentReference/uploaded-document', { kind: 'document', name: 'Changed' })).status).toBe(409);
+    expect((await call('DELETE', '/api/secure/resource/fhir/DocumentReference/' + id)).status).toBe(200);
+    expect(await stores.recordsProvider.read('alice', 'DocumentReference', id)).toBeUndefined();
+    expect(await provenance()).toEqual([]);
+    expect(await stores.recordsProvider.read('alice', 'DocumentReference', 'provider-document')).toEqual(providerBefore);
+    expect(await stores.recordsProvider.read('alice', 'DocumentReference', 'uploaded-document')).toEqual(uploadBefore);
+    expect(await stores.recordsProvider.read('alice', 'Binary', 'uploaded-file')).toEqual(fileBefore);
+  });
+
+  it('keeps a document without a file, and an absent or unreadable document date, through an edit', async () => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    for (const date of [undefined, 'in the spring', '2026-02-30']) {
+      const created = await call('POST', '/api/secure/resource/patient-entry', {
+        kind: 'document', name: 'Synthetic letter', status: 'current',
+        ...(date ? { effective_date_time: date } : {}),
+      });
+      expect(created.status, JSON.stringify(created.body)).toBe(200);
+      const id: string = created.body.data.source_resource_id;
+      const path = '/api/secure/resource/patient-entry/DocumentReference/' + id;
+      const edited = await call('PUT', path, { name: 'Synthetic corrected letter', status: 'current' });
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+      const resource = edited.body.data.resource as DocumentReference;
+      expect(resource.context?.period).toBeUndefined();
+      expect(resource).not.toHaveProperty('note');
+      expect(tags(resource)).toContain(NEEDS_REVIEW);
+      if (date) {
+        expect(resource.extension).toContainEqual({ url: VISIT_ORIGINAL_DATE, valueString: date });
+        expect(edited.body.data.needs_review).toHaveLength(3);
+      } else {
+        expect(edited.body.data.needs_review).toHaveLength(2);
+      }
+      const pending = (await stores.records.awaitingReview(ctx)).find((x) => x.source_resource_id === id);
+      expect(pending?.reasons).toEqual(edited.body.data.needs_review);
+
+      const dated = await call('PUT', path, { name: 'Synthetic corrected letter', status: 'current', effective_date_time: '2026-09-21' });
+      expect(dated.body.data.resource.context.period).toEqual({ start: '2026-09-21' });
+      expect(JSON.stringify(dated.body.data.resource)).not.toContain(VISIT_ORIGINAL_DATE);
+    }
+  });
 
   it('creates, reviews, edits and deletes a patient-reported goal without touching a provider goal', async () => {
     const ctx = ApiContext.system('test', 'alice', stores.engine);

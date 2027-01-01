@@ -10,10 +10,11 @@
  * the typed query) are methods here because they are what the record pages read, and a view
  * computed by a free function over a store handle is a second door in all but name.
  */
-import type { Bundle, Provenance, Resource } from '@medplum/fhirtypes';
+import type { Bundle, DocumentReference, Provenance, Resource } from '@medplum/fhirtypes';
 import { randomUUID } from 'node:crypto';
 import { NEEDS_REVIEW, PATIENT_ENTRY_SOURCE, PGHD, PGHD_TAG, PatientEntryError, RECORD_ORIGIN, buildPatientRecord, withPghdTag, type BuiltRecord, type PatientEntryRequest } from '../../patient-entry/index.js';
-import { US_CORE_IMPLANTABLE_DEVICE } from '../../patient-entry/shared.js';
+import { US_CORE_IMPLANTABLE_DEVICE, type PatientDocument } from '../../patient-entry/shared.js';
+import { DOCUMENT_KINDS, isStatedDocumentAuthor, patientDocumentOf } from '../../patient-entry/document.js';
 import { LAB_ENTRY_TAG, LAB_KINDS, isLabEntry } from '../../patient-entry/lab.js';
 import { SYMPTOM_MISSING_DATE, isSymptomEntryTag, requestedSymptomKind, symptomEntryKind } from '../../patient-entry/symptoms.js';
 import { VISIT_ORIGINAL_DATE, VISIT_REVIEW_REASON } from '../../patient-entry/visit.js';
@@ -176,7 +177,7 @@ export class RecordsManager extends BaseManager {
         reasons: [
           ...((row.resource as { note?: { text?: string }[] }).note ?? []).map((n) => n.text ?? ''),
           ...((row.resource as { extension?: { url: string; valueString?: string }[] }).extension ?? [])
-            .filter((e) => (row.resourceType === 'Encounter' || row.resourceType === 'Coverage') && e.url === VISIT_REVIEW_REASON)
+            .filter((e) => (row.resourceType === 'Encounter' || row.resourceType === 'Coverage' || row.resourceType === 'DocumentReference') && e.url === VISIT_REVIEW_REASON)
             .map((e) => e.valueString ?? ''),
         ].filter(Boolean),
       });
@@ -908,6 +909,18 @@ export class RecordsManager extends BaseManager {
     return this.provider.writer(this.who(ctx), sourceId);
   }
 
+  /** A document already in the caller's own records. Another account's document is never found here. */
+  async patientDocument(ctx: ApiContext, value: unknown): Promise<PatientDocument | undefined> {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== 'string') throw new ApiError(400, 'Choose a document from your uploaded documents.');
+    const raw = value.trim();
+    if (raw === '') return undefined;
+    const id = raw.startsWith('DocumentReference/') ? raw.slice('DocumentReference/'.length) : raw;
+    const held = await this.provider.read(this.who(ctx), 'DocumentReference', id);
+    if (!held) throw new ApiError(400, 'That document is not in your records. Choose a document you uploaded on the Sources page.');
+    return patientDocumentOf(held.resource as DocumentReference, held.id);
+  }
+
   /** Replace a patient-entered vital, allergy, medication, condition, immunization or procedure; the id and the source stay as they are. */
   async editPatientEntry(ctx: ApiContext, resourceType: string, id: string, body: unknown): Promise<{ resource: Resource; sourceId: string; sortTitle: string; review: string[] }> {
     const userId = this.who(ctx);
@@ -927,6 +940,7 @@ export class RecordsManager extends BaseManager {
       ['Goal', ['goal', 'goals']],
       ['Encounter', ['visit', 'visits', 'encounter']],
       ['Coverage', ['insurance', 'coverage']],
+      ['DocumentReference', DOCUMENT_KINDS],
     ]);
     type EntryResource = {
       id?: string;
@@ -960,7 +974,7 @@ export class RecordsManager extends BaseManager {
     const marked = old.meta?.source === PATIENT_ENTRY_SOURCE
       || (old.meta?.tag ?? []).some((t) => t.system === RECORD_ORIGIN && (t.code === PGHD || t.code === 'patient-reported'));
     if (!kinds.has(resourceType) || !marked) {
-      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization, procedure, family history, visit, goal or insurance you entered can be edited here');
+      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization, procedure, family history, visit, goal, insurance or document you entered can be edited here');
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'a patient entry is required');
     const entry = { ...(body as Record<string, unknown>) };
@@ -1022,6 +1036,16 @@ export class RecordsManager extends BaseManager {
       const previous = old.startDate ?? old.startCodeableConcept?.text;
       if (previous) request.effective_date_time = previous;
     }
+    if (resourceType === 'DocumentReference') {
+      const previous = stored.resource as DocumentReference;
+      const previousDate = previous.context?.period?.start
+        ?? previous.extension?.find((e) => e.url === VISIT_ORIGINAL_DATE)?.valueString;
+      if (dateOmitted && previousDate) request.effective_date_time = previousDate;
+      const statedAuthor = previous.author?.find(isStatedDocumentAuthor)?.display;
+      if ((entry['original_author'] === undefined || entry['original_author'] === null) && statedAuthor) {
+        request.original_author = statedAuthor;
+      }
+    }
     const now = new Date();
     let built: BuiltRecord;
     try {
@@ -1033,6 +1057,33 @@ export class RecordsManager extends BaseManager {
     }
     if (built.resource.resourceType !== resourceType) {
       throw new ApiError(409, 'a correction cannot change the type of a record');
+    }
+    if (resourceType === 'DocumentReference') {
+      const previous = stored.resource as DocumentReference;
+      const saved = previous.context?.related?.[0]?.reference;
+      let document: PatientDocument | undefined;
+      if ((entry['document'] === undefined || entry['document'] === null) && saved) {
+        const held = await this.provider.read(userId, 'DocumentReference', saved.slice('DocumentReference/'.length));
+        // The uploaded document may since have been removed; the entry keeps what it said about it.
+        document = held
+          ? patientDocumentOf(held.resource as DocumentReference, held.id)
+          : {
+              reference: saved,
+              content: previous.content,
+              authors: (previous.author ?? []).filter((a, i) => !isStatedDocumentAuthor(a) && !(i === 0 && a.reference === subject)),
+            };
+      } else {
+        document = await this.patientDocument(ctx, entry['document']);
+      }
+      if (document?.reference === 'DocumentReference/' + id) {
+        throw new ApiError(400, 'Choose the document you uploaded, not this record itself.');
+      }
+      try {
+        built = buildPatientRecord(request, now, { subject, ...(document ? { document } : {}) });
+      } catch (err) {
+        if (err instanceof PatientEntryError) throw new ApiError(400, err.message);
+        throw err;
+      }
     }
     let device = '';
     if (resourceType === 'Observation') {
@@ -1058,7 +1109,7 @@ export class RecordsManager extends BaseManager {
         }
       }
     }
-    if (!lab && !reported && dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory' && resourceType !== 'Encounter' && resourceType !== 'Goal' && resourceType !== 'Coverage') {
+    if (!lab && !reported && dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory' && resourceType !== 'Encounter' && resourceType !== 'Goal' && resourceType !== 'Coverage' && resourceType !== 'DocumentReference') {
       delete resource[dateField];
       const reason = 'this record still has no date; enter the date it refers to';
       built.review.push(reason);

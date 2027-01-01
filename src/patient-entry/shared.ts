@@ -6,7 +6,7 @@
  * per-kind builders — a vital, an allergy, a medication — only decide what the resource is.
  */
 import { randomUUID } from 'node:crypto';
-import type { Resource } from '@medplum/fhirtypes';
+import type { DocumentReference, Resource } from '@medplum/fhirtypes';
 
 /**
  * What the Add-record form posts. Field names are the frontend's, which were Go's.
@@ -37,6 +37,10 @@ export interface PatientEntryRequest {
   member_id?: string;
   /** Insurance: the name of the policy holder, who may be someone other than the person. */
   policy_holder?: string;
+  /** Document: id of a document already in the person's records. */
+  document?: string;
+  /** Document: the original author the document names, as the person wrote it. */
+  original_author?: string;
   implant_status?: string;
   implant_device_identifier?: string;
   implant_distinct_identifier?: string;
@@ -56,6 +60,13 @@ export interface PatientEntryRequest {
 /** Thrown only when there is no fact to keep at all — an empty submission. */
 export class PatientEntryError extends Error {}
 
+/** A document already in the person's records, as a document entry uses it. */
+export interface PatientDocument {
+  reference: string;
+  content: DocumentReference['content'];
+  authors: NonNullable<DocumentReference['author']>;
+}
+
 /** Who the record is about and who asserted it (the PGHD pattern, yourphr#696). */
 export interface PatientEntryContext {
   /** `Patient/<id>` — the account's own Patient, in its `manual` source. */
@@ -66,6 +77,8 @@ export interface PatientEntryContext {
    * and one remembered from this morning are different evidence, and nothing here guesses which.
    */
   device?: string;
+  /** Document: the stored document the person chose. */
+  document?: PatientDocument;
 }
 
 /** What was stored, the title a list shows, and whatever still needs a human. */
