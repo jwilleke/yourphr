@@ -1,3 +1,4 @@
+import type { Observation } from '@medplum/fhirtypes';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -505,6 +506,110 @@ describe('editing and deleting patient-entered records through the routes', () =
       const dated = await call('PUT', path, { name: 'Synthetic corrected condition', effective_date_time: '2025-01-02' });
       expect(dated.body.data.resource.condition).toEqual([{ code: { text: 'Synthetic corrected condition' }, onsetPeriod: { start: '2025-01-02' } }]);
     }
+  });
+
+  it('creates, reviews, edits and deletes a patient-reported lab result without touching a provider lab result', async () => {
+    const ctx = ApiContext.system('test', 'alice', stores.engine);
+    const provider = await stores.sources.add(ctx, { userId: 'alice', display: 'Synthetic clinic', fhirBaseUrl: 'https://clinic.example.test/fhir', tokenUrl: '', clientId: '', patient: '', resourceTypes: [], accessToken: '', refreshToken: '', expiresAt: 0, platformType: 'fasten', environment: '' });
+    await stores.records.writer(ctx, 'source-' + provider.id).upsert({
+      resourceType: 'Observation', id: 'provider-lab', status: 'final', subject: { display: 'Synthetic patient' },
+      category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
+      code: { text: 'Synthetic cholesterol' }, valueQuantity: { value: 190, unit: 'mg/dL' },
+    });
+    const providerBefore = await stores.recordsProvider.read('alice', 'Observation', 'provider-lab');
+    const chart = async () => (await stores.engine.managers.records.list(ctx, 'Observation')).map((r) => r['source_resource_id']);
+
+    expect((await call('POST', '/api/secure/resource/patient-entry', { kind: 'lab', name: '' })).status).toBe(400);
+    const created = await call('POST', '/api/secure/resource/patient-entry', {
+      kind: 'lab', name: 'Synthetic cholesterol',
+      subject: { reference: 'Patient/someone-else' }, performer: [{ reference: 'Practitioner/synthetic' }],
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(created.body.data.resource_type).toBe('Observation');
+    const id: string = created.body.data.source_resource_id;
+    const self = await stores.engine.managers.records.selfPatient(ctx);
+    const marked = async () => {
+      const stored = await stores.recordsProvider.read('alice', 'Observation', id);
+      expect(stored?.sourceId).toBe(created.body.data.source_id);
+      expect(stored?.sourceId).not.toBe('source-' + provider.id);
+      expect(stored?.resource).toMatchObject({
+        resourceType: 'Observation', id, status: 'final',
+        category: [{ coding: [{ code: 'laboratory' }] }],
+        subject: { reference: self.reference }, performer: [{ reference: self.reference }],
+        meta: { source: PATIENT_ENTRY_SOURCE },
+      });
+      expect(tags(stored!.resource).filter((t) => t === PGHD)).toHaveLength(1);
+      return stored!.resource as Observation;
+    };
+
+    expect(await marked()).not.toHaveProperty('valueQuantity');
+    expect(created.body.data.needs_review).toHaveLength(3);
+    expect(tags(await marked())).toContain(NEEDS_REVIEW);
+    expect(await chart()).toEqual(['provider-lab']);
+    expect((await stores.records.awaitingReview(ctx)).map((x) => x.source_resource_id)).toContain(id);
+
+    expect((await call('POST', '/api/secure/records/review/' + id + '/confirm')).status).toBe(200);
+    expect(tags(await marked())).not.toContain(NEEDS_REVIEW);
+    expect(await chart()).toContain(id);
+
+    const path = '/api/secure/resource/patient-entry/Observation/' + id;
+    const edited = await call('PUT', path, {
+      name: 'Synthetic cholesterol', value: 180, unit: 'mg/dL', effective_date_time: '2026-09-20',
+      performer: [{ reference: 'Practitioner/synthetic' }],
+    });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(await marked()).toMatchObject({ code: { text: 'Synthetic cholesterol' }, valueQuantity: { value: 180, unit: 'mg/dL' }, effectiveDateTime: '2026-09-20' });
+    expect(edited.body.data.needs_review).toHaveLength(1);
+    expect(tags(await marked())).toContain(NEEDS_REVIEW);
+    expect(await chart()).toEqual(['provider-lab']);
+
+    const words = await call('PUT', path, { kind: 'lab', name: 'Synthetic cholesterol', value_text: 'Below detection limit' });
+    expect(words.status, JSON.stringify(words.body)).toBe(200);
+    expect(await marked()).toMatchObject({ valueString: 'Below detection limit', effectiveDateTime: '2026-09-20' });
+    expect(await marked()).not.toHaveProperty('valueQuantity');
+    expect((await marked()).meta?.tag?.filter((t) => t.code === 'lab')).toHaveLength(1);
+
+    const before = await stores.recordsProvider.read('alice', 'Observation', id);
+    expect((await call('PUT', path, { name: '' })).status).toBe(400);
+    expect((await call('PUT', path, { name: 'Synthetic cholesterol', value_text: 3 })).status).toBe(400);
+    expect((await call('PUT', path, { kind: 'allergy', name: 'Synthetic pollen' })).status).toBe(409);
+    expect((await call('PUT', path, { kind: 'vital', vital: 'weight', value: 70 })).status).toBe(409);
+    expect(await stores.recordsProvider.read('alice', 'Observation', id)).toEqual(before);
+
+    expect((await call('PUT', '/api/secure/resource/patient-entry/Observation/provider-lab', { kind: 'lab', name: 'Changed', value: 1 })).status).toBe(409);
+    expect((await call('DELETE', '/api/secure/resource/fhir/Observation/provider-lab')).status).toBe(409);
+
+    expect((await call('DELETE', '/api/secure/resource/fhir/Observation/' + id)).status).toBe(200);
+    expect(await stores.recordsProvider.read('alice', 'Observation', id)).toBeUndefined();
+    expect(await stores.recordsProvider.read('alice', 'Observation', 'provider-lab')).toEqual(providerBefore);
+  });
+
+  it('keeps missing and unreadable lab dates when the entry is edited without a date', async () => {
+    for (const date of [undefined, 'last spring']) {
+      const created = await call('POST', '/api/secure/resource/patient-entry', { kind: 'lab', name: 'Synthetic test', value: 1, ...(date ? { effective_date_time: date } : {}) });
+      expect(created.status, JSON.stringify(created.body)).toBe(200);
+      const path = '/api/secure/resource/patient-entry/Observation/' + created.body.data.source_resource_id;
+      const edited = await call('PUT', path, { name: 'Synthetic corrected test', value: 2 });
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+      expect(edited.body.data.resource).not.toHaveProperty('effectiveDateTime');
+      expect(edited.body.data.needs_review).toHaveLength(2);
+      if (date) expect(edited.body.data.needs_review.join(' ')).toContain(date);
+      const dated = await call('PUT', path, { name: 'Synthetic corrected test', value: 2, effective_date_time: '2025-01-02' });
+      expect(dated.status).toBe(200);
+      expect(dated.body.data.resource.effectiveDateTime).toBe('2025-01-02');
+      expect(dated.body.data.needs_review).toHaveLength(1);
+    }
+  });
+
+  it('keeps editing an existing home glucose reading as a vital', async () => {
+    const created = await call('POST', '/api/secure/resource/patient-entry', { kind: 'vital', vital: 'glucose', value: 100, unit: 'mg/dL', effective_date_time: '2026-09-20' });
+    expect(created.status).toBe(200);
+    const path = '/api/secure/resource/patient-entry/Observation/' + created.body.data.source_resource_id;
+    const edited = await call('PUT', path, { vital: 'glucose', value: 110, unit: 'mg/dL' });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(edited.body.data.needs_review).toEqual([]);
+    expect(edited.body.data.resource.code.coding[0].code).toBe('41653-7');
+    expect((await call('PUT', path, { kind: 'lab', name: 'glucose', value: 110, unit: 'mg/dL' })).status).toBe(409);
   });
 
   it('keeps an unknown or descriptive procedure date when the entry is edited without a date', async () => {

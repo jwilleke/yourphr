@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.33](https://github.com/jwilleke/yourphr/compare/v3.30.32...v3.30.33) (2027-01-01)
+
+__People can record, correct and delete their own lab results.__
+
+### Features
+
+- __Patient-reported lab results__ ([#1266](https://github.com/jwilleke/yourphr/issues/1266), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores a lab result as a FHIR R4 `Observation` in the laboratory category. It keeps the test, result and unit as the person wrote them, waits for their review, and leaves provider records unchanged.
+
 ## [3.30.31](https://github.com/jwilleke/yourphr/compare/v3.30.30...v3.30.31) (2027-01-01)
 
 __People can record, correct and delete their own family history.__

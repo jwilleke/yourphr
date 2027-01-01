@@ -14,6 +14,7 @@ import type { Bundle, Provenance, Resource } from '@medplum/fhirtypes';
 import { randomUUID } from 'node:crypto';
 import { NEEDS_REVIEW, PATIENT_ENTRY_SOURCE, PGHD, PGHD_TAG, PatientEntryError, RECORD_ORIGIN, buildPatientRecord, withPghdTag, type BuiltRecord, type PatientEntryRequest } from '../../patient-entry/index.js';
 import { US_CORE_IMPLANTABLE_DEVICE } from '../../patient-entry/shared.js';
+import { LAB_ENTRY_TAG, LAB_KINDS, isLabEntry } from '../../patient-entry/lab.js';
 import { IDENTITY_ASSERTION, demographicsOf, evidenceFor, matchingEvidence, identifierConflicts, labelFor, type IdentityAnswer, type SourceIdentity } from './identity.js';
 import type { SearchRequest, WithId } from '@medplum/core';
 import { BaseManager, type BackupData } from '../../framework/BaseManager.js';
@@ -955,7 +956,11 @@ export class RecordsManager extends BaseManager {
       }
     }
     const request = entry as PatientEntryRequest;
-    if (!request.kind || request.kind.trim() === '') request.kind = kinds.get(resourceType)![0]!;
+    const lab = resourceType === 'Observation' && isLabEntry(old);
+    if (!request.kind || request.kind.trim() === '') request.kind = lab ? 'lab' : kinds.get(resourceType)![0]!;
+    if (resourceType === 'Observation' && lab !== LAB_KINDS.includes(request.kind.trim().toLowerCase())) {
+      throw new ApiError(409, 'a correction cannot change a lab result into another kind of observation, or another observation into a lab result');
+    }
 
     const dateField = resourceType === 'Procedure' ? 'performedDateTime' : resourceType === 'Immunization' ? 'occurrenceDateTime' : resourceType === 'Observation' ? 'effectiveDateTime' : resourceType === 'AllergyIntolerance' || resourceType === 'Condition' ? 'recordedDate' : 'dateAsserted';
     const dateOmitted = request.effective_date_time === undefined || request.effective_date_time === null || request.effective_date_time.trim() === '';
@@ -999,14 +1004,25 @@ export class RecordsManager extends BaseManager {
 
     const resource = built.resource as unknown as EntryResource;
     if (resourceType === 'Immunization' && old.recorded) resource.recorded = old.recorded;
-    if (dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory') {
+    if (lab && dateOmitted && !old.effectiveDateTime) {
+      // The lab builder has already noted the missing date. Keep the person's unreadable date, if there was one.
+      const previous = (old.note ?? []).map((n) => n.text ?? '').find((t) => t.startsWith('the date "') && t.endsWith('" could not be read, so this record has no date yet'));
+      if (previous) {
+        const missing = built.review.indexOf('This record has no date. Enter the date of the lab test.');
+        if (missing !== -1) {
+          built.review[missing] = previous;
+          resource.note = (resource.note ?? []).map((n) => n.text === 'This record has no date. Enter the date of the lab test.' ? { ...n, text: previous } : n);
+        }
+      }
+    }
+    if (!lab && dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory') {
       delete resource[dateField];
       const reason = 'this record still has no date; enter the date it refers to';
       built.review.push(reason);
       resource.note = [...(resource.note ?? []), { text: reason }];
     }
     const builtMeta = resource.meta ?? {};
-    const extraTags = (old.meta?.tag ?? []).filter((t) => !(t.system === RECORD_ORIGIN && [PGHD, NEEDS_REVIEW, 'patient-reported'].includes(t.code ?? '')));
+    const extraTags = (old.meta?.tag ?? []).filter((t) => !(t.system === RECORD_ORIGIN && [PGHD, NEEDS_REVIEW, 'patient-reported'].includes(t.code ?? '')) && !(t.system === LAB_ENTRY_TAG.system && t.code === LAB_ENTRY_TAG.code));
     const tags = [...(builtMeta.tag ?? [])].filter((t) => !(t.system === RECORD_ORIGIN && t.code === NEEDS_REVIEW));
     if (built.review.length) tags.push({ system: RECORD_ORIGIN, code: NEEDS_REVIEW, display: 'Needs review' });
     resource.id = stored.id;
