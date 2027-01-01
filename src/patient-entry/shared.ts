@@ -29,8 +29,10 @@ export interface PatientEntryRequest {
   status?: string;
   /** Family history: how the family member is related to the person, in the person's words. */
   relationship?: string;
-  /** Procedure: the name of whoever performed it, only if the person says. */
+  /** Procedure: the name of whoever performed it, only if the person says. Visit: the person seen, in the patient's words. */
   performer?: string;
+  /** Visit: the kind of encounter, in the person's words, for example ambulatory or virtual. */
+  encounter_class?: string;
   implant_status?: string;
   implant_device_identifier?: string;
   implant_distinct_identifier?: string;

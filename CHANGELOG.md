@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.34](https://github.com/jwilleke/yourphr/compare/v3.30.33...v3.30.34) (2027-01-01)
+
+__People can record, correct and delete their own visits.__
+
+### Features
+
+- __Patient-reported visits__ ([#1267](https://github.com/jwilleke/yourphr/issues/1267), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores a visit as a FHIR R4 `Encounter`. It keeps what the person wrote, leaves an unstated visit class unknown, waits for their review, and leaves provider records unchanged.
+
 ## [3.30.33](https://github.com/jwilleke/yourphr/compare/v3.30.32...v3.30.33) (2027-01-01)
 
 __People can record, correct and delete their own lab results.__
