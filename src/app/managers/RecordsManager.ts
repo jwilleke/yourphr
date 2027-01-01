@@ -10,7 +10,7 @@
  * the typed query) are methods here because they are what the record pages read, and a view
  * computed by a free function over a store handle is a second door in all but name.
  */
-import type { Bundle, Resource } from '@medplum/fhirtypes';
+import type { Bundle, Provenance, Resource } from '@medplum/fhirtypes';
 import { randomUUID } from 'node:crypto';
 import { NEEDS_REVIEW, PATIENT_ENTRY_SOURCE, PGHD, PGHD_TAG, PatientEntryError, RECORD_ORIGIN, buildPatientRecord, withPghdTag, type BuiltRecord, type PatientEntryRequest } from '../../patient-entry/index.js';
 import { US_CORE_IMPLANTABLE_DEVICE } from '../../patient-entry/shared.js';
@@ -34,6 +34,9 @@ import type { RecordProvenance } from '../../provenance/index.js';
 import { dateFor, toResourceFhir } from '../../server.js';
 import { implantProcedures } from './implant-procedures.js';
 import { textFor } from '../providers/record-text.js';
+
+/** Marks the Provenance written for a create or correction through patient entry (yourphr#1298). */
+const PATIENT_ENTRY_PROVENANCE = { system: 'https://yourphr.org/fhir/CodeSystem/provenance-kind', code: 'patient-entry' };
 
 declare module '../../framework/Engine.js' {
   interface ManagerRegistry {
@@ -212,6 +215,7 @@ export class RecordsManager extends BaseManager {
     const stored = await this.provider.readById(this.who(ctx), id);
     if (!stored) throw new ApiError(404, 'not found');
     if (!RecordsManager.needsReview(stored.resource)) throw new ApiError(409, 'this record is not waiting for review');
+    await this.removePatientEntryProvenance(ctx, stored);
     await this.provider.removeRecord(this.who(ctx), stored.resourceType, stored.id);
     return { id: stored.id };
   }
@@ -240,6 +244,7 @@ export class RecordsManager extends BaseManager {
     if (!(await this.engine.managers.sources.isManual(ctx, stored.sourceId))) {
       throw new ApiError(409, 'this record came from a provider, so deleting it here would not last — the next sync would fetch it again. Disconnect the source to remove its records.');
     }
+    await this.removePatientEntryProvenance(ctx, stored);
     await this.provider.removeRecord(this.who(ctx), stored.resourceType, stored.id);
     return { id: stored.id, resourceType: stored.resourceType };
   }
@@ -1000,9 +1005,62 @@ export class RecordsManager extends BaseManager {
     if (!current) throw new ApiError(404, 'not found');
     if (current.sourceId !== stored.sourceId) throw new ApiError(409, 'this record changed while it was being edited');
     const writer = this.writer(ctx, stored.sourceId);
-    if (writer.upsertPatientEdit) await writer.upsertPatientEdit(resource as unknown as Resource);
-    else await writer.upsert(resource as unknown as Resource);
+    const outcome = writer.upsertPatientEdit ? await writer.upsertPatientEdit(resource as unknown as Resource) : await writer.upsert(resource as unknown as Resource);
+    if (outcome !== 'stale' && outcome !== 'unchanged') {
+      await this.writePatientEntryProvenance(ctx, resource as unknown as Resource, stored.sourceId, 'UPDATE');
+    }
     return { resource: resource as unknown as Resource, sourceId: stored.sourceId, sortTitle: built.sortTitle, review: built.review };
+  }
+
+  /** Create a record from the patient-entry form and keep a Provenance for that creation (yourphr#313). */
+  async createPatientEntry(ctx: ApiContext, resource: Resource): Promise<{ id: string; outcome: 'created' | 'updated' | 'unchanged' }> {
+    const saved = await this.savePatientRecord(ctx, resource);
+    if (saved.outcome !== 'unchanged') {
+      const stored = await this.provider.read(this.who(ctx), resource.resourceType, saved.id);
+      if (!stored) throw new ApiError(500, 'the saved record could not be read');
+      await this.writePatientEntryProvenance(ctx, resource, stored.sourceId, saved.outcome === 'created' ? 'CREATE' : 'UPDATE');
+    }
+    return saved;
+  }
+
+  /** Who created or corrected a patient entry, when, and through which system. Holds no clinical content. */
+  private async writePatientEntryProvenance(ctx: ApiContext, resource: Resource, sourceId: string, action: 'CREATE' | 'UPDATE'): Promise<void> {
+    const self = await this.selfPatient(ctx);
+    const provenance: Provenance = {
+      resourceType: 'Provenance',
+      id: randomUUID(),
+      target: [{ reference: resource.resourceType + '/' + resource.id }],
+      recorded: new Date().toISOString(),
+      activity: {
+        coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-DataOperation', code: action, display: action === 'CREATE' ? 'create' : 'update' }],
+      },
+      agent: [
+        {
+          type: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType', code: 'AUT', display: 'author' }] },
+          who: { reference: self.reference },
+        },
+        {
+          type: { coding: [{ system: 'http://hl7.org/fhir/us/core/CodeSystem/us-core-provenance-participant-type', code: 'transmitter', display: 'Transmitter' }] },
+          who: { display: 'YourPHR' },
+        },
+      ],
+      meta: { source: PATIENT_ENTRY_SOURCE, tag: [{ ...PGHD_TAG }, { ...PATIENT_ENTRY_PROVENANCE }] },
+    };
+    await this.writer(ctx, sourceId).upsert(provenance);
+  }
+
+  /** A deleted or discarded patient entry takes the provenance written for it along. */
+  private async removePatientEntryProvenance(ctx: ApiContext, stored: StoredRecord): Promise<void> {
+    if (stored.resourceType === 'Provenance' || stored.resource.meta?.source !== PATIENT_ENTRY_SOURCE) return;
+    const userId = this.who(ctx);
+    const target = stored.resourceType + '/' + stored.id;
+    for (const held of await this.provider.list(userId, { resourceType: 'Provenance', sourceId: stored.sourceId })) {
+      const entry = held.resource as Provenance;
+      if (entry.meta?.tag?.some((t) => t.system === PATIENT_ENTRY_PROVENANCE.system && t.code === PATIENT_ENTRY_PROVENANCE.code)
+        && entry.target.some((t) => t.reference === target)) {
+        await this.provider.removeRecord(userId, 'Provenance', held.id);
+      }
+    }
   }
 
   /**
