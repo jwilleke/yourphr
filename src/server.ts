@@ -2086,7 +2086,7 @@ export function createYourPhrServer(options: ServerOptions) {
           }
           throw err;
         }
-        const saved = await engine.managers.records.savePatientRecord(ctx, built.resource);
+        const saved = await engine.managers.records.createPatientEntry(ctx, built.resource);
         const manual = await engine.managers.sources.manualSource(ctx);
         send(res, 200, {
           success: true,

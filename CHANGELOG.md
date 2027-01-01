@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.28](https://github.com/jwilleke/yourphr/compare/v3.30.27...v3.30.28) (2027-01-01)
+
+__Creating or correcting a health record keeps a record of who entered it and when.__
+
+### Features
+
+- __Provenance for patient-entered records__ ([#1298](https://github.com/jwilleke/yourphr/issues/1298), part of [#313](https://github.com/jwilleke/yourphr/issues/313)): each new or corrected patient entry stores a FHIR Provenance naming the person, the time and YourPHR. Deleting or discarding the record removes its provenance.
+
 ## [3.30.27](https://github.com/jwilleke/yourphr/compare/v3.30.26...v3.30.27) (2026-12-31)
 
 __The record detail page links to related records.__
