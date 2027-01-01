@@ -100,6 +100,7 @@ Each view is a pure derivation over raw FHIR, reached through a `RecordsManager`
 | Medications, reconciled across sources | `src/medication/` | `GET /api/secure/medications/reconciled` | Medications |
 | International Patient Summary (a FHIR `document` Bundle) | `src/ips/` | `GET /api/secure/summary/ips` | Summary (IPS) |
 | Where a record came from | `src/provenance/` | `GET /api/secure/resource/provenance/:type/:id` | Records (FHIR) |
+| Patient entry creates and corrections store a FHIR Provenance in the same manual source; deleting or discarding the entry removes it ([#1298](https://github.com/jwilleke/yourphr/issues/1298)) | `RecordsManager.createPatientEntry`, `RecordsManager.editPatientEntry` | `POST /api/secure/resource/patient-entry`, `PUT /api/secure/resource/patient-entry/:type/:id` | Records (FHIR) |
 | One record, a list of a type | `RecordsManager.detail`, `RecordsManager.list` | `GET /api/secure/resource/fhir/:sourceId/:resourceId`, `GET /api/secure/resource/fhir?sourceResourceType=…` | Records (FHIR) |
 | Words across every record | `RecordsManager.searchText` | `GET /api/secure/resources/search` | Record search |
 
