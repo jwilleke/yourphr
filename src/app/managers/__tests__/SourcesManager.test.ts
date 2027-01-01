@@ -782,6 +782,49 @@ describe('SourcesManager — upload (yourphr#736) and C-CDA (yourphr#735)', () =
   });
 
 
+  it('refuses damaged direct uploads before creating a source and leaves existing records unchanged (yourphr#1070)', async () => {
+    await sources.importUpload(alice, { filename: 'existing.pdf', bytes: syntheticPdf() }, NOW);
+    const before = [...recordsProvider.rows.entries()].map(([key, row]) => [key, JSON.stringify(row)]);
+    const heldSources = await sources.list(alice);
+    const almost = Buffer.alloc(4096);
+    almost.write('{"resourceType":"Patient"}', 0);
+    const dicom = syntheticDicom();
+    const image = Buffer.concat([syntheticPng().subarray(0, 8), Buffer.alloc(4096)]);
+    const cases: { filename: string; bytes: Buffer; reason: string }[] = [
+      { filename: 'records.json', bytes: almost, reason: 'the file contains almost only zero bytes' },
+      { filename: 'summary.xml', bytes: Buffer.concat([Buffer.from('<CCD/>'), Buffer.alloc(4096)]), reason: 'the file contains almost only zero bytes' },
+      { filename: 'scan.dcm', bytes: dicom.subarray(0, dicom.length - 4), reason: 'the DICOM file is incomplete' },
+      { filename: 'scan.dcm', bytes: Buffer.from('not an image'), reason: 'the imaging file has no valid DICOM header' },
+      { filename: 'DICOM/IM0001', bytes: Buffer.from('not an image'), reason: 'the imaging file has no valid DICOM header' },
+      { filename: 'letter.pdf', bytes: Buffer.from('not a pdf'), reason: 'the PDF is incomplete or damaged' },
+      { filename: 'empty.pdf', bytes: Buffer.alloc(0), reason: 'the file is empty' },
+      { filename: 'archive.zip', bytes: Buffer.from('not a zip'), reason: 'the zip archive is incomplete or damaged' },
+      { filename: 'archive.zip', bytes: buildZip([{ name: 'a.txt', data: 'synthetic' }]).subarray(0, 30), reason: 'damaged or incomplete' },
+      { filename: 'picture.png', bytes: image, reason: 'the file contains almost only zero bytes' },
+    ];
+    for (const c of cases) {
+      for (const upload of [sources.importUpload.bind(sources), sources.startUpload.bind(sources)]) {
+        const err = await upload(alice, { filename: c.filename, bytes: c.bytes }, NOW).catch((e: ApiError) => e);
+        expect(err, c.filename).toMatchObject({ status: 400 });
+        expect((err as ApiError).message, c.filename).toContain(c.reason);
+        expect((err as ApiError).message, c.filename).toContain(c.filename.split('/').pop()!);
+      }
+    }
+    expect(converter.converted).toEqual([]);
+    expect([...recordsProvider.rows.entries()].map(([key, row]) => [key, JSON.stringify(row)])).toEqual(before);
+    expect((await sources.list(alice)).map((s) => s['id'])).toEqual(heldSources.map((s) => s['id']));
+
+    const renamed = await sources.importUpload(alice, { filename: 'renamed.pdf', bytes: Buffer.from('{"resourceType":"Patient","id":"synthetic"}') }, NOW);
+    expect(renamed.data).toMatchObject({ format: 'fhir', created: 1 });
+    const pixels = Buffer.alloc(12 + 4096);
+    pixels.writeUInt16LE(0x7fe0, 0);
+    pixels.writeUInt16LE(0x0010, 2);
+    pixels.write('OW', 4, 'latin1');
+    pixels.writeUInt32LE(4096, 8);
+    const dark = await sources.importUpload(alice, { filename: 'dark.dcm', bytes: Buffer.concat([dicom.subarray(0, dicom.length - 20), pixels]) }, NOW);
+    expect(dark.data).toMatchObject({ format: 'document', created: 2 });
+  });
+
   it('refuses a truncated PDF and names the file before creating a source', async () => {
     const complete = syntheticPdf();
     const bytes = complete.subarray(0, complete.lastIndexOf('%%EOF'));

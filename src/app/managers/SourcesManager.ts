@@ -77,7 +77,7 @@ import { ATTACHMENT_OWNER_TYPES, FhirHttpError, REFERENCED_TYPES, attachmentRefs
 import { resourceTypesFromScopes } from '../../migrate/index.js';
 import { UploadFormatError, isCdaDocument, parseFhirUpload, patientOf, type ParsedUpload } from '../../upload/index.js';
 import { isZip, readZip } from '../../upload/zip.js';
-import { archiveFileProblem, damagedFilesMessage, type DamagedFile } from '../../upload/integrity.js';
+import { archiveFileProblem, damagedFilesMessage, zeroFilledProblem, type DamagedFile } from '../../upload/integrity.js';
 import type { Resource } from '@medplum/fhirtypes';
 
 declare module '../../framework/Engine.js' {
@@ -640,11 +640,32 @@ export class SourcesManager extends BaseManager {
       } else {
         let bytes = upload.bytes;
         const converter = (this.options.converters ?? []).find((c) => c.canHandle(bytes, filename));
+        // Documents check their size cap first, in their own converter.
+        if (converter?.formatId !== DOCUMENT_FORMAT) {
+          const zero = zeroFilledProblem(bytes);
+          if (zero) {
+            throw new UploadFormatError(zero === 'the file contains only zero bytes'
+              ? 'the file contains only zero bytes and may be damaged — copy or download it again'
+              : zero + ' — copy or download it again');
+          }
+        }
         if (converter) {
           bytes = await converter.convert(bytes, filename);
           format = converter.formatId;
+          parsed = parseFhirUpload(bytes);
+        } else {
+          try {
+            parsed = parseFhirUpload(bytes);
+          } catch (err) {
+            // Content decides the type; the name only explains why an unreadable file failed.
+            // Keep the original path so an imaging folder is recognised (yourphr#1070).
+            if (err instanceof UploadFormatError && bytes.length > 0) {
+              const problem = archiveFileProblem(upload.filename, bytes);
+              if (problem) throw new UploadFormatError(problem + ' — copy or download it again');
+            }
+            throw err;
+          }
         }
-        parsed = parseFhirUpload(bytes);
       }
     } catch (err) {
       if (err instanceof UploadFormatError) throw new ApiError(400, `${filename || 'the file'} could not be imported: ${err.message}`, { error_code: 'upload_unreadable' });

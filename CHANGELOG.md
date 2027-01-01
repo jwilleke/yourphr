@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.40](https://github.com/jwilleke/yourphr/compare/v3.30.39...v3.30.40) (2027-01-01)
+
+__Damaged files uploaded on their own or imported into the phr records folder are flagged.__
+
+### Features
+
+- __Import integrity checks__ ([#1070](https://github.com/jwilleke/yourphr/issues/1070), part of [#935](https://github.com/jwilleke/yourphr/issues/935)): direct uploads and the phr add-on's records folder check for zero-filled files and incomplete documents before creating records. The message names the file and the reason and asks for another copy. Existing stored records are unchanged.
+
 ## [3.30.39](https://github.com/jwilleke/yourphr/compare/v3.30.38...v3.30.39) (2027-01-01)
 
 __People can record, correct and delete entries about their own documents.__

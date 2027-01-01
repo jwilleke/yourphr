@@ -50,6 +50,7 @@ COPY package.json package-lock.json tsconfig.json tsconfig.build.json ./
 RUN npm ci --ignore-scripts
 COPY src ./src
 COPY addons/phr/importers/wearable ./addons/phr/importers/wearable
+COPY addons/phr/importers/integrity.ts ./addons/phr/importers/integrity.ts
 RUN npm run build
 
 # The demo's baked-in baseline (yourphr#645): the databases a public demo resets itself to, built

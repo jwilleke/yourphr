@@ -53,7 +53,12 @@ describe('DocumentFileConverterProvider', () => {
     for (const bytes of [
       syntheticDicom(),
       syntheticDicom({ implicitVr: true }),
-      syntheticDicom({ transferSyntax: '1.2.840.10008.1.2.2' }),
+      (() => {
+        const file = syntheticDicom({ transferSyntax: '1.2.840.10008.1.2.2' });
+        const dataset = file.indexOf(Buffer.from([0x08, 0x00, 0x20, 0x00]));
+        const element = Buffer.from([0x00, 0x08, 0x00, 0x60, 0x43, 0x53, 0x00, 0x02, 0x4d, 0x52]);
+        return Buffer.concat([file.subarray(0, dataset), element]);
+      })(),
       syntheticDicom({ transferSyntax: '1.2.840.10008.1.2.1.99' }),
     ]) {
       expect(converter.canHandle(bytes)).toBe(true);

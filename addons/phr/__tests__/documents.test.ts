@@ -23,7 +23,7 @@ const tools = { options: {}, fetch: async (): Promise<never> => { throw new Erro
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
 // Synthetic files, each the type its first bytes say.
-const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n% synthetic\n'), Buffer.alloc(64, 0x20)]);
+const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n% synthetic\n'), Buffer.alloc(58, 0x20), Buffer.from('\n%%EOF')]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32, 2)]);
 const GIF = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(32, 3)]);
