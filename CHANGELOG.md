@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.36](https://github.com/jwilleke/yourphr/compare/v3.30.35...v3.30.36) (2027-01-01)
+
+__People can record, correct and delete their own symptoms and lifestyle facts.__
+
+### Features
+
+- __Patient-reported symptoms and lifestyle facts__ ([#1268](https://github.com/jwilleke/yourphr/issues/1268), part of [#1261](https://github.com/jwilleke/yourphr/issues/1261)): the patient-entry API stores symptoms as FHIR R4 `survey` Observations and lifestyle facts as `social-history` Observations. It keeps what the person wrote, waits for their review, and leaves provider records unchanged.
+
 ## [3.30.35](https://github.com/jwilleke/yourphr/compare/v3.30.34...v3.30.35) (2027-01-01)
 
 __The phr add-on health dashboard has Procedures and Documents sections.__
