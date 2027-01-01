@@ -32,6 +32,7 @@ import { buildPatientCondition } from './condition.js';
 import { buildPatientFamilyHistory } from './family-history.js';
 import { buildPatientImmunization } from './immunization.js';
 import { buildPatientImplant } from './implant.js';
+import { buildPatientLab } from './lab.js';
 import { buildPatientMedication } from './medication.js';
 import { buildPatientProcedure } from './procedure.js';
 import {
@@ -145,6 +146,9 @@ const KINDS = new Map<string, (req: PatientEntryRequest, now: Date, context: Pat
   ['conditions', buildPatientCondition],
   ['immunization', buildPatientImmunization],
   ['immunizations', buildPatientImmunization],
+  ['lab', buildPatientLab],
+  ['labs', buildPatientLab],
+  ['laboratory', buildPatientLab],
   ['implant', buildPatientImplant],
   ['implants', buildPatientImplant],
   ['medication', buildPatientMedication],

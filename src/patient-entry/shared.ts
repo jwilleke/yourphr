@@ -15,7 +15,7 @@ import type { Resource } from '@medplum/fhirtypes';
  * client posts it; `name` is the same field under a name that makes sense for an allergy.
  */
 export interface PatientEntryRequest {
-  /** `vital`, `allergy`, `medication`, `condition`, `immunization`, `procedure` or `implant`. Anything else is kept and flagged rather than refused. */
+  /** `vital`, `lab`, `allergy`, `medication`, `condition`, `immunization`, `procedure` or `implant`. Anything else is kept and flagged rather than refused. */
   kind?: string;
   vital?: string;
   name?: string;
@@ -23,6 +23,8 @@ export interface PatientEntryRequest {
   systolic?: number;
   diastolic?: number;
   unit?: string;
+  /** Lab result: a result the person wrote in words, such as Negative, or a comparison such as <5. */
+  value_text?: string;
   /** Medication: whether they are taking it. Condition: its clinical status. Immunization: whether it was given. Absent means they did not say. */
   status?: string;
   /** Family history: how the family member is related to the person, in the person's words. */
