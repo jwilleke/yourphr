@@ -35,6 +35,7 @@ import { buildPatientImplant } from './implant.js';
 import { buildPatientLab } from './lab.js';
 import { buildPatientMedication } from './medication.js';
 import { buildPatientProcedure } from './procedure.js';
+import { buildPatientVisit } from './visit.js';
 import {
   type BuiltRecord,
   type PatientEntryContext,
@@ -155,6 +156,9 @@ const KINDS = new Map<string, (req: PatientEntryRequest, now: Date, context: Pat
   ['medications', buildPatientMedication],
   ['procedure', buildPatientProcedure],
   ['procedures', buildPatientProcedure],
+  ['visit', buildPatientVisit],
+  ['visits', buildPatientVisit],
+  ['encounter', buildPatientVisit],
   ['problem', buildPatientCondition],
   ['problems', buildPatientCondition],
 ]);

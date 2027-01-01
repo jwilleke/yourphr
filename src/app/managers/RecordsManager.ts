@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { NEEDS_REVIEW, PATIENT_ENTRY_SOURCE, PGHD, PGHD_TAG, PatientEntryError, RECORD_ORIGIN, buildPatientRecord, withPghdTag, type BuiltRecord, type PatientEntryRequest } from '../../patient-entry/index.js';
 import { US_CORE_IMPLANTABLE_DEVICE } from '../../patient-entry/shared.js';
 import { LAB_ENTRY_TAG, LAB_KINDS, isLabEntry } from '../../patient-entry/lab.js';
+import { VISIT_ORIGINAL_DATE, VISIT_REVIEW_REASON } from '../../patient-entry/visit.js';
 import { IDENTITY_ASSERTION, demographicsOf, evidenceFor, matchingEvidence, identifierConflicts, labelFor, type IdentityAnswer, type SourceIdentity } from './identity.js';
 import type { SearchRequest, WithId } from '@medplum/core';
 import { BaseManager, type BackupData } from '../../framework/BaseManager.js';
@@ -171,7 +172,12 @@ export class RecordsManager extends BaseManager {
         source_resource_id: row.id,
         title: String(shaped['sort_title'] ?? '') || row.resourceType,
         ...(date ? { date } : {}),
-        reasons: ((row.resource as { note?: { text?: string }[] }).note ?? []).map((n) => n.text ?? '').filter(Boolean),
+        reasons: [
+          ...((row.resource as { note?: { text?: string }[] }).note ?? []).map((n) => n.text ?? ''),
+          ...((row.resource as { extension?: { url: string; valueString?: string }[] }).extension ?? [])
+            .filter((e) => row.resourceType === 'Encounter' && e.url === VISIT_REVIEW_REASON)
+            .map((e) => e.valueString ?? ''),
+        ].filter(Boolean),
       });
     }
     return out.sort((a, b) => a.source_resource_id.localeCompare(b.source_resource_id));
@@ -917,6 +923,7 @@ export class RecordsManager extends BaseManager {
       ['Immunization', ['immunization', 'immunizations']],
       ['Procedure', ['procedure', 'procedures']],
       ['FamilyMemberHistory', ['family-history', 'family_history', 'familymemberhistory']],
+      ['Encounter', ['visit', 'visits', 'encounter']],
     ]);
     type EntryResource = {
       id?: string;
@@ -936,12 +943,16 @@ export class RecordsManager extends BaseManager {
       relationship?: { text?: string };
       condition?: { onsetPeriod?: { start?: string }; onsetString?: string }[];
       note?: { text?: string }[];
+      period?: { start?: string };
+      class?: { display?: string };
+      participant?: { individual?: { display?: string } }[];
+      extension?: { url: string; valueString?: string }[];
     };
     const old = stored.resource as unknown as EntryResource;
     const marked = old.meta?.source === PATIENT_ENTRY_SOURCE
       || (old.meta?.tag ?? []).some((t) => t.system === RECORD_ORIGIN && (t.code === PGHD || t.code === 'patient-reported'));
     if (!kinds.has(resourceType) || !marked) {
-      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization, procedure or family history you entered can be edited here');
+      throw new ApiError(409, 'only a vital, allergy, medication, condition, immunization, procedure, family history or visit you entered can be edited here');
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'a patient entry is required');
     const entry = { ...(body as Record<string, unknown>) };
@@ -969,6 +980,14 @@ export class RecordsManager extends BaseManager {
     if (resourceType === 'Procedure') {
       if (dateOmitted && !old.performedDateTime && old.performedString) request.effective_date_time = old.performedString;
       if (entry['performer'] === undefined && old.performer?.[0]?.actor?.display) request.performer = old.performer[0].actor.display;
+    }
+    if (resourceType === 'Encounter') {
+      const previousDate = old.period?.start
+        ?? old.extension?.find((e) => e.url === VISIT_ORIGINAL_DATE)?.valueString;
+      if (dateOmitted && previousDate) request.effective_date_time = previousDate;
+      if (entry['encounter_class'] === undefined && old.class?.display) request.encounter_class = old.class.display;
+      const previousPerson = old.participant?.[0]?.individual?.display;
+      if (entry['performer'] === undefined && previousPerson) request.performer = previousPerson;
     }
     const subject = (resourceType === 'AllergyIntolerance' || resourceType === 'Immunization' || resourceType === 'FamilyMemberHistory' ? old.patient?.reference : old.subject?.reference) ?? '';
 
@@ -1015,7 +1034,7 @@ export class RecordsManager extends BaseManager {
         }
       }
     }
-    if (!lab && dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory') {
+    if (!lab && dateOmitted && !old[dateField] && resourceType !== 'Immunization' && resourceType !== 'Procedure' && resourceType !== 'FamilyMemberHistory' && resourceType !== 'Encounter') {
       delete resource[dateField];
       const reason = 'this record still has no date; enter the date it refers to';
       built.review.push(reason);
