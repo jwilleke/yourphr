@@ -6,7 +6,7 @@
  * Encounter has no note field; review reasons are kept as extensions on the record.
  */
 import type { Coding, Encounter, Extension } from '@medplum/fhirtypes';
-import { type BuiltRecord, type PatientEntryContext, type PatientEntryRequest, PatientEntryError, stamp } from './shared.js';
+import { type BuiltRecord, type PatientEntryContext, type PatientEntryRequest, PatientEntryError, isFhirDate, stamp } from './shared.js';
 
 export const VISIT_REVIEW_REASON = 'https://yourphr.org/fhir/StructureDefinition/patient-entry-review-reason';
 export const VISIT_ORIGINAL_DATE = 'https://yourphr.org/fhir/StructureDefinition/patient-entry-original-date';
@@ -21,18 +21,6 @@ const STATUS = new Map<string, Encounter['status']>([
   ['completed', 'finished'],
   ['cancelled', 'cancelled'],
 ]);
-
-const FHIR_DATE = /^\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01])(?:T(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00)))?)?)?$/;
-
-function isFhirDate(value: string): boolean {
-  if (!FHIR_DATE.test(value) || value.startsWith('0000')) return false;
-  if (value.length >= 10) {
-    const day = value.slice(0, 10);
-    const parsed = new Date(day + 'T00:00:00Z');
-    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return false;
-  }
-  return true;
-}
 
 function text(value: unknown, message: string): string {
   if (value === undefined || value === null) return '';

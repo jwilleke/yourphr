@@ -6,18 +6,12 @@
  * Start dates are optional; a start the person wrote that is not a date is kept as their words.
  */
 import type { Element, Goal, Reference } from '@medplum/fhirtypes';
-import { type BuiltRecord, type PatientEntryContext, type PatientEntryRequest, PatientEntryError, stamp } from './shared.js';
+import { type BuiltRecord, type PatientEntryContext, type PatientEntryRequest, PatientEntryError, isFhirDate, stamp } from './shared.js';
 
 const STATUS = new Set<string>(['proposed', 'planned', 'accepted', 'active', 'on-hold', 'completed', 'cancelled', 'rejected']);
-const DATE = /^\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)?$/;
-
+// Goal.startDate is a FHIR date, which has no time of day.
 function isDate(value: string): boolean {
-  if (!DATE.test(value) || value.startsWith('0000')) return false;
-  if (value.length === 10) {
-    const parsed = new Date(value + 'T00:00:00Z');
-    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-  }
-  return true;
+  return !value.includes('T') && isFhirDate(value);
 }
 
 function text(value: unknown, message: string): string {
