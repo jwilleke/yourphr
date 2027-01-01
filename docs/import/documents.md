@@ -26,8 +26,12 @@ Documents are stored like every other record: inside the instance's encrypted re
 
 A document is stored whole in one record and sent whole to the browser that opens it. That is why its limit is lower than the general upload limit. Change either one on Admin → Configuration. No restart is needed.
 
+## Damaged files inside a zip
+
+When you upload a zip, YourPHR checks the files inside it for zero-filled or almost entirely zero-filled content, incomplete PDFs, DICOM files and nested zip archives, and imaging files without a valid DICOM header. The import result lists each flagged file and why it was flagged, so you can copy or download that file again. Readable health records in the same zip are still imported. Nothing already stored is deleted because of these checks.
+
 ## What is not included yet
 
 - PDFs and pictures inside a portal's download zip are skipped, as before. They are usually the portal's printable copy and its viewer's images. Importing a folder of your own documents is [#939](https://github.com/jwilleke/yourphr/issues/939).
 - Text from scans and photos is not read. That is OCR, [#936](https://github.com/jwilleke/yourphr/issues/936).
-- Empty or cut-off files are not flagged. That is [#1070](https://github.com/jwilleke/yourphr/issues/1070).
+- Not every incomplete file uploaded on its own or imported from a records folder is flagged. That is [#1070](https://github.com/jwilleke/yourphr/issues/1070).

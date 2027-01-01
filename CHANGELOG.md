@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.28](https://github.com/jwilleke/yourphr/compare/v3.30.27...v3.30.28) (2027-01-01)
+
+__Damaged files inside an uploaded zip are listed for the person to copy again.__
+
+### Features
+
+- __Integrity checks inside zip uploads__ ([#1300](https://github.com/jwilleke/yourphr/issues/1300), part of [#1070](https://github.com/jwilleke/yourphr/issues/1070)): zero-filled or incomplete files inside a zip are listed with the reason, while readable health records are still imported.
+
 ## [3.30.27](https://github.com/jwilleke/yourphr/compare/v3.30.26...v3.30.27) (2026-12-31)
 
 __The record detail page links to related records.__

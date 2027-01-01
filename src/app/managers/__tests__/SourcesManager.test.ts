@@ -907,3 +907,53 @@ describe('SourcesManager — a source in the wrong kind of account (yourphr#919)
     expect(notes.getUserNotifications('root').filter((n) => n.key === TEST_ACCOUNT_MISMATCH_NOTICE)).toHaveLength(0);
   });
 });
+
+describe('SourcesManager — damaged files inside an uploaded zip (yourphr#1300)', () => {
+  const record = { name: 'record.json', data: JSON.stringify({ resourceType: 'Patient', id: 'p-integrity' }) };
+  const damaged = [
+    { name: 'DICOM/IM0001', data: Buffer.alloc(2048) },
+    { name: 'letter.pdf', data: Buffer.from('%PDF-1.7 cut off') },
+  ];
+  const expected = [
+    { filename: 'DICOM/IM0001', reason: 'the file contains only zero bytes' },
+    { filename: 'letter.pdf', reason: 'the PDF is incomplete or damaged' },
+  ];
+
+  it('imports the readable records and lists each damaged file, keeping existing records', async () => {
+    await sources.importUpload(alice, { filename: 'first.json', bytes: Buffer.from(JSON.stringify({ resourceType: 'Bundle', entry: [{ resource: { resourceType: 'Patient', id: 'p-integrity' } }, { resource: { resourceType: 'Condition', id: 'existing' } }] })) }, NOW);
+    const zip = buildZip([record, ...damaged, { name: 'good.pdf', data: syntheticPdf() }, { name: '__MACOSX/ignored', data: Buffer.alloc(10) }]);
+    const original = Buffer.from(zip);
+    const out = await sources.importUpload(alice, { filename: 'export.zip', bytes: zip }, NOW + 60);
+    expect(out.data.damagedFiles).toEqual(expected);
+    expect(out.data.skipped).toBe(2);
+    const summary = uploadSummary(out.data);
+    for (const f of expected) expect(summary).toContain(f.filename + ': ' + f.reason);
+    expect(summary).toContain('Copy or download them again');
+    expect(summary).not.toContain('could not be read and');
+    expect([...recordsProvider.rows.values()].some((r) => r.resourceType === 'Condition')).toBe(true);
+    expect(zip.equals(original)).toBe(true);
+  });
+
+  it('sends the uploader a warning with each damaged file', async () => {
+    const notes = new NotificationManager(engine);
+    const create = vi.spyOn(notes, 'createNotification').mockResolvedValue('notice');
+    engine.managers.notifications = notes;
+    await sources.startUpload(alice, { filename: 'export.zip', bytes: buildZip([record, ...damaged]) }, NOW);
+    await vi.waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warning',
+      targetUsers: ['alice'],
+      link: '/sources',
+      message: expect.stringContaining('DICOM/IM0001: the file contains only zero bytes'),
+    }));
+  });
+
+  it('lists damaged files when nothing in the zip can be imported, and stores nothing', async () => {
+    for (const entries of [damaged, [{ name: 'bad.json', data: 'invalid' }, ...damaged]]) {
+      const err = await sources.startUpload(alice, { filename: 'export.zip', bytes: buildZip(entries) }, NOW).catch((e: ApiError) => e);
+      expect((err as ApiError).status).toBe(400);
+      for (const f of expected) expect((err as ApiError).message).toContain(f.filename + ': ' + f.reason);
+    }
+    expect(await sources.list(alice)).toEqual([]);
+  });
+});
